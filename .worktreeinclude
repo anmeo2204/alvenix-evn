@@ -1,0 +1,4 @@
+# gitignored files to copy into each worktree (gitignore syntax)
+.env
+.env.local
+config/*.local.*

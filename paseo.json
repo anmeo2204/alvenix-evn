@@ -1,0 +1,7 @@
+{
+  "worktree": {
+    "setup": [
+      "(cd backend && go mod download)"
+    ]
+  }
+}
