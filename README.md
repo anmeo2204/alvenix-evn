@@ -1,0 +1,441 @@
+# golang-core
+
+Backend Go + Gin tại `backend/`, module `golang-core/backend`.
+Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
+
+## PostgreSQL local
+
+Dùng PostgreSQL đã cài trên máy. Tự tạo role/database riêng cho project bằng
+account quản trị local (thay `postgres` nếu account quản trị của bạn khác):
+
+```sh
+createuser -h 127.0.0.1 -U postgres --pwprompt --no-superuser --no-createdb --no-createrole golang_core_app
+createdb -h 127.0.0.1 -U postgres --owner=golang_core_app golang_core_dev
+```
+
+`--pwprompt` hỏi password cho role mới, không đưa password vào command/history.
+Ứng dụng dùng role `golang_core_app`, không dùng account quản trị.
+
+Từ project root, trong shell Bash/Zsh (không bật `set -x`):
+
+```sh
+cd backend
+export APP_ENV=development
+export HTTP_ADDR=127.0.0.1:8080
+export LOG_LEVEL=info
+printf 'DATABASE_URL (hidden): '
+IFS= read -r -s DATABASE_URL
+printf '\n'
+export DATABASE_URL
+```
+
+Nhập URL `postgres://` hoặc `postgresql://` có host và database của bạn;
+percent-encode ký tự đặc biệt trong user/password. Chỉ cho localhost, có thể dùng
+URL `postgres://golang_core_app@127.0.0.1:5432/golang_core_dev?sslmode=disable`
+và nhập password riêng bằng `IFS= read -r -s PGPASSWORD; export PGPASSWORD`.
+Ngoài localhost, dùng TLS theo server, thường `sslmode=verify-full` với CA phù hợp.
+Ứng dụng không mặc định `sslmode=disable`.
+
+## Cấu hình
+
+Ứng dụng chỉ đọc environment của process, **không tự load `.env`**.
+`backend/.env.example` là tham khảo; có thể chạy
+`set -a; . ./.env.example; set +a` từ `backend/` rồi export `DATABASE_URL` thật.
+File mẫu cố ý để URL trống, không có credential mặc định.
+
+- `APP_ENV`: mặc định `development`; chấp nhận `development`, `test`, `production`.
+- `HTTP_ADDR`: mặc định `127.0.0.1:8080`; dạng `host:port`, port 1–65535.
+  IPv6 dùng `[::1]:8080`; `:8080` lắng nghe mọi interface.
+- `LOG_LEVEL`: mặc định `info`; chấp nhận `debug`, `info`, `warn`, `error`.
+- `DATABASE_URL`: bắt buộc, URL PostgreSQL có host; không có mặc định.
+- `DB_MAX_CONNS`: mặc định `10`, số nguyên 1–2147483647.
+- `DB_MIN_CONNS`: mặc định `0`, không âm và không lớn hơn max.
+- `DB_CONNECT_TIMEOUT`: mặc định `5s`, timeout kết nối và toàn bộ startup Ping.
+- `DB_HEALTH_TIMEOUT`: mặc định `2s`, timeout mỗi readiness Ping.
+- `DB_MAX_CONN_LIFETIME`: mặc định `1h`.
+- `DB_MAX_CONN_IDLE_TIME`: mặc định `30m`.
+
+Duration phải dương, theo cú pháp Go như `500ms`, `5s`, `30m`, `1h`.
+Các biến `DB_*` ưu tiên hơn pool options tương ứng trong URL.
+Biến đã đặt nhưng rỗng là cấu hình không hợp lệ. Cấu hình sai trả exit code 1.
+Development/test ghi text, production ghi JSON qua `log/slog` ra stderr.
+Access log chỉ chứa method, route mẫu, status, thời gian xử lý; không ghi body,
+query, token, cookie hay giá trị panic. Không log URL/password hay lỗi driver thô.
+
+## Goose CLI và SQL migrations
+
+Pin Goose **v3.29.0**, công cụ CLI riêng, không phải dependency runtime của API.
+Từ `backend/`, cài vào `bin/` (đã gitignore):
+
+```sh
+mkdir -p bin
+GOBIN="$PWD/bin" go install github.com/pressly/goose/v3/cmd/goose@v3.29.0
+export PATH="$PWD/bin:$PATH"
+goose -version
+export GOOSE_DRIVER=postgres
+export GOOSE_DBSTRING="$DATABASE_URL"
+export GOOSE_MIGRATION_DIR=./migrations
+```
+
+Không truyền connection string trong đối số CLI. Dùng `-env=none` để Goose
+không tự đọc `.env`; tránh `goose env` hoặc chia sẻ output chứa secrets.
+API không chạy migration lúc startup.
+
+```sh
+# Chỉ tạo khi có thay đổi schema thật; viết SQL Up/Down trước khi chạy:
+goose -env=none create meaningful_schema_change sql
+goose -env=none up
+goose -env=none status
+```
+
+SQL đặt trong `backend/migrations/`. Migration `20261109000100_identity.sql`
+tạo users/sessions. Goose quản lý bảng version riêng. Không chạy Down trên
+database có dữ liệu; API không tự chạy migration.
+
+## Chạy API, health và shutdown
+
+Sau khi export environment và chạy migration nếu có, từ `backend/`:
+
+```sh
+go run ./cmd/api
+```
+
+Startup Ping phải thành công trước khi HTTP listener được mở. Thất bại thì
+cleanup pool và trả code 1. Terminal khác:
+
+```sh
+curl -i http://127.0.0.1:8080/api/v1/health
+curl -i http://127.0.0.1:8080/api/v1/ready
+```
+
+Liveness luôn HTTP 200 `{"status":"ok"}`, không gọi database.
+Readiness Ping với request context và `DB_HEALTH_TIMEOUT`: HTTP 200
+`{"status":"ready"}` hoặc HTTP 503 `{"status":"not ready"}`; không trả chi tiết lỗi.
+Readiness chỉ xác nhận kết nối, không kiểm tra schema/migration.
+
+SIGINT/SIGTERM dừng nhận kết nối mới, chờ request tối đa 10 giây, sau đó đóng pool.
+Shutdown thành công trả code 0; lỗi startup/server/shutdown trả code 1.
+Để thử signal trực tiếp, build và chạy binary thay vì gửi signal cho `go run`:
+
+```sh
+out_dir=$(mktemp -d)
+go build -o "$out_dir/api" ./cmd/api
+"$out_dir/api" &
+api_pid=$!
+# Chờ log HTTP server started trước khi chạy:
+curl -f http://127.0.0.1:8080/api/v1/health
+kill -TERM "$api_pid"
+wait "$api_pid"
+rm -rf "$out_dir"
+```
+
+## Kiểm tra
+
+Từ `backend/`:
+
+```sh
+go fmt ./...
+go vet ./...
+go test ./...
+out_dir=$(mktemp -d)
+go build -o "$out_dir/api" ./cmd/api
+rm -rf "$out_dir"
+```
+
+Tests config/readiness dùng test double, không cần database.
+Integration với database thật chỉ chạy trên database local riêng của project.
+
+Tài liệu chính thức: [pgx/v5](https://pkg.go.dev/github.com/jackc/pgx/v5@v5.12.0),
+[pgxpool](https://pkg.go.dev/github.com/jackc/pgx/v5@v5.12.0/pgxpool),
+[Goose CLI](https://github.com/pressly/goose/tree/v3.29.0),
+[Goose environment](https://pressly.github.io/goose/documentation/environment-variables/).
+
+## API response và application errors
+
+Handler nghiệp vụ dùng `httpapi.Success(c, status, data)` để trả
+`{"data": ...}`. Status 204 không có body. Health/readiness giữ nguyên JSON/status
+ở trên, kể cả readiness 503; cả hai vẫn nhận header `X-Request-ID`.
+
+Mọi request được server sinh ID bằng `crypto/rand`; bỏ qua `X-Request-ID` từ
+client. ID xuất hiện trong response header, access/error log và có thể lấy tại
+service bằng `requestid.FromContext(ctx)` từ `internal/shared/requestid`.
+Success body không thêm ID; error body luôn có `request_id`:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": [{"field": "email", "code": "required"}]
+  },
+  "request_id": "server-generated-id"
+}
+```
+
+`details` chỉ có khi có lỗi field và chỉ gồm `field`/`code`, không có rejected value.
+
+| Application kind / tình huống | HTTP | Error code | Message mặc định |
+| --- | --- | --- | --- |
+| validation, malformed JSON, sai kiểu JSON | 400 | VALIDATION_ERROR | Request validation failed; JSON không hợp lệ dùng Invalid JSON request |
+| unauthorized | 401 | UNAUTHORIZED | Unauthorized |
+| forbidden | 403 | FORBIDDEN | Forbidden |
+| not_found / route không tồn tại | 404 | NOT_FOUND | Resource not found |
+| method không hỗ trợ trên route tồn tại | 405 | METHOD_NOT_ALLOWED | Method not allowed |
+| conflict | 409 | CONFLICT | Resource conflict |
+| rate_limited | 429 | RATE_LIMITED | Too many login attempts; có Retry-After |
+| internal, lỗi không nhận diện, panic | 500 | INTERNAL_ERROR | Internal server error |
+
+Readiness 503 là ngoại lệ tương thích, không dùng error envelope này.
+
+`internal/shared/apperror` độc lập Gin/HTTP. Tạo lỗi bằng
+`apperror.New(kind, publicMessage, cause)`; chỉ truyền message an toàn cho client.
+Message rỗng dùng mặc định. Internal/unknown luôn bỏ qua message riêng, trả thông
+báo chung. `Cause` được giữ cho `Unwrap`, `errors.Is` và `errors.As`, kể cả khi
+service bọc tiếp bằng `fmt.Errorf("operation: %w", err)`; không được đưa cause vào
+response hoặc log nguyên văn. Lỗi theo field dùng `Fields: []apperror.FieldError`.
+
+Ví dụ handler (minh họa cách gọi, không đăng ký thêm route trong production):
+
+```go
+var input struct {
+    Email string `json:"email" binding:"required,email"`
+}
+if err := httpapi.BindJSON(c, &input); err != nil {
+    httpapi.Fail(c, err)
+    return
+}
+// Truyền c.Request.Context() vào service; service không cần import Gin.
+httpapi.Success(c, http.StatusOK, input)
+// Với thao tác không trả nội dung: httpapi.Success(c, http.StatusNoContent, nil)
+```
+
+Khi service trả lỗi, gọi `httpapi.Fail(c, err)` rồi `return`. Middleware xử lý
+mapping, ghi một error event và một access event, không log cause/panic value,
+request body, token, cookie, SQL hoặc credential. Không tự log cùng lỗi ở handler.
+`Fail` dừng chuỗi handler; không cần gọi `c.Error` hoặc ghi JSON thêm lần nữa.
+
+`BindJSON` yêu cầu đúng một JSON value không null, xử lý syntax/type errors và
+validator hiện có của Gin; không thay đổi global validator. Validation dùng
+`binding` tags; field path theo `json` tags (ví dụ `address.city_name`). Với slice/map,
+path bỏ index/key để không lộ dữ liệu do client cung cấp. Field code là validator
+tag như `required`, `email`, `min`; sai kiểu JSON dùng `type`. Không trả raw decoder/
+validator errors, value hoặc validation parameters.
+
+Recovery và error responder không ghi thêm JSON nếu response đã bắt đầu ghi,
+flush hoặc hijack. Trong trường hợp này status/body đã gửi được giữ nguyên và
+lỗi được ghi log với request ID. Với streaming/hijack, handler chịu trách nhiệm
+đóng tài nguyên/connection của mình.
+
+## Identity: opaque session cookie
+
+Module `internal/modules/identity/`: service/repository độc lập Gin, PostgreSQL
+implementation trong `postgres/`, HTTP adapter và middleware trong `identityhttp/`.
+Composition root tạo service/repository/handler từ pool hiện có. Chỉ có login,
+me, logout; không có public registration hay quyền admin/RBAC.
+
+Cấu hình bổ sung:
+
+- `APP_ORIGIN`: origin trình duyệt nhìn thấy, mặc định `http://127.0.0.1:8080`.
+  Không có trailing slash/path/query/credential. Với proxy, đặt origin ngoài proxy,
+  không phải địa chỉ backend nội bộ. Production phải dùng HTTPS.
+- `SESSION_TTL`: thời hạn tuyệt đối, mặc định `24h`; số giây nguyên từ `1s` đến `720h`.
+  Không sliding expiration.
+- `SESSION_COOKIE_SECURE`: mặc định true trong production, false ở môi trường khác.
+  Production từ chối false. Khi export `.env.example` rồi chuyển production,
+  phải đổi biến này thành true và cấu hình `APP_ORIGIN` HTTPS.
+
+Cookie tên `golang_core_session`, HttpOnly, Path=/, không Domain, SameSite=Lax;
+Secure theo config. MaxAge là số giây còn lại (làm tròn lên), Expires khớp expiry
+server. Logout thu hồi session trên server và expire cookie cùng thuộc tính.
+Login thành công sinh token mới và thu hồi token cũ trong cùng transaction.
+Session token và CSRF token đều sinh từ 32 byte crypto/rand; PostgreSQL chỉ giữ
+SHA-256 hash của session token. Synchronizer CSRF token được giữ server-side
+cùng session để `/me` trả lại được; không dùng CSRF token như credential độc lập.
+
+Email được trim/lowercase; chỉ nhận địa chỉ email ASCII tối đa 254 byte. Database
+enforce lowercase, không whitespace và unique email. User mới active, không có
+role hay quyền admin. Password không normalize/truncate: tối thiểu 15 Unicode
+characters, tối đa 128 UTF-8 byte. Argon2id dùng 19 MiB, t=2, p=1, salt ngẫu nhiên
+16 byte, key 32 byte; PHC string lưu version và tham số cho verify/nâng cấp sau.
+Chưa tự động rehash. Email không tồn tại, password sai và inactive đều trả cùng
+401; nhánh không tồn tại chạy dummy hash verify để giảm chênh lệch timing.
+Mỗi service giới hạn tối đa 4 lượt Argon2 đồng thời, chờ theo request context.
+Không cam kết toàn bộ request có thời gian cố định. Lỗi database là 500, không
+bị đổi thành 401. Mọi response auth có `Cache-Control: no-store`.
+
+### Migration và CLI
+
+Từ `backend/`, export cấu hình theo hướng dẫn phía trên. Chỉ dùng database local
+riêng `golang_core_dev` đã xác minh, không dùng database chung hay production:
+
+```sh
+export APP_ORIGIN=http://127.0.0.1:8080
+export SESSION_TTL=24h
+export SESSION_COOKIE_SECURE=false
+export GOOSE_DRIVER=postgres
+export GOOSE_DBSTRING="$DATABASE_URL"
+export GOOSE_MIGRATION_DIR=./migrations
+./bin/goose -env=none status
+./bin/goose -env=none up
+./bin/goose -env=none status
+go run ./cmd/create-user -email you@example.com
+```
+
+`create-user` yêu cầu Terminal tương tác, hỏi password ẩn hai lần; không hỗ trợ
+password flag/stdin redirect, không có credential mặc định và không mở HTTP.
+Trùng email báo lỗi rõ ràng. Không log password/hash. Không chạy migration Down
+trên database có dữ liệu. Lệnh dọn session hết hạn thủ công:
+
+```sh
+go run ./cmd/cleanup-sessions
+go run ./cmd/api
+```
+
+CLI dùng config/database lifecycle như API và đóng pool trước khi exit.
+Không có scheduler; session hết hạn vẫn bị từ chối dù chưa cleanup.
+
+### Luồng trình duyệt và CSRF
+
+Frontend và API cùng origin qua proxy; không bật CORS cross-origin.
+`APP_ORIGIN` là allowlist duy nhất, không lấy từ Host/X-Forwarded-*.
+Login và mọi mutation đã xác thực phải có Origin đúng; chỉ khi Origin hoàn toàn
+vắng mới dùng Referer cùng origin, thiếu cả hai thì 403. Không chấp nhận Origin
+`null`, origin khác, hoặc giả mạo bằng forwarded headers.
+
+1. POST `/api/v1/auth/login` với JSON email/password, browser gửi Origin tự động.
+   Response `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"..."}}`;
+   session token chỉ qua Set-Cookie, JavaScript không đọc được cookie HttpOnly.
+2. Sau reload, GET `/api/v1/auth/me` lấy cùng user/CSRF token. Thiếu session,
+   hết hạn hay user inactive trả 401; client chuyển về trạng thái chưa đăng nhập.
+3. Giữ CSRF token trong memory và gửi `X-CSRF-Token` khi mutation. POST
+   `/api/v1/auth/logout` gửi token này và Origin, thành công 204 không body.
+   Xóa user/CSRF khỏi state frontend sau logout.
+
+Ví dụ frontend (không log request/response hoặc lưu token vào localStorage):
+
+```js
+const response = await fetch('/api/v1/auth/login', {
+  method: 'POST', credentials: 'same-origin',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({email, password}),
+});
+if (!response.ok) throw new Error('Login failed');
+const {data} = await response.json();
+let csrfToken = data.csrf_token;
+// Hoặc lấy lại bằng fetch('/api/v1/auth/me', {credentials: 'same-origin'}).
+const logout = await fetch('/api/v1/auth/logout', {
+  method: 'POST', credentials: 'same-origin',
+  headers: {'X-CSRF-Token': csrfToken},
+});
+if (logout.ok) csrfToken = null;
+```
+
+Handler module sau dùng `auth.Auth()` trước `auth.CSRF()` trên mutation routes.
+Principal lấy bằng `identity.PrincipalFromContext(ctx)` trong handler/service;
+không chứa raw session token. CSRF middleware bỏ qua GET/HEAD/OPTIONS, vì vậy
+không đặt thao tác thay đổi dữ liệu trên các method này.
+
+Để thử từ Terminal mà không đưa password/token vào shell history, dùng Python
+stdlib với `getpass`, cookie jar và Origin cấu hình (API đang chạy ở Terminal khác):
+
+```sh
+python3 - <<'PY'
+import getpass, http.cookiejar, json, urllib.request
+origin = 'http://127.0.0.1:8080'
+with open('/dev/tty', 'r+') as tty:
+    print('Email: ', end='', file=tty, flush=True)
+    email = tty.readline().strip()
+    password = getpass.getpass('Password: ', stream=tty)
+jar = http.cookiejar.CookieJar()
+client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+body = json.dumps({'email': email, 'password': password}).encode()
+request = urllib.request.Request(origin + '/api/v1/auth/login', data=body,
+    headers={'Content-Type': 'application/json', 'Origin': origin})
+with client.open(request) as response:
+    data = json.load(response)['data']
+    print('login:', response.status)
+password = body = None
+with client.open(origin + '/api/v1/auth/me') as response:
+    data = json.load(response)['data']
+    print('me:', response.status)
+request = urllib.request.Request(origin + '/api/v1/auth/logout', data=b'',
+    headers={'Origin': origin, 'X-CSRF-Token': data['csrf_token']}, method='POST')
+with client.open(request) as response:
+    print('logout:', response.status)
+PY
+```
+
+Rate limit login cố định mỗi 15 phút: 20 lần/IP và 5 lần/normalized email,
+bao gồm lần thành công. Email key được hash trong memory. Tối đa 10.000 entry;
+entry hết hạn được dọn khi có request (sweep tối đa mỗi 30 giây, không goroutine
+nền). Khi đầy bộ nhớ thì từ chối key mới. Vượt giới hạn trả 429 `RATE_LIMITED`
+với Retry-After, không thay đổi response theo sự tồn tại account. Chỉ bảo vệ
+single-instance, reset khi restart; nhiều instance cần cơ chế chia sẻ sau.
+IP lấy từ kết nối trực tiếp, không tin X-Forwarded-For. Qua proxy hiện tại mọi
+client có thể chung quota IP của proxy; chưa mở trusted proxies trong phạm vi này.
+
+### Tests identity
+
+`go test ./...` chạy unit/HTTP tests không cần database; PostgreSQL integration
+chỉ chạy khi export `IDENTITY_TEST_DATABASE_URL` tới database local riêng tên
+`golang_core_test` (không trỏ tới dev). Dùng prompt ẩn như DATABASE_URL; test URL
+không đưa vào command argument. Role test cần quyền CREATE schema trong database
+này. Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema test của nó;
+không reset public schema và không chạy migration Down. Không tự tạo database test.
+
+```sh
+go test -v ./internal/modules/identity/postgres -run TestPostgresIntegration
+out_dir=$(mktemp -d)
+go build -o "$out_dir/api" ./cmd/api
+go build -o "$out_dir/create-user" ./cmd/create-user
+go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
+rm -rf "$out_dir"
+```
+
+Dependency cho identity: `golang.org/x/crypto v0.48.0` (Argon2id, đã có trong graph),
+`golang.org/x/term v0.40.0` (prompt ẩn). Không thêm ORM/JWT/Redis.
+Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html),
+[OWASP CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html),
+[Argon2id API](https://pkg.go.dev/golang.org/x/crypto/argon2),
+[Go cookie](https://pkg.go.dev/net/http#Cookie),
+[terminal password](https://pkg.go.dev/golang.org/x/term#ReadPassword).
+
+## CI và smoke test PostgreSQL
+
+Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạy tay.
+Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm riêng với
+database `golang_core_test`, không cần secrets hoặc database bên ngoài.
+Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
+với integration test được bật, rồi build cả ba binary và chạy smoke test.
+Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
+[PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
+
+Chạy smoke test local từ `backend/`, sau khi đã cài Go, Python 3, `psql`, Goose
+v3.29.0 và export `IDENTITY_TEST_DATABASE_URL` bằng prompt ẩn như trên:
+
+```sh
+export PATH="$PWD/bin:$PATH"
+python3 scripts/smoke.py
+```
+
+Script chỉ chấp nhận database `golang_core_test` trên `localhost`, `127.0.0.1`
+hoặc `::1`; URL chỉ cho phép query `sslmode` và `connect_timeout`. Có thể dùng
+`PGPASSWORD` để truyền password riêng. Role test cần quyền CREATE schema.
+Không dùng URL dev/production hoặc database test chung có dữ liệu quan trọng.
+
+Mỗi lượt chạy tạo schema ngẫu nhiên, dùng Goose thật để chạy Up hai lần nhằm
+kiểm tra migration tracking, rồi build binary vào thư mục tạm. Script tạo password
+ngẫu nhiên trong memory và nhập qua pseudo-terminal vào CLI `create-user`;
+không đưa password vào command argument, history hoặc log.
+Sau đó khởi động API trên port loopback tạm và kiểm tra:
+
+- Health/readiness, chưa đăng nhập trả 401, login và `/me` qua cookie jar.
+- Logout thiếu CSRF trả 403 và giữ session; logout hợp lệ trả 204 và thu hồi session.
+- Session hết hạn bị từ chối; CLI cleanup xóa session hết hạn và giữ session còn hạn.
+- SIGTERM shutdown thành công với exit code 0.
+
+Script tự dừng API và drop đúng schema của lượt chạy trong bước cleanup, kể cả
+khi kiểm tra thất bại; không chạy migration Down hay reset public schema.
+Nếu process bị SIGKILL hoặc máy tắt đột ngột, cleanup không thể chạy; kiểm tra
+schema có prefix `core_smoke_` trong database test trước khi dọn thủ công.
+Thông báo lỗi không in raw driver/HTTP/process output để tránh lộ credential/token.

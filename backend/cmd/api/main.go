@@ -1,32 +1,92 @@
 package main
 
 import (
-	"log"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/app"
+	"golang-core/backend/internal/config"
+	"golang-core/backend/internal/modules/identity"
+	"golang-core/backend/internal/modules/identity/identityhttp"
+	identitypg "golang-core/backend/internal/modules/identity/postgres"
+	"golang-core/backend/internal/platform/database"
 )
 
-func main() {
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
-	}
+// run returns after its deferred cleanup; main applies the resulting exit code.
+func main() { os.Exit(run()) }
 
+func run() int {
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		return 1
+	}
+	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
+	var handler slog.Handler = slog.NewTextHandler(os.Stderr, opts)
+	if cfg.AppEnv == "production" {
+		handler = slog.NewJSONHandler(os.Stderr, opts)
+	}
+	logger := slog.New(handler)
+	slog.SetDefault(logger)
+	// Use our structured access/recovery logs in every environment.
+	gin.SetMode(gin.ReleaseMode)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	pool, err := database.Open(ctx, cfg)
+	if err != nil {
+		logger.Error("database startup failed", "error", err)
+		return 1
+	}
+	// Every path after starting HTTP stops/closes it before this pool cleanup.
+	defer pool.Close()
+	logger.Info("database pool ready")
+	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
+	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 	server := &http.Server{
-		Addr:              addr,
-		Handler:           app.NewRouter(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
+		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
 	}
-
-	log.Printf("API listening on http://%s", addr)
-
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatal(err)
+	listener, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		logger.Error("HTTP startup failed", "error", err)
+		return 1
 	}
+	defer listener.Close()
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	logger.Info("HTTP server started", "addr", listener.Addr().String(), "env", cfg.AppEnv)
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("HTTP server failed", "error", err)
+			if closeErr := server.Close(); closeErr != nil {
+				logger.Error("HTTP close failed", "error", closeErr)
+			}
+			return 1
+		}
+	case <-ctx.Done():
+	}
+	stop()
+	logger.Info("HTTP shutdown started")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		logger.Error("HTTP shutdown failed", "error", err)
+		if closeErr := server.Close(); closeErr != nil {
+			logger.Error("HTTP close failed", "error", closeErr)
+		}
+		return 1
+	}
+	logger.Info("HTTP shutdown complete")
+	return 0
 }

@@ -1,14 +1,29 @@
 package app
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang-core/backend/internal/modules/identity/identityhttp"
+	"golang-core/backend/internal/platform/httpapi"
+	"golang-core/backend/internal/shared/apperror"
 )
 
-func NewRouter() *gin.Engine {
+// Pinger is the database capability needed by readiness.
+type Pinger interface{ Ping(context.Context) error }
+
+func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler) *gin.Engine {
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.HandleMethodNotAllowed = true
+	router.Use(httpapi.Middleware(logger))
+	if auth != nil {
+		router.Use(auth.NoStore)
+	}
+	router.NoRoute(func(c *gin.Context) { httpapi.Fail(c, apperror.New(apperror.NotFound, "", nil)) })
+	router.NoMethod(httpapi.MethodNotAllowed)
 	router.SetTrustedProxies(nil)
 
 	api := router.Group("/api/v1")
@@ -18,5 +33,17 @@ func NewRouter() *gin.Engine {
 		})
 	})
 
+	api.GET("/ready", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), healthTimeout)
+		defer cancel()
+		if err := db.Ping(ctx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not ready"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
+	})
+	if auth != nil {
+		auth.Register(api)
+	}
 	return router
 }

@@ -1,0 +1,146 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang-core/backend/internal/modules/identity"
+)
+
+// Opt-in only; a disposable schema in a dedicated test DB, never migration Down.
+func TestPostgresIntegration(t *testing.T) {
+	connection := os.Getenv("IDENTITY_TEST_DATABASE_URL")
+	if connection == "" {
+		t.Skip("IDENTITY_TEST_DATABASE_URL not set; dedicated local golang_core_test required")
+	}
+	cfg, err := pgxpool.ParseConfig(connection)
+	if err != nil {
+		t.Fatal("invalid test database configuration (details hidden)")
+	}
+	local := func(host string) bool { return host == "localhost" || host == "127.0.0.1" || host == "::1" }
+	if cfg.ConnConfig.Database != "golang_core_test" || !local(cfg.ConnConfig.Host) {
+		t.Fatal("requires local golang_core_test, never dev/production")
+	}
+	for _, f := range cfg.ConnConfig.Fallbacks {
+		if !local(f.Host) {
+			t.Fatal("non-local fallback refused")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
+	admin, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal("test pool failed")
+	}
+	defer admin.Close()
+	if err = admin.Ping(ctx); err != nil {
+		t.Fatal("test database connection failed (details hidden)")
+	}
+	schema := pgx.Identifier{"identity_test_" + strings.ToLower(rand.Text())}.Sanitize()
+	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal("test schema creation failed")
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error("test schema cleanup failed")
+		}
+	}()
+	scoped := cfg.Copy()
+	scoped.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, scoped)
+	if err != nil {
+		t.Fatal("scoped test pool failed")
+	}
+	defer pool.Close()
+	content, err := os.ReadFile("../../../../migrations/20261109000100_identity.sql")
+	if err != nil {
+		t.Fatal("cannot read identity migration")
+	}
+	up, _, found := strings.Cut(string(content), "-- +goose Down")
+	if !found {
+		t.Fatal("missing Down annotation")
+	}
+	if _, err = pool.Exec(ctx, strings.Replace(up, "-- +goose Up", "", 1)); err != nil {
+		t.Fatal("migration Up failed (details hidden)")
+	}
+	repo := New(pool)
+	service := identity.NewService(repo, time.Hour)
+	password := rand.Text()
+	user, err := service.CreateUser(ctx, " Integration@Example.test ", password)
+	if err != nil {
+		t.Fatal("create user failed")
+	}
+	if user.Email != "integration@example.test" {
+		t.Fatal("normalization failed")
+	}
+	if _, err = service.CreateUser(ctx, "INTEGRATION@example.test", password); err == nil {
+		t.Fatal("duplicate email accepted")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE users SET email=$1 WHERE id=$2`, "UPPER@example.test", user.ID); err == nil {
+		t.Fatal("database accepted non-normalized email")
+	}
+	first, raw, err := service.Login(ctx, user.Email, password, "")
+	if err != nil {
+		t.Fatal("login failed")
+	}
+	principal, err := service.Authenticate(ctx, raw)
+	if err != nil || principal.User != user {
+		t.Fatal("session lookup failed")
+	}
+	var persisted []byte
+	if err = pool.QueryRow(ctx, `SELECT token_hash FROM sessions WHERE user_id=$1`, user.ID).Scan(&persisted); err != nil || len(persisted) != 32 || string(persisted) == raw {
+		t.Fatal("invalid persisted token hash")
+	}
+	second, newRaw, err := service.Login(ctx, user.Email, password, raw)
+	if err != nil {
+		t.Fatal("rotation failed")
+	}
+	if _, err = repo.SessionByHash(ctx, first.TokenHash); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal("old session still valid")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE users SET active=false,updated_at=now() WHERE id=$1`, user.ID); err != nil {
+		t.Fatal("inactive update failed")
+	}
+	if _, err = service.Authenticate(ctx, newRaw); err == nil {
+		t.Fatal("inactive user authenticated")
+	}
+	if _, _, err = service.Login(ctx, user.Email, password, ""); err == nil {
+		t.Fatal("inactive login accepted")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE users SET active=true,updated_at=now() WHERE id=$1`, user.ID); err != nil {
+		t.Fatal("active update failed")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE sessions SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE token_hash=$1`, second.TokenHash[:]); err != nil {
+		t.Fatal("expiry setup failed")
+	}
+	if _, err = service.Authenticate(ctx, newRaw); err == nil {
+		t.Fatal("expired session authenticated")
+	}
+	if n, err := service.CleanupSessions(ctx); err != nil || n != 1 {
+		t.Fatal("cleanup failed")
+	}
+	_, raw, err = service.Login(ctx, user.Email, password, "")
+	if err != nil {
+		t.Fatal("login before logout failed")
+	}
+	principal, err = service.Authenticate(ctx, raw)
+	if err != nil {
+		t.Fatal("lookup before logout failed")
+	}
+	if err = service.Logout(ctx, principal); err != nil {
+		t.Fatal("logout failed")
+	}
+	if _, err = service.Authenticate(ctx, raw); err == nil {
+		t.Fatal("session survived logout")
+	}
+}

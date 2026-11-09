@@ -1,0 +1,177 @@
+package identityhttp
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"golang-core/backend/internal/modules/identity"
+	"golang-core/backend/internal/platform/httpapi"
+	"golang-core/backend/internal/shared/apperror"
+)
+
+const CookieName = "golang_core_session"
+
+type Handler struct {
+	service *identity.Service
+	origin  string
+	secure  bool
+	limiter *loginLimiter
+}
+
+func New(service *identity.Service, origin string, secure bool) *Handler {
+	return &Handler{service: service, origin: originKey(origin, false), secure: secure, limiter: newLimiter(10000, 15*time.Minute)}
+}
+func (h *Handler) Register(api *gin.RouterGroup) {
+	auth := api.Group("/auth")
+	auth.POST("/login", h.Origin(), h.login)
+	auth.GET("/me", h.Auth(), h.me)
+	auth.POST("/logout", h.Auth(), h.CSRF(), h.logout)
+}
+
+// NoStore also covers auth errors from NoRoute/NoMethod.
+func (h *Handler) NoStore(c *gin.Context) {
+	if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/") {
+		c.Header("Cache-Control", "no-store")
+	}
+	c.Next()
+}
+func (h *Handler) login(c *gin.Context) {
+	if !h.allow(c, "ip:"+c.RemoteIP(), 20) {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024)
+	var input struct {
+		Email    string `json:"email" binding:"required"`
+		Password string `json:"password" binding:"required"`
+	}
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	email := identity.NormalizeEmail(input.Email)
+	hash := sha256.Sum256([]byte(email))
+	if !h.allow(c, "email:"+hex.EncodeToString(hash[:]), 5) {
+		return
+	}
+	old, _ := c.Cookie(CookieName)
+	session, token, err := h.service.Login(c.Request.Context(), email, input.Password, old)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	maxAge := int(math.Ceil(time.Until(session.ExpiresAt).Seconds()))
+	if maxAge < 1 {
+		maxAge = 1
+	}
+	http.SetCookie(c.Writer, h.cookie(token, session.ExpiresAt, maxAge))
+	httpapi.Success(c, 200, gin.H{"user": session.User, "csrf_token": session.CSRFToken})
+}
+func (h *Handler) allow(c *gin.Context, key string, limit int) bool {
+	ok, wait := h.limiter.allow(key, limit)
+	if !ok {
+		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+		httpapi.Fail(c, apperror.New(apperror.RateLimited, "Too many login attempts", nil))
+	}
+	return ok
+}
+
+// Auth can protect future modules; use before CSRF on authenticated mutations.
+func (h *Handler) Auth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, _ := c.Cookie(CookieName)
+		principal, err := h.service.Authenticate(c.Request.Context(), token)
+		if err != nil {
+			httpapi.Fail(c, err)
+			return
+		}
+		c.Request = c.Request.WithContext(identity.WithPrincipal(c.Request.Context(), principal))
+		c.Next()
+	}
+}
+func (h *Handler) me(c *gin.Context) {
+	p, _ := identity.PrincipalFromContext(c.Request.Context())
+	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken})
+}
+func (h *Handler) logout(c *gin.Context) {
+	p, _ := identity.PrincipalFromContext(c.Request.Context())
+	if err := h.service.Logout(c.Request.Context(), p); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	http.SetCookie(c.Writer, h.cookie("", time.Unix(1, 0).UTC(), -1))
+	httpapi.Success(c, 204, nil)
+}
+func (h *Handler) cookie(value string, expires time.Time, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: CookieName, Value: value, Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: maxAge}
+}
+
+// Origin uses only the configured APP_ORIGIN, never Host or forwarding headers.
+// Referer is accepted only when Origin is entirely absent.
+func (h *Handler) Origin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		origins, exists := c.Request.Header["Origin"]
+		source := ""
+		if exists {
+			if len(origins) == 1 {
+				source = originKey(origins[0], false)
+			}
+		} else if refs := c.Request.Header.Values("Referer"); len(refs) == 1 {
+			source = originKey(refs[0], true)
+		}
+		if source == "" || h.origin == "" || source != h.origin {
+			httpapi.Fail(c, apperror.New(apperror.Forbidden, "Origin not allowed", nil))
+			return
+		}
+		c.Next()
+	}
+}
+
+// CSRF is reusable on future authenticated mutation routes. Safe HTTP methods
+// are exempt; every unsafe method requires both same-origin and session token.
+func (h *Handler) CSRF() gin.HandlerFunc {
+	origin := h.Origin()
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			c.Next()
+			return
+		}
+		p, ok := identity.PrincipalFromContext(c.Request.Context())
+		tokens := c.Request.Header.Values("X-CSRF-Token")
+		if !ok || len(tokens) != 1 || len(p.CSRFToken) != 43 || len(tokens[0]) != 43 || subtle.ConstantTimeCompare([]byte(tokens[0]), []byte(p.CSRFToken)) != 1 {
+			httpapi.Fail(c, apperror.New(apperror.Forbidden, "CSRF validation failed", nil))
+			return
+		}
+		origin(c)
+	}
+}
+func originKey(raw string, referer bool) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	if !referer && (u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery) {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return ""
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + strconv.Itoa(n)
+}
