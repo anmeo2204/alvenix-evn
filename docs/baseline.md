@@ -20,12 +20,12 @@ Các điểm sau đã có trong code backend. Module mới dùng lại, không t
 - Phiên là cookie HttpOnly `golang_core_session`. Mutation đã đăng nhập gửi `X-CSRF-Token` và `Origin` đúng `APP_ORIGIN`. Không dùng JWT, không lưu session token ở `localStorage`. Chi tiết ở [Identity](identity.md).
 - Không bật CORS. Trình duyệt và API cùng origin. Dev sau này đi qua proxy, không gọi thẳng từ `localhost:5173` sang port của API.
 - Một module backend là `internal/modules/<tên>`: service không import Gin, SQL ở package `postgres`, HTTP ở adapter riêng, nối dây trong `cmd/api`. Cách làm ở [Mở rộng core](extending.md).
-- API không tự chạy migration và không tự đọc `.env`.
+- API không tự chạy migration và không tự đọc `.env`. `make dev` là lệnh đọc `.env` rồi export ra process.
 
 ## Việc cố ý chưa làm
 
 - Chưa sửa `admin/src/lib/api.ts`. File này còn client của template: Bearer token trong `localStorage`, không gửi cookie, đọc `message` ở gốc body. API Go không triển khai kiểu đó. Body lỗi nằm ở `error.message`.
-- `admin/.env.example` ghi `http://localhost:4000/api`. API local của repo này là `http://127.0.0.1:8080/api/v1`. Chưa đặt proxy trong Vite.
+- `admin/.env.example` ghi `http://localhost:4000/api`. API local của repo này là `http://127.0.0.1:8080/api/v1`. `make dev` chỉ đổi địa chỉ nghe khi `TAILSCALE_IP` có giá trị; chưa đặt proxy trong Vite, admin và API vẫn hai origin.
 - `admin/src/routes.tsx` để `authRoutes` rỗng. Profile và user card đang tắt.
 - Chưa có đăng ký công khai, quên mật khẩu, hay RBAC.
 - README trong `admin/` vẫn mô tả shell (component, menu, thêm trang). Đường dẫn template ngoài repo chỉ để đối chiếu UI, không phải quy trình tạo module của `golang-core`.

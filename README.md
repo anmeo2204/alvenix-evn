@@ -7,6 +7,20 @@ Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
 Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md).
 File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
 
+## Chạy dev
+
+Từ gốc repo, sau khi có `DATABASE_URL` trong `backend/.env` hoặc `.env` (copy từ `.env.example`):
+
+```sh
+make dev
+```
+
+`make dev` đọc `backend/.env` rồi `.env`. Process API vẫn không tự mở những file này.
+
+`TAILSCALE_IP` trống: API `http://127.0.0.1:8080`, admin `http://localhost:5173`.
+
+`TAILSCALE_IP` là IPv4 Tailscale của máy này, ví dụ `100.64.0.1`: API nghe `http://<ip>:8080` với `APP_ORIGIN` đúng URL đó, `APP_ENV=development`, `SESSION_COOKIE_SECURE=false`. Admin nghe `http://<ip>:5173`. Hai cổng là hai origin. Ctrl+C dừng cả hai.
+
 ## PostgreSQL local
 
 Dùng PostgreSQL đã cài trên máy. Tự tạo role/database riêng cho project bằng

@@ -14,7 +14,9 @@ Không import từ template. Không sửa template. Rule cho agent nằm ở `AG
 
 ## Chạy shell
 
-Từ `admin/`:
+Từ gốc repo, `make dev` chạy API và shell cùng lúc. `TAILSCALE_IP` trong `.env` trống thì shell ở `http://localhost:5173`. Có IP Tailscale thì shell nghe trên IP đó, cổng 5173. Chi tiết ở README gốc.
+
+Chỉ shell, từ `admin/`:
 
 ```bash
 npm install

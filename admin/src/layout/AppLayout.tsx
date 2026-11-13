@@ -94,10 +94,7 @@ export function AppLayout() {
                     onNotificationsClick={() => setNotificationsOpen(true)}
                     unreadCount={unreadCount}
                 />
-                <main
-                    id="main-content"
-                    className={`flex-1 ${fullBleed ? '' : 'px-4 py-6 lg:px-6 lg:py-6'}`}
-                >
+                <main id="main-content" className={`flex-1 ${fullBleed ? '' : 'px-4 py-6 lg:px-6 lg:py-6'}`}>
                     <AnimatePresence mode="wait">
                         <PageTransition key={location.pathname}>
                             <Outlet />

@@ -75,7 +75,12 @@ export function Header({
             the left anchor, so the brand + expanding shrink-0 right cluster don't overflow the row
             (they collided ~640px). The two swap exactly at lg — always one left anchor, never both. */}
                 {headerOnly && (
-                    <NavLink to="/" end className="hidden shrink-0 items-center lg:flex" aria-label={brand.name}>
+                    <NavLink
+                        to="/"
+                        end
+                        className="hidden shrink-0 items-center lg:flex"
+                        aria-label={brand.name}
+                    >
                         <BrandWordmark className="[&_img]:h-7" />
                     </NavLink>
                 )}
