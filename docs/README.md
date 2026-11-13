@@ -7,10 +7,10 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | Tài liệu | Nội dung |
 | --- | --- |
 | [Trạng thái chuẩn](baseline.md) | Cái gì đã có, cái gì chưa đụng, thứ tự khi xây module |
-| [Kiến trúc](architecture.md) | Package backend, luồng request, ranh giới module |
+| [Kiến trúc](architecture.md) | Cây package backend, vai trò platform/shared, luồng request, ranh giới module |
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
-| [Mở rộng core](extending.md) | Thêm module Go, migration, test |
+| [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
 
 Shell UI: [admin/README.md](../admin/README.md). Cách gọi HTTP trong `admin/src/lib/api.ts` là phần còn lại của template, không phải hợp đồng API của repo.
 
