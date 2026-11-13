@@ -8,31 +8,50 @@ API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp id
 
 ## Cây package
 
+Cây dưới đây là các thư mục thật dưới `backend/` (không tính `bin/`, thư mục gitignore chứa Goose). Mỗi gói Go trong `internal/` hoặc `cmd/` có đúng vai trò ghi bên phải.
+
 ```text
-admin/                     shell Vite + React, chưa gọi API này
+admin/                        shell Vite + React, chưa gọi API này
 backend/
-  cmd/api                  composition root của HTTP server
-  cmd/create-user          tạo user qua terminal tương tác
-  cmd/cleanup-sessions     xóa session hết hạn, chạy tay
-  internal/app             đăng ký route /api/v1
-  internal/config          kiểm tra environment
-  internal/platform/database    pgxpool
-  internal/platform/httpapi     bind JSON, envelope, log, recovery
-  internal/modules/identity     service và repository, không phụ thuộc Gin
-    postgres/              triển khai PostgreSQL
-    identityhttp/          route, cookie, CSRF, rate limit
-  internal/shared/apperror lỗi nghiệp vụ, không biết HTTP
-  internal/shared/requestid
-  migrations/              SQL Goose
-  scripts/smoke.py         smoke test, không phải ứng dụng
+  cmd/
+    api/                      composition root: config, pool, nối module, HTTP server, shutdown
+    create-user/              CLI tạo user qua terminal tương tác
+    cleanup-sessions/         CLI xóa session hết hạn, chạy tay
+  internal/
+    app/                      NewRouter: middleware chung, health/ready, gọi Register của từng module
+    config/                   Load: đọc và kiểm tra biến môi trường
+    modules/
+      identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
+        identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
+        postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
+    platform/
+      database/               Open: tạo pgxpool và Ping khi khởi động
+      httpapi/                BindJSON, Success, Fail, Middleware (request ID, log, recovery), MethodNotAllowed
+    shared/
+      apperror/               *apperror.Error, Kind, FieldError. Không biết HTTP
+      requestid/              đặt/lấy request ID trong context
+  migrations/                 SQL Goose, tên <timestamp>_<module>.sql
+  scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Ba binary dùng chung vòng đời config và database: API, `create-user`, `cleanup-sessions`. CLI đóng pool trước khi thoát và không mở HTTP.
+Không có module nào ngoài `identity`. Module nghiệp vụ đầu tiên sẽ thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+
+### `internal/platform/` và `internal/shared/`
+
+| | `internal/platform/` | `internal/shared/` |
+| --- | --- | --- |
+| Vai trò | Hạ tầng kỹ thuật dùng chung: pool PostgreSQL, hợp đồng HTTP (envelope, binding, log, recovery) | Kiểu nhỏ mà mọi tầng cùng dùng: lỗi ứng dụng, request ID |
+| Được biết | Gin, pgx, `internal/config`, `internal/shared` | Chỉ thư viện chuẩn |
+| Không được import | `internal/modules/*`, `internal/app` | Gin, pgx, `platform`, `modules`, `app` |
+| Ai import | `cmd/*`, `internal/app`, adapter HTTP của module | Mọi package trong `internal/` |
+| Chứa quy tắc nghiệp vụ | Không | Không |
+
+Quy tắc nghiệp vụ nằm trong gói gốc của module. Chưa có nhu cầu dùng chung thì đừng đưa vào `platform` hay `shared`.
 
 ## Luồng một request
 
 1. `httpapi.Middleware` sinh request ID bằng `crypto/rand` và bỏ qua `X-Request-ID` từ client. ID đi vào header response, access log và `requestid.FromContext`.
-2. `identityhttp.Handler.NoStore` gắn `Cache-Control: no-store` cho path `/api/v1/auth/`.
+2. `identityhttp.Handler.NoStore` gắn `Cache-Control: no-store` cho path `/api/v1/auth/`. Chỉ path đó: route của module khác không tự có header này.
 3. Route nghiệp vụ bind JSON, gọi service với `c.Request.Context()`, rồi `httpapi.Success` hoặc `httpapi.Fail`.
 4. Middleware map lỗi sang envelope, ghi một error event và một access event. Access log chỉ có method, route mẫu, status và thời gian xử lý.
 
@@ -42,7 +61,15 @@ Gin luôn ở `ReleaseMode`. Log development/test là text, production là JSON,
 
 ## Ranh giới module
 
-Module nghiệp vụ (`internal/modules/<tên>`) giữ service, kiểu dữ liệu và interface repository. Package đó không import Gin. Adapter HTTP và SQL nằm ở package con.
+Module nghiệp vụ (`internal/modules/<tên>`) có ba lớp:
+
+| Lớp | Package | Import được |
+| --- | --- | --- |
+| Service, kiểu dữ liệu, interface repository, lỗi sentinel | `<tên>` (gói gốc) | thư viện chuẩn, `internal/shared/*` |
+| SQL | `<tên>/postgres` | gói gốc của chính module, pgx, `internal/shared/*` |
+| HTTP | `<tên>/<tên>http` | gói gốc của chính module, Gin, `internal/platform/httpapi`, `internal/shared/*` |
+
+Giữa các module: chỉ import gói gốc của module khác (hợp đồng: kiểu, interface, sentinel, hàm như `identity.PrincipalFromContext`). Không import `postgres/` hay `<tên>http/` của module khác. Phụ thuộc đi vào qua tham số constructor; riêng middleware xác thực truyền vào adapter HTTP dưới dạng `gin.HandlerFunc`. Chi tiết và ví dụ ở [Mở rộng core](extending.md).
 
 `apperror` cũng không import Gin. Handler dịch lỗi bằng `httpapi.Fail`; service trả `*apperror.Error` với message an toàn cho client. `Cause` giữ cho `Unwrap`, `errors.Is` và `errors.As`, kể cả khi service bọc bằng `fmt.Errorf("operation: %w", err)`. Cause không đi vào response hay log nguyên văn. Lỗi `internal` luôn trả thông báo chung, bỏ qua message riêng.
 
@@ -57,6 +84,8 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 - `identity.NewService(identitypg.New(pool), sessionTTL)`
 - `identityhttp.New(service, appOrigin, cookieSecure)`
 - `app.NewRouter(logger, pool, healthTimeout, auth)`
+
+`NewRouter` nhận handler HTTP của từng module làm tham số (hiện chỉ có `auth *identityhttp.Handler`) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
 
 Timeout HTTP của server: `ReadHeaderTimeout` 5s, `ReadTimeout` 15s, `WriteTimeout` 15s, `IdleTimeout` 60s.
 
