@@ -1,0 +1,23 @@
+{
+    "placeholder": "输入命令或搜索……",
+    "esc": "ESC",
+    "noResults": "未找到“{{query}}”的相关结果",
+    "groupRecent": "最近",
+    "tryLabel": "试一试",
+    "commandPalette": "命令面板",
+    "groupNavigation": "导航",
+    "groupAppearance": "外观",
+    "groupLayout": "版式",
+    "switchToLight": "切换到浅色主题",
+    "switchToDark": "切换到深色主题",
+    "skinPrefix": "皮肤：{{name}}",
+    "toggleMinSidebar": "切换精简版侧边栏",
+    "toggleDualSidebar": "切换双侧边栏",
+    "toggleFixedHeader": "切换固定页眉",
+    "goToPage": "转到 {{label}}",
+    "themeDesc": "在浅色模式和深色模式之间切换",
+    "skinDescPrefix": "应用 {{name}} 设计",
+    "descMinSidebar": "将侧边栏折叠为图标栏",
+    "descDualSidebar": "带辅助面板的型材导轨",
+    "descFixedHeader": "滚动时保持页眉固定"
+}

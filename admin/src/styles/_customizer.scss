@@ -1,0 +1,9 @@
+// The Layout Customizer panel is built with Tailwind utilities + the Switch
+// component; this file is reserved for any nested structural rules it needs.
+// Kept intentionally minimal — colours stay in the token system.
+
+.customizer-scroll {
+    // smooth, contained scroll for the panel body
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}

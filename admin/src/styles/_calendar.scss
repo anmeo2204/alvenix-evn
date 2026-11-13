@@ -1,0 +1,138 @@
+// FullCalendar theming — driven entirely by the design tokens, the same way
+// `_datagrid.scss` themes AG Grid. FullCalendar v6 exposes `--fc-*` CSS variables;
+// we map them onto the raw token vars (`--surface`, `--border`, `--primary`, …) so the
+// calendar re-skins and dark-modes automatically. Event colours use per-tone marker
+// classes (`.fc-ev-<tone>`) set on each event via `classNames` in the data layer.
+// No @apply, no hex, no `--color-*` aliases (per the SCSS rules).
+
+@use 'mixins' as *;
+
+.fc {
+    // Chrome
+    --fc-border-color: var(--border);
+    --fc-page-bg-color: var(--surface);
+    --fc-neutral-bg-color: var(--surface-muted);
+    --fc-neutral-text-color: var(--muted-foreground);
+    --fc-today-bg-color: color-mix(in srgb, var(--primary) 8%, transparent);
+    --fc-now-indicator-color: var(--danger);
+    --fc-highlight-color: color-mix(in srgb, var(--primary) 12%, transparent);
+    --fc-list-event-hover-bg-color: var(--surface-muted);
+    --fc-more-link-bg-color: var(--surface-muted);
+    --fc-more-link-text-color: var(--muted-foreground);
+    --fc-small-font-size: 0.8125rem;
+    --fc-page-bg-color: var(--surface);
+
+    font-family: inherit;
+    color: var(--foreground);
+    font-size: 0.875rem;
+}
+
+// Column headers, day numbers, axis labels → muted, no underline.
+.fc .fc-col-header-cell-cushion,
+.fc .fc-daygrid-day-number,
+.fc .fc-timegrid-axis-cushion,
+.fc .fc-timegrid-slot-label-cushion,
+.fc .fc-list-day-text,
+.fc .fc-list-day-side-text {
+    color: var(--muted-foreground);
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.fc .fc-col-header-cell-cushion {
+    padding: 0.5rem 0.25rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.6875rem;
+}
+
+// Today's date number → primary pill.
+.fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number {
+    color: var(--primary);
+    font-weight: 700;
+}
+
+// Events — compact rounded blocks; category tone drives colour.
+.fc .fc-event {
+    border-radius: 6px;
+    font-weight: 500;
+    cursor: pointer;
+    border-width: 1px;
+}
+
+.fc .fc-daygrid-block-event .fc-event-title,
+.fc .fc-daygrid-block-event .fc-event-time,
+.fc .fc-timegrid-event .fc-event-title,
+.fc .fc-timegrid-event .fc-event-time {
+    padding: 1px 2px;
+}
+
+.fc .fc-daygrid-event {
+    margin-top: 2px;
+}
+
+// Per-tone event colours → soft token-tinted background + a solid left accent.
+$tones: (
+    'primary': '--primary',
+    'success': '--success',
+    'warning': '--warning',
+    'danger': '--danger',
+    'info': '--info',
+);
+
+@each $name, $tok in $tones {
+    .fc .fc-ev-#{$name} {
+        --fc-event-bg-color: color-mix(in srgb, var(#{$tok}) 16%, transparent);
+        --fc-event-border-color: color-mix(in srgb, var(#{$tok}) 26%, transparent);
+        --fc-event-text-color: var(--foreground);
+        border-left: 3px solid var(#{$tok});
+    }
+
+    // List view + month "dot" events → colour just the leading dot.
+    .fc .fc-ev-#{$name} .fc-list-event-dot,
+    .fc .fc-ev-#{$name} .fc-daygrid-event-dot {
+        border-color: var(#{$tok});
+    }
+}
+
+// List view rows sit on the surface; hover uses the token var above.
+.fc .fc-list {
+    border-color: var(--border);
+}
+
+.fc .fc-list-event:hover td {
+    background: var(--surface-muted);
+}
+
+.fc .fc-list-day-cushion {
+    background: var(--surface-muted);
+}
+
+.fc .fc-list-empty {
+    background: var(--surface);
+    color: var(--muted-foreground);
+}
+
+// "+N more" popover.
+.fc .fc-popover {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--foreground) 30%, transparent);
+    overflow: hidden;
+}
+
+.fc .fc-popover-header {
+    background: var(--surface-muted);
+    color: var(--foreground);
+    padding: 0.5rem 0.75rem;
+}
+
+.fc .fc-more-link {
+    font-weight: 600;
+}
+
+// Time-grid "now" line already uses --fc-now-indicator-color; keep the dot crisp.
+.fc .fc-timegrid-now-indicator-arrow {
+    border-color: var(--danger);
+}

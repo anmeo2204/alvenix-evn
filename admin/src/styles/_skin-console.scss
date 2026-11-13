@@ -1,0 +1,41 @@
+// ============================================================== //
+// Console — a developer / terminal "design" (like Bento, it also  //
+// swaps the type to monospace). Token overrides only.             //
+// Light = light terminal (paper + mono + green); dark = classic   //
+// black terminal with a phosphor-green accent.                    //
+// ============================================================== //
+
+[data-skin='console'] {
+    --background: #f3f6f3;
+    --surface: #ffffff;
+    --surface-muted: #eaf0ea;
+    --foreground: #13211a;
+    --muted-foreground: #5c6f60;
+    --border: #dce6dd;
+    --primary: #15803d;
+    --primary-hover: #166534;
+    --primary-foreground: #ffffff;
+    --ring: #15803d;
+    --info: #0ea5e9;
+
+    // Mono everywhere — the signature of the console design.
+    --font-sans: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-display: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    // Sharp corners read more "terminal".
+    --radius-card: 0.25rem;
+}
+
+[data-skin='console'].dark {
+    --background: #0a0f0b;
+    --surface: #0f150f;
+    --surface-muted: #161d16;
+    --foreground: #d3e8d6;
+    --muted-foreground: #7c9580;
+    --border: #1e2a1f;
+    --primary: #22c55e;
+    --primary-hover: #34d76b;
+    --primary-foreground: #06120a;
+    --ring: #22c55e;
+    --info: #38bdf8;
+}

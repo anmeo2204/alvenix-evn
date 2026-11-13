@@ -1,0 +1,180 @@
+@use 'mixins' as *;
+
+// Desktop sidebar rail. Below lg the sidebar is a mobile drawer (handled in the
+// component with Motion); this file governs the lg+ rail and its minified state.
+
+.app-sidebar {
+    display: none;
+}
+
+// Collapsed rail shows the A mark; the full wordmark is the expanded lockup.
+.brand-mark {
+    display: none;
+}
+
+@include up(lg) {
+    .app-sidebar {
+        display: block;
+        flex: 0 0 var(--sidebar-width);
+        width: var(--sidebar-width);
+        transition:
+            flex-basis 0.2s ease,
+            width 0.2s ease;
+    }
+
+    // Header-only layout: drop the desktop sidebar entirely. The mobile drawer is
+    // a separate node (rendered in the component) and is unaffected.
+    .app-shell[data-header-only='true'] .app-sidebar {
+        display: none;
+    }
+
+    // The visual panel is fixed (always visible) and aligns over the reserved
+    // rail space, so expanding on hover overlays content without reflow.
+    .app-sidebar__inner {
+        position: fixed;
+        inset: 0 auto 0 0;
+        // Above the header (z-30) so the minified rail, when it expands on hover,
+        // overlays the content/header instead of being covered by them. Stays
+        // below the mobile drawer / customizer (z-50).
+        z-index: 40;
+        width: var(--sidebar-width);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        white-space: nowrap;
+        // Use the raw tokens (defined in :root/.dark) — the `--color-*` aliases are
+        // NOT emitted by Tailwind's `@theme inline`, so they resolve to transparent.
+        background-color: var(--surface);
+        border-right: 1px solid var(--border);
+        transition:
+            width 0.2s ease,
+            box-shadow 0.2s ease;
+    }
+
+    // Minified rail. The reveal-on-hover is animated entirely with `transform`
+    // and `opacity` (both animatable) instead of flipping `justify-content` /
+    // `display` (which can't transition and caused the icon jump + label pop).
+    //
+    // Collapsed: labels fade out; nav icons nudge right (translateX) so their
+    // centres line up with the brand logo at the rail's centre. On hover the
+    // panel widens, icons glide back to the left, and labels fade in — all in
+    // step over the same 0.2s.
+    // Minified rail. Icons stay put — only the panel width and the label opacity
+    // change on hover, so the icons never shift. A fixed left indent (constant in
+    // both states) centres the nav icons in the rail, aligned with the brand logo.
+    .app-shell[data-min-sidebar='true']:not([data-dual-sidebar='true']) {
+        .nav-label,
+        .nav-badge,
+        .nav-fav,
+        .sidebar-brand-text {
+            transition: opacity 0.18s ease;
+        }
+        // Headings carry no icon, so collapse them smoothly to avoid empty gaps.
+        .nav-heading {
+            transition:
+                height 0.2s ease,
+                opacity 0.15s ease;
+        }
+
+        // The search box has no icon to keep — collapse it fully (height + padding)
+        // when the rail is minified so it doesn't leave a blank gap at the top.
+        .nav-search {
+            transition:
+                height 0.2s ease,
+                padding 0.2s ease,
+                opacity 0.15s ease;
+        }
+        // Constant indent → icon centred at the 5rem rail's midpoint, and unchanged
+        // on hover so it doesn't move.
+        .nav-link-row {
+            padding-left: 1.1875rem;
+        }
+
+        .app-sidebar__inner:hover {
+            width: var(--sidebar-width-full);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+        }
+
+        .app-sidebar__inner:not(:hover) {
+            .brand-mark {
+                display: block;
+            }
+            .nav-label,
+            .nav-badge,
+            .nav-fav,
+            .sidebar-brand-text {
+                opacity: 0;
+            }
+            .nav-heading {
+                height: 0;
+                margin: 0;
+                padding: 0;
+                opacity: 0;
+                overflow: hidden;
+            }
+
+            .nav-search {
+                height: 0;
+                padding-top: 0;
+                padding-bottom: 0;
+                opacity: 0;
+                overflow: hidden;
+            }
+            // Show the dot marker in place of the collapsed heading.
+            .nav-section-dots {
+                display: flex;
+            }
+
+            // Collapsed rail: hide expanded accordion children — their labels are hidden
+            // and sub-items have no icon, so they'd render as blank gap rows. They return
+            // on hover-expand.
+            nav ul ul {
+                display: none;
+            }
+        }
+    }
+
+    // ---- Dual sidebar: icon rail + secondary panel (no hover-expand) ----
+    .app-shell[data-dual-sidebar='true'] {
+        --sidebar-width: 19rem; // rail 4rem + secondary 15rem
+
+        .app-sidebar__inner {
+            flex-direction: row;
+            width: var(--sidebar-width);
+            // No hover-expand in dual, so allow rail tooltips + the collapse handle
+            // to escape the rail rather than being clipped.
+            overflow: visible;
+        }
+
+        // Secondary hidden → only the icon rail remains.
+        .app-sidebar[data-rail-only='true'] {
+            --sidebar-width: 4rem;
+        }
+        // Both panels carry the skin's muted-surface tint so the dual sidebar reads
+        // as a themed panel (not stark white) and adapts per skin.
+        .app-rail {
+            display: flex;
+            width: 4rem;
+            flex: 0 0 4rem;
+            flex-direction: column;
+            // Mix toward the text color so the rail stays distinct from the secondary
+            // in BOTH light (slightly darker) and dark (slightly lighter).
+            background: color-mix(in srgb, var(--surface-muted) 92%, var(--foreground) 8%);
+            border-right: 1px solid var(--border);
+        }
+        .app-secondary {
+            display: flex;
+            min-width: 0;
+            flex: 1;
+            flex-direction: column;
+            background: var(--surface-muted);
+        }
+        // Hover lifts items/icons to `surface` so they read on the tinted panel
+        // (the default `hover:bg-surface-muted` would be invisible here). Active
+        // rail icon keeps its accent.
+        .app-rail button:not([aria-current='true']):hover,
+        .app-secondary .nav-link-row:hover {
+            background-color: var(--surface);
+        }
+    }
+}

@@ -1,0 +1,8 @@
+{
+    "rights": "© {{year}} {{brand}}. 全著作権所有。",
+    "docs": "ドキュメント",
+    "support": "サポート",
+    "license": "ライセンス",
+    "version": "v{{version}}",
+    "status": "すべてのシステムが正常に稼働しています"
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" class="">
+    <head>
+        <meta charset="UTF-8" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <!-- Generic pre-paint placeholder; the real title is set from src/config/brand.ts via JS. -->
+        <title>Loading…</title>
+
+        <!-- Fonts (served from Google Fonts CDN — approved for ship). Plus Jakarta Sans (body),
+         Inter (display), JetBrains Mono (data).
+         Noto Sans JP / SC are loaded only for ja / zh (CJK subsets download on demand). -->
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+
+        <script>
+            // Apply saved theme + skin before paint to avoid a flash of the wrong design.
+            ;(function () {
+                try {
+                    // Default to light on first load; dark only if chosen, or 'system' + OS dark.
+                    var t = localStorage.getItem('theme')
+                    if (
+                        t === 'dark' ||
+                        (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                    ) {
+                        document.documentElement.classList.add('dark')
+                    }
+                    var s = localStorage.getItem('design_skin')
+                    var skins = [
+                        'default',
+                        'bento',
+                        'aqua',
+                        'lime',
+                        'lilac',
+                        'prism',
+                        'midnight',
+                        'ocean',
+                        'graphite',
+                        'emerald',
+                        'amber',
+                        'coral',
+                        'console',
+                    ]
+                    document.documentElement.dataset.skin = skins.indexOf(s) >= 0 ? s : 'default'
+                    if (localStorage.getItem('oled_dark') === 'true') {
+                        document.documentElement.dataset.oled = 'true'
+                    }
+                    var lang = localStorage.getItem('language')
+                    var langs = ['en', 'fr', 'nl', 'de', 'es', 'pt', 'zh', 'ja']
+                    if (langs.indexOf(lang) >= 0) document.documentElement.lang = lang
+                } catch (e) {}
+            })()
+        </script>
+    </head>
+    <body>
+        <div id="root"></div>
+        <script type="module" src="/src/main.tsx"></script>
+    </body>
+</html>

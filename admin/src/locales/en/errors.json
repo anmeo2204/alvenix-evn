@@ -1,0 +1,23 @@
+{
+    "title404": "Page not found",
+    "desc404": "The page you're looking for doesn't exist or may have been moved. Let's get you back on track.",
+    "title500": "Internal server error",
+    "desc500": "Something went wrong on our end. Our team has been notified — please try again in a moment.",
+    "title503": "Under maintenance",
+    "desc503": "We're making things better. The service will be back online shortly — thanks for your patience.",
+    "searchPlaceholder": "Search pages…",
+    "popularTitle": "Popular pages",
+    "noResults": "No pages match your search",
+    "backHome": "Back to home",
+    "goBack": "Go back",
+    "needHelp": "Need help?",
+    "contactSupport": "Contact support",
+    "backSoon": "Back online soon",
+    "progressLabel": "Restoring services",
+    "eta": "Estimated time",
+    "etaValue": "~30 minutes",
+    "notifyTitle": "Get notified when we're back",
+    "notifyPlaceholder": "you@example.com",
+    "notify": "Notify me",
+    "notifiedToast": "We'll email you when we're back online"
+}

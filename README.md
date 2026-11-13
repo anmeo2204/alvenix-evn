@@ -2,6 +2,10 @@
 
 Backend Go + Gin tại `backend/`, module `golang-core/backend`.
 Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
+`admin/` là shell giao diện đưa vào nguyên trạng, chưa nối API này.
+
+Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md).
+File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
 
 ## PostgreSQL local
 
@@ -231,7 +235,8 @@ lỗi được ghi log với request ID. Với streaming/hijack, handler chịu 
 Module `internal/modules/identity/`: service/repository độc lập Gin, PostgreSQL
 implementation trong `postgres/`, HTTP adapter và middleware trong `identityhttp/`.
 Composition root tạo service/repository/handler từ pool hiện có. Chỉ có login,
-me, logout; không có public registration hay quyền admin/RBAC.
+me, logout; không có public registration hay RBAC. Thư mục `admin/` không gắn với
+các route này.
 
 Cấu hình bổ sung:
 
@@ -254,7 +259,7 @@ cùng session để `/me` trả lại được; không dùng CSRF token như cre
 
 Email được trim/lowercase; chỉ nhận địa chỉ email ASCII tối đa 254 byte. Database
 enforce lowercase, không whitespace và unique email. User mới active, không có
-role hay quyền admin. Password không normalize/truncate: tối thiểu 15 Unicode
+role. Password không normalize/truncate: tối thiểu 15 Unicode
 characters, tối đa 128 UTF-8 byte. Argon2id dùng 19 MiB, t=2, p=1, salt ngẫu nhiên
 16 byte, key 32 byte; PHC string lưu version và tham số cho verify/nâng cấp sau.
 Chưa tự động rehash. Email không tồn tại, password sai và inactive đều trả cùng

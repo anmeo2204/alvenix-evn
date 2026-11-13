@@ -1,0 +1,62 @@
+@use 'mixins' as *;
+
+// Right-pinned chat rail — a slim column listing all users. It's a flex sibling
+// of `.app-content` in `.app-shell`, so it reserves its own width (no overlap
+// with page content). Desktop-only; mobile keeps the floating bubble + panel.
+// Colours use the raw token vars (the `--color-*` aliases aren't real CSS vars).
+
+.app-chat-rail {
+    display: none;
+}
+
+@include up(lg) {
+    .app-chat-rail {
+        --chat-rail-width: 4rem;
+
+        display: flex;
+        flex: 0 0 var(--chat-rail-width);
+        width: var(--chat-rail-width);
+        flex-direction: column;
+        // Reserve the column AND pin it to the viewport while content scrolls.
+        position: sticky;
+        top: 0;
+        align-self: flex-start;
+        height: 100dvh;
+        // Above the sticky header (z-30 / page header z-20) AND the chat windows
+        // (z-40): `position: sticky` makes the rail its own stacking context, so its
+        // tooltips / contact cards (which point left, over the content, header and
+        // any open chat windows) need the rail itself to out-rank them — an inner
+        // z-index can't beat them otherwise. Stays below the customizer/search (z-50).
+        z-index: 45;
+        background-color: var(--surface);
+        border-left: 1px solid var(--border);
+        // Let hover tooltips + the contact card escape the rail.
+        overflow: visible;
+    }
+}
+
+// --- Full chat page (/apps/chat) ---
+
+// Composer emoji picker (emoji-mart web component, lazy-mounted in ThreadPane):
+// bound height + app-adjacent styling. Its palette follows the `theme` option.
+em-emoji-picker {
+    height: 22rem;
+    --border-radius: 0.75rem;
+    --font-family: var(--font-sans);
+    --shadow: none;
+}
+
+// Interactive affordance: Tailwind v4's preflight leaves buttons `cursor: default`,
+// which reads as inert on a busy messenger screen. Scope pointer to the chat app.
+.chat-app {
+    button:not(:disabled),
+    [role='button'] {
+        cursor: pointer;
+    }
+}
+
+// Dropdown menu items render in a `document.body` portal (outside .chat-app), and the
+// affordance is right for every menu in the app — global on the menuitem role.
+[role='menuitem']:not(:disabled) {
+    cursor: pointer;
+}

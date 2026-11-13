@@ -1,0 +1,92 @@
+// ============================================================== //
+// Bento Studio skin — activated by [data-skin="bento"] on <html>. //
+// Overrides the raw design tokens (NOT --color-*, which Tailwind's //
+// @theme inline does not emit) so the whole app adopts the warm    //
+// palette + fonts + radius. Tile tints are extra tokens consumed   //
+// by the bento components.                                         //
+// ============================================================== //
+
+[data-skin='bento'] {
+    // Warm paper palette
+    --background: #f1eee6;
+    --surface: #fcfbf8;
+    --surface-muted: #ece8de;
+    --foreground: #1a1714;
+    --muted-foreground: #7a736b;
+    --border: #e3ddd0;
+
+    // Vivid tangerine accent (deliberately NOT muted terracotta)
+    --primary: #ff5a1f;
+    --primary-hover: #e84d17;
+    --primary-foreground: #ffffff;
+    --ring: #ff5a1f;
+
+    // Status colors warmed slightly to sit on paper
+    --success: #2f9e6b;
+    --warning: #d98a1f;
+    --danger: #d6452f;
+    --info: #2b86c5;
+
+    // Type identity — Bento keeps the default font family (no display/mono override),
+    // only its palette + radius + tile tints differ.
+
+    // Big radius, flat-ish depth
+    --radius-card: 1.5rem;
+    --bento-shadow: 0 1px 2px rgba(26, 23, 20, 0.04), 0 8px 24px -12px rgba(26, 23, 20, 0.12);
+
+    // Tile tints (surface + matching ink for the icon/label)
+    --tint-sage-bg: #e8eee3;
+    --tint-sage-fg: #3f6b4a;
+    --tint-butter-bg: #f6efd6;
+    --tint-butter-fg: #946a17;
+    --tint-sky-bg: #e1ecf2;
+    --tint-sky-fg: #2b6f9c;
+    --tint-blush-bg: #f4e3de;
+    --tint-blush-fg: #b3503c;
+
+    // Soften the default-skin's hard shadow utilities so shared components
+    // (cards, header) read flat-and-warm under this skin.
+    .shadow-sm {
+        box-shadow: none;
+    }
+}
+
+[data-skin='bento'].dark {
+    --background: #16130f;
+    --surface: #201c16;
+    --surface-muted: #2a251d;
+    --foreground: #f0ebe2;
+    --muted-foreground: #a39a8c;
+    --border: #332d24;
+
+    --primary: #ff6b35;
+    --primary-hover: #ff7d4d;
+    --primary-foreground: #1a1714;
+    --ring: #ff6b35;
+
+    --success: #5ec98c;
+    --warning: #e6a94d;
+    --danger: #e86a54;
+    --info: #5aa6d8;
+
+    --bento-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+
+    --tint-sage-bg: #1f2a20;
+    --tint-sage-fg: #8fc79f;
+    --tint-butter-bg: #2c2616;
+    --tint-butter-fg: #e0b768;
+    --tint-sky-bg: #182a36;
+    --tint-sky-fg: #7fc0e6;
+    --tint-blush-bg: #2e1f1b;
+    --tint-blush-fg: #e69985;
+}
+
+// Shared components pick up the larger radius under the Bento skin.
+[data-skin='bento'] {
+    .rounded-xl {
+        border-radius: var(--radius-card);
+    }
+    .rounded-lg {
+        border-radius: 0.875rem;
+    }
+}

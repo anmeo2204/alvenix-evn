@@ -1,0 +1,264 @@
+// ============================================================== //
+// Color skins — variants of the standard layout, activated by     //
+// [data-skin="…"] on <html>. Token overrides only (raw --* vars,  //
+// never --color-*). Each defines light + dark.                    //
+// Palettes derived from Coolors trending sets.                    //
+// ============================================================== //
+
+/* ---- Aqua — teal & cyan ---- */
+[data-skin='aqua'] {
+    --background: #f2f6f6;
+    --surface: #ffffff;
+    --surface-muted: #e8efef;
+    --foreground: #0b1b1c;
+    --muted-foreground: #5a6b6c;
+    --border: #dce7e7;
+    --primary: #1597a5;
+    --primary-hover: #0f7e8a;
+    --primary-foreground: #ffffff;
+    --ring: #1597a5;
+    --info: #3aafb9;
+}
+[data-skin='aqua'].dark {
+    --background: #001011;
+    --surface: #07211f;
+    --surface-muted: #0c2e2b;
+    --foreground: #dcefef;
+    --muted-foreground: #8fb3b2;
+    --border: #123733;
+    --primary: #3aafb9;
+    --primary-hover: #4fc2cc;
+    --primary-foreground: #001011;
+    --ring: #3aafb9;
+    --info: #64e9ee;
+}
+
+/* ---- Lime — sky & lime ---- */
+[data-skin='lime'] {
+    --background: #fbfbf6;
+    --surface: #ffffff;
+    --surface-muted: #f0f1ea;
+    --foreground: #0b0f0a;
+    --muted-foreground: #6b6e63;
+    --border: #e5e6dd;
+    --primary: #9ccc1f; // vivid lime; uses dark foreground for contrast
+    --primary-hover: #8bb913;
+    --primary-foreground: #0b0f0a;
+    --ring: #9ccc1f;
+    --info: #2fa8e0;
+}
+[data-skin='lime'].dark {
+    --background: #0a0d0a;
+    --surface: #12160f;
+    --surface-muted: #1a1f16;
+    --foreground: #eaeee2;
+    --muted-foreground: #9da396;
+    --border: #242a1e;
+    --primary: #a9dc1a;
+    --primary-hover: #b8e83a;
+    --primary-foreground: #0a0d0a;
+    --ring: #a9dc1a;
+    --info: #6ccff6;
+}
+
+/* ---- Lilac — lavender & mauve ---- */
+[data-skin='lilac'] {
+    --background: #f6f3fa;
+    --surface: #ffffff;
+    --surface-muted: #efeaf4;
+    --foreground: #2a2733;
+    --muted-foreground: #6e6a7c;
+    --border: #e6def0;
+    --primary: #6d5ba6;
+    --primary-hover: #5d4d92;
+    --primary-foreground: #ffffff;
+    --ring: #6d5ba6;
+    --info: #bf8b85;
+}
+[data-skin='lilac'].dark {
+    --background: #16131c;
+    --surface: #201c29;
+    --surface-muted: #2a2536;
+    --foreground: #e8e2f0;
+    --muted-foreground: #a39cb3;
+    --border: #322c40;
+    --primary: #a78bdb;
+    --primary-hover: #b79ee6;
+    --primary-foreground: #16131c;
+    --ring: #a78bdb;
+    --info: #d3aeb0;
+}
+
+/* ---- Midnight — slate & indigo ---- */
+[data-skin='midnight'] {
+    --background: #f4f6fb;
+    --surface: #ffffff;
+    --surface-muted: #eef1f8;
+    --foreground: #1a2236;
+    --muted-foreground: #5b6577;
+    --border: #e1e6f0;
+    --primary: #4f5bd5;
+    --primary-hover: #3f49c0;
+    --primary-foreground: #ffffff;
+    --ring: #4f5bd5;
+    --info: #3b82f6;
+}
+
+[data-skin='midnight'].dark {
+    --background: #0a0e1a;
+    --surface: #121829;
+    --surface-muted: #1b2236;
+    --foreground: #e3e8f5;
+    --muted-foreground: #97a1bb;
+    --border: #232c44;
+    --primary: #7c86f0;
+    --primary-hover: #919af5;
+    --primary-foreground: #0a0e1a;
+    --ring: #7c86f0;
+    --info: #60a5fa;
+}
+
+/* ---- Ocean — azure & blue ---- */
+[data-skin='ocean'] {
+    --background: #f0f6fc;
+    --surface: #ffffff;
+    --surface-muted: #e6f0f9;
+    --foreground: #0c2030;
+    --muted-foreground: #51687a;
+    --border: #d7e6f1;
+    --primary: #0a84ff;
+    --primary-hover: #0a6fd6;
+    --primary-foreground: #ffffff;
+    --ring: #0a84ff;
+    --info: #22a7f0;
+}
+
+[data-skin='ocean'].dark {
+    --background: #04121f;
+    --surface: #0a1f30;
+    --surface-muted: #0f2b40;
+    --foreground: #d8ecf8;
+    --muted-foreground: #8aa9bd;
+    --border: #163a52;
+    --primary: #3aa0ff;
+    --primary-hover: #57b0ff;
+    --primary-foreground: #04121f;
+    --ring: #3aa0ff;
+    --info: #5cc8ff;
+}
+
+/* ---- Graphite — neutral mono ---- */
+[data-skin='graphite'] {
+    --background: #f5f5f6;
+    --surface: #ffffff;
+    --surface-muted: #ededee;
+    --foreground: #1a1a1c;
+    --muted-foreground: #6b6b70;
+    --border: #e2e2e4;
+    --primary: #2b2b30;
+    --primary-hover: #18181b;
+    --primary-foreground: #ffffff;
+    --ring: #2b2b30;
+    --info: #3b82f6;
+}
+
+[data-skin='graphite'].dark {
+    --background: #0c0c0d;
+    --surface: #161618;
+    --surface-muted: #1f1f22;
+    --foreground: #ededee;
+    --muted-foreground: #9a9aa0;
+    --border: #292a2d;
+    --primary: #e4e4e7;
+    --primary-hover: #ffffff;
+    --primary-foreground: #161618;
+    --ring: #e4e4e7;
+    --info: #60a5fa;
+}
+
+/* ---- Emerald — green ---- */
+[data-skin='emerald'] {
+    --background: #f1f8f4;
+    --surface: #ffffff;
+    --surface-muted: #e6f2ea;
+    --foreground: #0c1f17;
+    --muted-foreground: #51695e;
+    --border: #d7e8de;
+    --primary: #059669;
+    --primary-hover: #047857;
+    --primary-foreground: #ffffff;
+    --ring: #059669;
+    --info: #0ea5e9;
+}
+
+[data-skin='emerald'].dark {
+    --background: #04120c;
+    --surface: #08231a;
+    --surface-muted: #0d2e22;
+    --foreground: #d7f0e4;
+    --muted-foreground: #8db8a6;
+    --border: #123a2c;
+    --primary: #10b981;
+    --primary-hover: #34d399;
+    --primary-foreground: #04120c;
+    --ring: #10b981;
+    --info: #38bdf8;
+}
+
+/* ---- Amber — gold (dark text on amber for contrast) ---- */
+[data-skin='amber'] {
+    --background: #fcf9f0;
+    --surface: #ffffff;
+    --surface-muted: #f4eede;
+    --foreground: #221a08;
+    --muted-foreground: #6f6450;
+    --border: #ece3cf;
+    --primary: #f59e0b;
+    --primary-hover: #e08c00;
+    --primary-foreground: #1f1500;
+    --ring: #f59e0b;
+    --info: #0ea5e9;
+}
+
+[data-skin='amber'].dark {
+    --background: #140f03;
+    --surface: #1f1808;
+    --surface-muted: #2a2110;
+    --foreground: #f1e9d6;
+    --muted-foreground: #b3a587;
+    --border: #342a14;
+    --primary: #fbbf24;
+    --primary-hover: #fcd34d;
+    --primary-foreground: #140f03;
+    --ring: #fbbf24;
+    --info: #38bdf8;
+}
+
+/* ---- Coral — salmon & warm ---- */
+[data-skin='coral'] {
+    --background: #fdf4f2;
+    --surface: #ffffff;
+    --surface-muted: #f8e9e5;
+    --foreground: #2a1815;
+    --muted-foreground: #7a5f59;
+    --border: #f0ddd7;
+    --primary: #ff6b5e;
+    --primary-hover: #ed5648;
+    --primary-foreground: #ffffff;
+    --ring: #ff6b5e;
+    --info: #2fa8e0;
+}
+
+[data-skin='coral'].dark {
+    --background: #1a0f0d;
+    --surface: #261714;
+    --surface-muted: #32201c;
+    --foreground: #f5e2dd;
+    --muted-foreground: #c0a098;
+    --border: #3d2823;
+    --primary: #ff7d72;
+    --primary-hover: #ff968c;
+    --primary-foreground: #1a0f0d;
+    --ring: #ff7d72;
+    --info: #64c8e0;
+}

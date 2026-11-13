@@ -1,0 +1,8 @@
+dist
+node_modules
+public
+*.md
+package-lock.json
+
+# Starter-kit template files are emitted verbatim by the builder — not app source.
+starter-template

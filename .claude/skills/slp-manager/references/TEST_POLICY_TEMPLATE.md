@@ -34,6 +34,13 @@ tiers:
   integration:
     where: integration-qa
     manual_procedure: "## Manual and Real-Environment Testing"   # section of this file
+    commands:
+      # Only when the repository already has a headless browser suite; omit the entry otherwise.
+      # QA runs only the specs its criteria need (for example --grep C3), never the whole suite by default.
+      - id: browser-e2e
+        run: npx playwright test --reporter=line
+        resource: browser
+        measured: { wall_seconds: 60, peak_rss_mb: 1500, baseline: "14 passed" }
 heavy_resources:
   - id: unity-editor
     process_signatures: ["Unity", "-projectPath"]
@@ -54,10 +61,11 @@ heavy_resources:
 
 ## Manual and Real-Environment Testing
 
+- **QA environment preparation:** Before marking a prerequisite blocked, the QA Lead assigns one QA peer to prepare the disposable test environment using existing installed tools. Repository read-only means no product source edits; the assigned QA peer may create private temporary database instances, schemas, schema-scoped test accounts, migrations and fixtures for verification. Use an isolated data directory, socket and port, explicit test-only configuration and least-privilege credentials; verify the actual connection identity and isolation before writes, keep secrets out of reports, and serialize shared heavy resources. Never use copied .env credentials as isolation proof, mutate shared or production databases, install new tooling, or override an explicit current human restriction. A restriction recorded for an earlier investigation or review is historical unless explicitly retained as current policy. Record setup commands, nonsecret identity and results, then run the missing criterion checks; reuse earlier evidence only for the same commit and relevant environment. Clean up only resources this QA session created after dependent checks finish. Escalate once only when preparation is unavailable, fails, or is explicitly forbidden, with the exact blocker and attempted setup; do not require an operator-provisioned database when QA can safely create one. An existing escalated hold still requires an actual human decision through slp_relay_decision before work resumes.
 - **Bring-up:** <build command> -> <run command>, required services in order, environment variable names, test accounts/seed data
 - **Targets:** <devices, resolutions, browsers, OS versions>
-- **Critical journeys:** for each journey: preconditions -> steps -> expected observable outcome
-- **Evidence:** <screenshot/video/log/profiler capture method and output folder>
+- **Critical journeys:** for each journey: preconditions -> steps -> expected observable outcome, plus the CLI/API or headless browser command that checks it (SLP agents cannot drive a journey by hand: computer use is blocked, so a journey without a command is graded blocked)
+- **Evidence:** <log/profiler capture or headless-automation screenshot method and output folder>
 
 ## Tier Rules
 
@@ -72,4 +80,5 @@ heavy_resources:
 ## Unverified or Proposed Items
 
 - <items marked UNVERIFIED or PROPOSED that the human must confirm>
+- <when the product has UI criteria but no headless browser suite: PROPOSED adding one (for example Playwright with a few critical-journey specs) as its own SLP feature; until then such criteria are graded blocked and checked by the human>
 ````

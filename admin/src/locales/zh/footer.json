@@ -1,0 +1,8 @@
+{
+    "rights": "© {{year}} {{brand}}。保留所有权利。",
+    "docs": "文档",
+    "support": "支持",
+    "license": "许可协议",
+    "version": "v{{version}}",
+    "status": "所有系统均已投入运行"
+}

@@ -1,0 +1,89 @@
+// ============================================================== //
+// Prism — multicolor skin. Neutral base + a vivid categorical     //
+// palette (--c1..--c6). Chrome stays a single violet; the data    //
+// elements (stat-card icons, chart bars) cycle the palette so the //
+// dashboard reads multicolor without becoming chaotic.            //
+// Scoped entirely to [data-skin="prism"].                         //
+// ============================================================== //
+
+[data-skin='prism'] {
+    --background: #f6f6fb;
+    --surface: #ffffff;
+    --surface-muted: #f0f0f7;
+    --foreground: #1b1b2e;
+    --muted-foreground: #6a6a82;
+    --border: #e7e7f1;
+    --primary: #6d28d9;
+    --primary-hover: #5b21b6;
+    --primary-foreground: #ffffff;
+    --ring: #6d28d9;
+
+    // categorical palette
+    --c1: #7c3aed; // violet
+    --c2: #ec4899; // pink
+    --c3: #f97316; // orange
+    --c4: #14b8a6; // teal
+    --c5: #3b82f6; // blue
+    --c6: #f59e0b; // amber
+}
+
+[data-skin='prism'].dark {
+    --background: #0e0e1a;
+    --surface: #17172a;
+    --surface-muted: #1f1f38;
+    --foreground: #e9e9f6;
+    --muted-foreground: #9b9bb6;
+    --border: #29294a;
+    --primary: #a78bfa;
+    --primary-hover: #b9a4fc;
+    --primary-foreground: #0e0e1a;
+    --ring: #a78bfa;
+
+    --c1: #a78bfa;
+    --c2: #f472b6;
+    --c3: #fb923c;
+    --c4: #2dd4bf;
+    --c5: #60a5fa;
+    --c6: #fbbf24;
+}
+
+// ---- multicolor application (scoped) ----
+[data-skin='prism'] {
+    // Each stat-card icon tile gets its own hue.
+    .stat-grid > :nth-child(4n + 1) .stat-icon {
+        color: var(--c1);
+        background: color-mix(in srgb, var(--c1) 14%, transparent);
+    }
+    .stat-grid > :nth-child(4n + 2) .stat-icon {
+        color: var(--c2);
+        background: color-mix(in srgb, var(--c2) 14%, transparent);
+    }
+    .stat-grid > :nth-child(4n + 3) .stat-icon {
+        color: var(--c3);
+        background: color-mix(in srgb, var(--c3) 14%, transparent);
+    }
+    .stat-grid > :nth-child(4n) .stat-icon {
+        color: var(--c4);
+        background: color-mix(in srgb, var(--c4) 14%, transparent);
+    }
+
+    // Chart bars cycle through the full palette.
+    .chart-bar:nth-child(6n + 1) {
+        background: var(--c1);
+    }
+    .chart-bar:nth-child(6n + 2) {
+        background: var(--c2);
+    }
+    .chart-bar:nth-child(6n + 3) {
+        background: var(--c3);
+    }
+    .chart-bar:nth-child(6n + 4) {
+        background: var(--c4);
+    }
+    .chart-bar:nth-child(6n + 5) {
+        background: var(--c5);
+    }
+    .chart-bar:nth-child(6n) {
+        background: var(--c6);
+    }
+}

@@ -1,0 +1,23 @@
+{
+    "placeholder": "コマンドを入力するか、検索してください…",
+    "esc": "ESC",
+    "noResults": "「{{query}}」の検索結果はありません",
+    "groupRecent": "最近の",
+    "tryLabel": "試してみてください",
+    "commandPalette": "コマンドパレット",
+    "groupNavigation": "ナビゲーション",
+    "groupAppearance": "外観",
+    "groupLayout": "レイアウト",
+    "switchToLight": "ライトテーマに切り替える",
+    "switchToDark": "ダークテーマに切り替える",
+    "skinPrefix": "肌：{{name}}",
+    "toggleMinSidebar": "縮小されたサイドバーの表示を切り替える",
+    "toggleDualSidebar": "デュアルサイドバーの表示を切り替える",
+    "toggleFixedHeader": "固定ヘッダーの表示を切り替える",
+    "goToPage": "{{label}} へ移動",
+    "themeDesc": "ライトモードとダークモードを切り替える",
+    "skinDescPrefix": "{{name}}のデザインを適用する",
+    "descMinSidebar": "サイドバーをアイコンバーに折りたたむ",
+    "descDualSidebar": "補助パネル付きセクションレール",
+    "descFixedHeader": "スクロール中でもヘッダーを固定したままにする"
+}

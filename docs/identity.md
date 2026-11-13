@@ -1,0 +1,64 @@
+# Identity
+
+Module `internal/modules/identity` cung cấp login, phiên hiện tại và logout. User mới được tạo bằng CLI `cmd/create-user`, active, không có role. Không có đăng ký công khai và không có RBAC. Thư mục `admin/` ở gốc repo là shell giao diện, không phải quyền của user.
+
+PostgreSQL nằm ở `postgres/`. HTTP, cookie, CSRF và rate limit nằm ở `identityhttp/`.
+
+## Cookie session
+
+Tên cookie: `golang_core_session`.
+
+HttpOnly, `Path=/`, không gắn `Domain`, `SameSite=Lax`. `Secure` theo `SESSION_COOKIE_SECURE`: mặc định true khi `APP_ENV=production`, false ở môi trường khác. Production từ chối `false` và từ chối `APP_ORIGIN` không phải HTTPS.
+
+`MaxAge` là số giây còn lại, làm tròn lên, tối thiểu 1. `Expires` khớp hạn trên server. Hạn là tuyệt đối theo `SESSION_TTL` (mặc định `24h`, từ `1s` đến `720h`, tròn giây). Không gia hạn khi dùng tiếp.
+
+Login thành công sinh token mới và thu hồi token cũ trong cùng transaction. Logout thu hồi session trên server và hết hạn cookie với cùng thuộc tính.
+
+Token session và CSRF đều sinh từ 32 byte `crypto/rand`. PostgreSQL chỉ lưu SHA-256 của session token. CSRF (chuỗi base64 không padding, 43 ký tự) nằm cùng hàng session để `GET /me` trả lại sau khi tải lại trang. CSRF không phải credential độc lập.
+
+JavaScript không đọc được cookie. Giữ CSRF token trong memory. Không ghi token vào `localStorage`.
+
+## Origin và CSRF
+
+Frontend và API cùng origin qua proxy. Không bật CORS cross-origin. `APP_ORIGIN` là allowlist duy nhất: origin trình duyệt nhìn thấy, không có path, query, fragment, userinfo hay dấu `/` cuối. Không lấy origin từ `Host` hay `X-Forwarded-*`.
+
+Login và mọi mutation đã xác thực phải có `Origin` đúng `APP_ORIGIN`. Chỉ khi `Origin` hoàn toàn vắng mới xét `Referer` cùng origin. Thiếu cả hai thì 403. Từ chối `Origin: null`, origin khác, và header forwarded giả.
+
+`GET /me` cần cookie, không cần CSRF. `POST /logout` cần cookie, `X-CSRF-Token` và Origin. Logout thiếu CSRF trả 403 và giữ session.
+
+Middleware `CSRF` bỏ qua GET, HEAD và OPTIONS. Không đặt thao tác ghi dữ liệu lên các method đó. Module sau bảo vệ mutation bằng `auth.Auth()` rồi `auth.CSRF()`. Principal lấy bằng `identity.PrincipalFromContext(ctx)`; struct này không chứa token session thô.
+
+Response auth có `Cache-Control: no-store`.
+
+## Mật khẩu và email
+
+Email được trim và lowercase trước khi lưu hay so khớp. Chỉ nhận email ASCII, tối đa 254 byte. Constraint database buộc lowercase, không whitespace và unique.
+
+Password không normalize và không cắt bớt: tối thiểu 15 ký tự Unicode, tối đa 128 byte UTF-8. Hash Argon2id: 19 MiB, `t=2`, `p=1`, salt ngẫu nhiên 16 byte, key 32 byte. Chuỗi PHC lưu version và tham số để verify sau này. Chưa tự rehash khi đăng nhập.
+
+Email không tồn tại, sai password và user inactive đều trả cùng 401. Nhánh không tồn tại vẫn chạy verify hash giả để giảm lệch thời gian. Mỗi service chờ tối đa 4 lượt Argon2 cùng lúc, theo request context. Không cam kết mọi request có thời gian cố định. Lỗi database là 500, không đổi thành 401.
+
+## Rate limit login
+
+Cửa sổ cố định 15 phút: 20 lần mỗi IP và 5 lần mỗi email đã chuẩn hóa, tính cả lần thành công. Key email là hash trong memory. Tối đa 10.000 entry; entry hết hạn được dọn khi có request (sweep tối đa mỗi 30 giây, không có goroutine nền). Hết chỗ thì từ chối key mới.
+
+Vượt ngưỡng trả 429 `RATE_LIMITED`, message `Too many login attempts`, có `Retry-After`. Response không đổi theo việc account có tồn tại. Giới hạn này chỉ đúng một process và reset khi restart. Qua proxy, mọi client có thể dùng chung quota IP của proxy vì server không có danh sách trusted proxy.
+
+Body login bị giới hạn 16 KiB.
+
+## Dữ liệu
+
+Migration `backend/migrations/20261109000100_identity.sql`:
+
+- `users`: `id` uuid, `email` unique và đã chuẩn hóa, `password_hash`, `active` mặc định true, `created_at`, `updated_at`.
+- `sessions`: `token_hash` bytea 32 byte là khóa chính, `user_id` xóa theo user, `created_at`, `expires_at`, `csrf_token` dài 43. Index theo `user_id` và `expires_at`.
+
+Session hết hạn bị từ chối dù chưa chạy cleanup. `go run ./cmd/cleanup-sessions` xóa các hàng đã hết hạn; không có scheduler.
+
+## Việc client làm
+
+1. `POST /api/v1/auth/login` với JSON `email` và `password`, `credentials: 'same-origin'`. Trình duyệt tự gửi `Origin`.
+2. Giữ `data.csrf_token`. Sau reload, `GET /api/v1/auth/me` với cookie để lấy lại user và CSRF. 401 nghĩa là chưa đăng nhập.
+3. Mutation gửi `X-CSRF-Token`. `POST /api/v1/auth/logout` thành công thì xóa user và CSRF khỏi state.
+
+Ví dụ fetch và script Python thử local nằm ở README gốc, mục Identity.

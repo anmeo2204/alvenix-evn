@@ -1,0 +1,23 @@
+{
+    "placeholder": "Saisissez une commande ou lancez une recherche…",
+    "esc": "ESC",
+    "noResults": "Aucun résultat pour « {{query}} »",
+    "groupRecent": "Récents",
+    "tryLabel": "Essayez",
+    "commandPalette": "Palette de commandes",
+    "groupNavigation": "Navigation",
+    "groupAppearance": "Aspect",
+    "groupLayout": "Mise en page",
+    "switchToLight": "Passer au thème clair",
+    "switchToDark": "Passer au thème sombre",
+    "skinPrefix": "Peau : {{name}}",
+    "toggleMinSidebar": "Afficher/masquer la barre latérale réduite",
+    "toggleDualSidebar": "Afficher/masquer la double barre latérale",
+    "toggleFixedHeader": "Afficher/masquer l'en-tête fixe",
+    "goToPage": "Aller à {{label}}",
+    "themeDesc": "Passer du mode clair au mode sombre",
+    "skinDescPrefix": "Appliquer le motif {{name}}",
+    "descMinSidebar": "Réduire la barre latérale pour n'afficher qu'une rangée d'icônes",
+    "descDualSidebar": "Rail profilé avec panneau secondaire",
+    "descFixedHeader": "Maintenir l'en-tête ancré pendant le défilement"
+}

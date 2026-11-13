@@ -1,0 +1,53 @@
+{
+    "barTitle": "Full-width consent bar",
+    "barHint": "A slim banner pinned across the bottom — the most common pattern.",
+    "boxTitle": "Boxed corner banner",
+    "boxHint": "A compact card in the corner that stays out of the way.",
+    "v3Title": "Advanced preferences",
+    "v3Hint": "Granular, per-category control shown inline on the page.",
+
+    "bannerTitle": "We use cookies",
+    "bannerText": "We use cookies to enhance your browsing experience and analyze traffic. Choose which cookies to allow.",
+    "whatIsCookie": "What is a cookie?",
+    "cookiePolicy": "Cookie Policy",
+
+    "acceptAll": "Accept all",
+    "acceptCookies": "Accept cookies",
+    "decline": "Decline",
+    "manage": "Manage cookies",
+    "save": "Save preferences",
+    "close": "Close",
+
+    "prefsTitle": "Cookie preferences",
+    "prefsDesc": "Manage your cookie settings",
+    "prefsIntro": "We use cookies to enhance your browsing experience, serve personalized content, and analyze traffic. Choose which categories to allow.",
+
+    "catNecessary": "Necessary",
+    "catNecessaryDesc": "Essential for basic site functionality.",
+    "catAnalytics": "Analytics",
+    "catAnalyticsDesc": "Help us understand how visitors use the site.",
+    "catPreferences": "Preferences",
+    "catPreferencesDesc": "Remember your settings and choices.",
+    "catMarketing": "Marketing",
+    "catMarketingDesc": "Used to deliver more relevant ads.",
+
+    "alwaysOn": "Always on",
+    "cookiesUsed": "{{count}} cookies",
+    "colCookie": "Cookie",
+    "colProvider": "Provider",
+    "colDuration": "Duration",
+    "totalInUse": "cookies in use",
+    "categoriesLabel": "categories",
+
+    "statusPending": "No choice made yet — the banner is showing.",
+    "statusAccepted": "All cookies accepted.",
+    "statusDeclined": "Only necessary cookies allowed.",
+    "statusCustom": "Custom preferences saved.",
+    "showBanner": "Show banner again",
+    "resetDemo": "Reset demo",
+
+    "toastAccepted": "All cookies accepted",
+    "toastDeclined": "Non-essential cookies declined",
+    "toastSaved": "Cookie preferences saved",
+    "toastReset": "Consent reset — banner will show again"
+}

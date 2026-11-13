@@ -1,0 +1,23 @@
+{
+    "title404": "Página não encontrada",
+    "desc404": "A página que você está procurando não existe ou pode ter sido movida. Vamos ajudá-lo a encontrar o caminho certo.",
+    "title500": "Erro interno do servidor",
+    "desc500": "Ocorreu um problema do nosso lado. Nossa equipe já foi notificada — tente novamente daqui a pouco.",
+    "title503": "Em manutenção",
+    "desc503": "Estamos resolvendo o problema. O serviço voltará a funcionar em breve — agradecemos sua paciência.",
+    "searchPlaceholder": "Pesquisar páginas…",
+    "popularTitle": "Páginas populares",
+    "noResults": "Nenhuma página corresponde à sua pesquisa",
+    "backHome": "Voltar à página inicial",
+    "goBack": "Voltar",
+    "needHelp": "Precisa de ajuda?",
+    "contactSupport": "Entre em contato com o suporte",
+    "backSoon": "Em breve estaremos de volta ao ar",
+    "progressLabel": "Restauração dos serviços",
+    "eta": "Tempo estimado",
+    "etaValue": "~30 minutos",
+    "notifyTitle": "Receba uma notificação quando voltarmos",
+    "notifyPlaceholder": "you@example.com",
+    "notify": "Me avise",
+    "notifiedToast": "Enviaremos um e-mail assim que voltarmos a ficar online"
+}

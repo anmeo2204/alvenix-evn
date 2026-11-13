@@ -1,0 +1,23 @@
+{
+    "title404": "Seite nicht gefunden",
+    "desc404": "Die gesuchte Seite existiert nicht oder wurde möglicherweise verschoben. Wir helfen Ihnen gerne weiter.",
+    "title500": "Interner Serverfehler",
+    "desc500": "Bei uns ist ein Fehler aufgetreten. Unser Team wurde bereits informiert – bitte versuche es in Kürze erneut.",
+    "title503": "Wird gerade gewartet",
+    "desc503": "Wir arbeiten daran, das Problem zu beheben. Der Dienst wird in Kürze wieder verfügbar sein – vielen Dank für Ihre Geduld.",
+    "searchPlaceholder": "Suchseiten…",
+    "popularTitle": "Beliebte Seiten",
+    "noResults": "Es wurden keine Seiten gefunden, die Ihrer Suche entsprechen",
+    "backHome": "Zurück zur Startseite",
+    "goBack": "Zurück",
+    "needHelp": "Brauchst du Hilfe?",
+    "contactSupport": "Support kontaktieren",
+    "backSoon": "Bald wieder online",
+    "progressLabel": "Wiederherstellung der Dienste",
+    "eta": "Voraussichtliche Dauer",
+    "etaValue": "~30 Minuten",
+    "notifyTitle": "Lass dich benachrichtigen, wenn wir wieder da sind",
+    "notifyPlaceholder": "you@example.com",
+    "notify": "Benachrichtigen Sie mich",
+    "notifiedToast": "Wir schicken Ihnen eine E-Mail, sobald wir wieder online sind."
+}

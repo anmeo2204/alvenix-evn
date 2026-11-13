@@ -1,0 +1,19 @@
+// SCSS layer — structural styling for the configurable app shell.
+// Loaded after index.css (which owns the Tailwind entry + design tokens).
+// These partials reference the CSS-variable tokens; they never use @apply.
+
+@use 'layout';
+@use 'sidebar';
+@use 'datagrid';
+@use 'calendar';
+@use 'datepicker';
+@use 'editor';
+@use 'skeleton';
+@use 'scrollbar';
+@use 'customizer';
+@use 'chat';
+@use 'skin-bento';
+@use 'skin-colors';
+@use 'skin-prism';
+@use 'skin-console';
+@use 'print';
