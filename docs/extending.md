@@ -12,7 +12,7 @@ Một module là `backend/internal/modules/<tên>/` theo hình dạng của iden
 | --- | --- | --- | --- |
 | Service và repository | `<tên>` | Service, kiểu dữ liệu, `Repository` (mọi method nhận `context.Context` đầu tiên), lỗi sentinel (`ErrNotFound`, lỗi trùng khóa). Lỗi trả ra là `*apperror.Error` | Gin, pgx, `net/http`, `internal/platform`, package con của module khác |
 | SQL | `<tên>/postgres` | `New(pool *pgxpool.Pool) *Repository`. Map lỗi pgx sang sentinel của module | Gin, `net/http`, `<tên>http`, module khác |
-| HTTP | `<tên>/<tên>http` | `NewHandler(...)` và `Register(api *gin.RouterGroup)`. Bind bằng `httpapi.BindJSON`, trả bằng `httpapi.Success` / `httpapi.Fail`, truyền `c.Request.Context()` xuống service | pgx, `postgres/`, `identityhttp` hay `<tên>http` của module khác |
+| HTTP | `<tên>/<tên>http` | `New(...)` và `Register(api *gin.RouterGroup)`. Bind bằng `httpapi.BindJSON`, trả bằng `httpapi.Success` / `httpapi.Fail`, truyền `c.Request.Context()` xuống service | pgx, `postgres/`, `identityhttp` hay `<tên>http` của module khác |
 
 Nối dây chỉ nằm ở `cmd/api/main.go` (tạo repository từ pool, tạo service, tạo handler) và `internal/app/routes.go` (nhận handler, gọi `Register`).
 
@@ -287,7 +287,7 @@ type Handler struct {
 	authWrite []gin.HandlerFunc
 }
 
-func NewHandler(service *customers.Service, authRead gin.HandlerFunc, authWrite ...gin.HandlerFunc) *Handler {
+func New(service *customers.Service, authRead gin.HandlerFunc, authWrite ...gin.HandlerFunc) *Handler {
 	return &Handler{service: service, authRead: authRead, authWrite: authWrite}
 }
 
@@ -379,7 +379,7 @@ Nếu module cần biết ai gọi, dùng `identity.PrincipalFromContext(c.Reque
 //   "golang-core/backend/internal/modules/customers/customershttp"
 //   customerspg "golang-core/backend/internal/modules/customers/postgres"
 customerService := customers.NewService(customerspg.New(pool))
-customersAPI := customershttp.NewHandler(customerService, auth.Auth(), auth.Auth(), auth.CSRF())
+customersAPI := customershttp.New(customerService, auth.Auth(), auth.Auth(), auth.CSRF())
 ```
 
 và truyền vào router:

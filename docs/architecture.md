@@ -65,7 +65,7 @@ Module nghiệp vụ (`internal/modules/<tên>`) có ba lớp:
 
 | Lớp | Package | Import được |
 | --- | --- | --- |
-| Service, kiểu dữ liệu, interface repository, lỗi sentinel | `<tên>` (gói gốc) | thư viện chuẩn, `internal/shared/*` |
+| Service, kiểu dữ liệu, interface repository, lỗi sentinel | `<tên>` (gói gốc) | thư viện chuẩn, `internal/shared/*`, thư viện thuần không phụ thuộc Gin, pgx hay `net/http` khi nghiệp vụ cần (ví dụ identity dùng `golang.org/x/crypto/argon2`) |
 | SQL | `<tên>/postgres` | gói gốc của chính module, pgx, `internal/shared/*` |
 | HTTP | `<tên>/<tên>http` | gói gốc của chính module, Gin, `internal/platform/httpapi`, `internal/shared/*` |
 

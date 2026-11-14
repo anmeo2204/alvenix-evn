@@ -200,7 +200,7 @@ Success body không thêm ID; error body luôn có `request_id`:
 | not_found / route không tồn tại | 404 | NOT_FOUND | Resource not found |
 | method không hỗ trợ trên route tồn tại | 405 | METHOD_NOT_ALLOWED | Method not allowed |
 | conflict | 409 | CONFLICT | Resource conflict |
-| rate_limited | 429 | RATE_LIMITED | Too many login attempts; có Retry-After |
+| rate_limited | 429 | RATE_LIMITED | Too many requests; có Retry-After. Login ghi đè thành Too many login attempts |
 | internal, lỗi không nhận diện, panic | 500 | INTERNAL_ERROR | Internal server error |
 
 Readiness 503 là ngoại lệ tương thích, không dùng error envelope này.
