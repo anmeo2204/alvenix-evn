@@ -6,8 +6,8 @@ import {StatusDot, statusColor, type PresenceStatus} from '@/components/chat/Sta
 import {useDismiss} from '@/hooks/useDismiss'
 import {usePresence} from '@/hooks/usePresence'
 import {currentUser} from '@/data/user'
-import {API_CONFIG} from '@/lib/api'
-import {useToast} from '@/components/ui'
+import {useAuth} from '@/features/identity/useAuth'
+import {useSignOut} from '@/features/identity/useSignOut'
 import {trackHeaderAction, trackNavigation, trackSettingsChange, track} from '@/lib/analytics'
 import {EASE_OUT, popUp} from '@/lib/motion'
 import {cn} from '@/lib/cn'
@@ -32,12 +32,13 @@ const menuItem = {
 /**
  * Header avatar dropdown — identity, account links, a presence switcher and
  * sign-out. The trigger (avatar + name) stays in the header; the panel pops
- * below it (origin-top-right `popUp`) and its sections cascade in. Account
- * links are stubbed; sign-out is real.
+ * below it (origin-top-right `popUp`) and its sections cascade in. The email
+ * comes from the session; account links are stubbed; sign-out is real.
  */
 export function ProfileMenu() {
     const {t} = useTranslation('header')
-    const {toast} = useToast()
+    const {user} = useAuth()
+    const requestSignOut = useSignOut()
     const [open, setOpen] = useState(false)
     const {status, setPresence} = usePresence()
     const close = useCallback(() => setOpen(false), [])
@@ -53,9 +54,7 @@ export function ProfileMenu() {
     function signOut() {
         track('sign_out', {location: 'profile_menu'})
         setOpen(false)
-        localStorage.removeItem(API_CONFIG.tokenKey)
-        toast({title: t('header:signedOut'), tone: 'neutral'})
-        // No auth routes in the base app — stay on the current shell.
+        void requestSignOut()
     }
 
     return (
@@ -78,9 +77,8 @@ export function ProfileMenu() {
                     />
                     <StatusDot status={status} className="bottom-0 right-0 h-2.5 w-2.5" />
                 </span>
-                <span className="hidden max-w-[10rem] flex-col text-left leading-tight sm:flex">
-                    <span className="truncate text-sm font-medium text-foreground">{currentUser.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{t(currentUser.roleKey)}</span>
+                <span className="hidden max-w-[12rem] truncate text-sm font-medium text-foreground sm:block">
+                    {user?.email}
                 </span>
             </button>
 
@@ -103,17 +101,11 @@ export function ProfileMenu() {
                                     className="h-10 w-10 shrink-0 rounded-full object-cover"
                                 />
                                 <div className="flex min-w-0 flex-1 flex-col leading-tight">
-                                    <span className="truncate text-sm font-semibold text-foreground">
-                                        {currentUser.name}
-                                    </span>
-                                    <span className="truncate text-xs font-medium text-muted-foreground">
-                                        {t(currentUser.roleKey)}
-                                    </span>
                                     <span
-                                        className="mt-0.5 truncate text-xs text-muted-foreground"
-                                        title={currentUser.email}
+                                        className="truncate text-sm font-semibold text-foreground"
+                                        title={user?.email}
                                     >
-                                        {currentUser.email}
+                                        {user?.email}
                                     </span>
                                 </div>
                             </motion.div>

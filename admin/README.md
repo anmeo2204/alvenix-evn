@@ -2,9 +2,18 @@
 
 Shell UI của repo này. Stack: **Vite 6 + React 19 + TypeScript + Tailwind CSS v4** (npm).
 
-Thư mục đang giữ nguyên bản đưa vào, chưa chỉnh cho API Go. Chưa có trang nghiệp vụ và chưa đăng nhập được vào `backend/`. Trạng thái đó, cùng hợp đồng sẽ dùng khi xây module, nằm ở [docs/baseline.md](../docs/baseline.md).
+Chưa có trang nghiệp vụ. Admin đăng nhập vào `backend/` bằng cookie session: client gọi `/api/v1` cùng origin, Vite chuyển `/api` sang API. Hợp đồng và mốc hiện tại nằm ở [docs/baseline.md](../docs/baseline.md).
 
-`src/lib/api.ts` và `VITE_API_BASE_URL` trong `.env.example` còn cách gọi của template (Bearer token, `localhost:4000/api`). API của repo này là cookie session tại `/api/v1`. Chưa sửa client đó.
+Phần xác thực:
+
+| Việc | File |
+|---|---|
+| Client HTTP (envelope, `ApiError`, abort) | `src/lib/api/` |
+| Session, login/logout, route guard | `src/features/identity/` |
+| Form đăng nhập, layout trang auth | `src/components/auth/` |
+| Route `/auth/login` | `authRoutes` trong `src/routes.tsx` |
+
+Session và CSRF token chỉ nằm trong bộ nhớ React. Không lưu token vào `localStorage`/`sessionStorage`. Sau khi reload, app gọi `GET /api/v1/auth/me` để lấy lại user và CSRF token. Route quản trị nằm sau `RequireAuth`: chưa đăng nhập thì chuyển tới `/auth/login`. Chuỗi UI mới của phần này chỉ có trong `src/locales/en`; ngôn ngữ khác dùng fallback tiếng Anh.
 
 Template đầy đủ (demo, dashboard, form, table…) chỉ để xem, không copy vào repo:
 
@@ -14,16 +23,38 @@ Không import từ template. Không sửa template. Rule cho agent nằm ở `AG
 
 ## Chạy shell
 
-Từ gốc repo, `make dev` chạy API và shell cùng lúc. `TAILSCALE_IP` trong `.env` trống thì shell ở `http://localhost:5173`. Có IP Tailscale thì shell nghe trên IP đó, cổng 5173. Chi tiết ở README gốc.
+### Go API và admin cùng lúc
 
-Chỉ shell, từ `admin/`:
+Từ gốc repo, `make dev` chạy API và shell cùng lúc. `TAILSCALE_IP` trong `.env` trống thì shell ở `http://localhost:5173`, API ở `http://127.0.0.1:8080`. Có IP Tailscale thì cả hai nghe trên IP đó (cổng 5173 và 8080). Cần `DATABASE_URL` và đã chạy migration, xem README gốc.
+
+Trình duyệt chỉ mở admin. Vite chuyển `/api/*` sang API, path giữ nguyên, địa chỉ lấy từ biến môi trường `API_PROXY_TARGET` (mặc định `http://127.0.0.1:8080`; `make dev` đặt đúng theo `TAILSCALE_IP`). Vite không đổi header `Origin`.
+
+Quy tắc `APP_ORIGIN`:
+
+- `APP_ORIGIN` của API là origin của admin, đúng scheme, host và port trên thanh địa chỉ. `make dev` đặt giá trị này và ghi đè giá trị trong `.env`.
+- Mở `http://127.0.0.1:5173` khi `APP_ORIGIN` là `http://localhost:5173` thì login trả 403. Dùng đúng `http://localhost:5173`.
+- Không đăng nhập ở `http://127.0.0.1:8080`: origin đó không khớp `APP_ORIGIN`.
+- Port 5173 bận thì Vite đổi port và origin lệch; giải phóng port rồi chạy lại.
+
+Chưa có user thì tạo bằng CLI. Lệnh hỏi password ẩn hai lần trong Terminal, không nhận password qua flag hay pipe:
+
+```bash
+cd backend
+go run ./cmd/create-user -email you@example.com
+```
+
+Sau đó mở `http://localhost:5173`, app chuyển tới `/auth/login`. Đăng nhập xong vào trang chủ. Menu avatar ở header có Sign out.
+
+### Chỉ shell
+
+Từ `admin/`:
 
 ```bash
 npm install
 npm run dev            # http://localhost:5173
 ```
 
-App mở được khi không có backend. `cp .env.example .env` là tùy chọn và chưa trỏ tới API Go.
+Nếu API không chạy, app dừng ở màn lỗi có nút thử lại. Chạy `npm run dev` riêng cần tự đặt `API_PROXY_TARGET` (và `APP_ORIGIN` phía API) khi API không ở `http://127.0.0.1:8080`. `cp .env.example .env` là tùy chọn.
 
 ## Lệnh
 
@@ -36,11 +67,11 @@ App mở được khi không có backend. `cp .env.example .env` là tùy chọn
 | `npm run format` | Prettier ghi file |
 | `npm run format:check` | Prettier chỉ kiểm tra |
 
-`.env` chỉ nhận biến `VITE_`. App chạy khi các biến này trống.
+`.env` nhận biến `VITE_` cho app, và `API_PROXY_TARGET` cho `vite.config.ts` (không vào bundle). App chạy khi các biến này trống.
 
 | Biến | Khi nào đặt |
 |---|---|
-| `VITE_API_BASE_URL` | Có backend. Mặc định trong code là `/api` |
+| `API_PROXY_TARGET` | API không ở `http://127.0.0.1:8080`. `make dev` tự đặt |
 | `VITE_GTM_ID` | Bật analytics. Trống thì không gửi gì |
 | `VITE_BASE` | Deploy dưới subpath, ví dụ `/admin/` |
 
@@ -57,7 +88,7 @@ App mở được khi không có backend. `cp .env.example .env` là tùy chọn
 
 Đang bật: search, đổi skin, ngôn ngữ, fullscreen, customizer, đổi theme, search sidebar, favorites.
 
-Đang tắt cho đến khi có dữ liệu thật: apps launcher, mega menu, thông báo, profile, user card. Không bật profile hay notification bằng user/token giả.
+Menu profile ở header đang bật và lấy email từ session. Đang tắt cho đến khi có dữ liệu thật: apps launcher, mega menu, thông báo, user card. Không bật notification bằng dữ liệu giả.
 
 ## Thêm một trang
 

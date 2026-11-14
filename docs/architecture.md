@@ -1,6 +1,6 @@
 # Kiến trúc
 
-Repo có hai cây: `backend/` là API, `admin/` là shell UI chưa nối vào API. Trạng thái đó nằm ở [Trạng thái chuẩn](baseline.md). Phần dưới mô tả API.
+Repo có hai cây: `backend/` là API, `admin/` là shell UI gọi API qua proxy của Vite, cùng origin với trình duyệt. Trạng thái đó nằm ở [Trạng thái chuẩn](baseline.md). Phần dưới mô tả API.
 
 API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp identity rồi mới lắng nghe HTTP. Startup Ping thất bại thì đóng pool và thoát mã 1; listener không mở. SIGINT/SIGTERM ngừng nhận kết nối mới, chờ request tối đa 10 giây, rồi đóng pool. Shutdown sạch trả mã 0.
 
@@ -11,7 +11,7 @@ API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp id
 Cây dưới đây là các thư mục thật dưới `backend/` (không tính `bin/`, thư mục gitignore chứa Goose). Mỗi gói Go trong `internal/` hoặc `cmd/` có đúng vai trò ghi bên phải.
 
 ```text
-admin/                        shell Vite + React, chưa gọi API này
+admin/                        shell Vite + React, đăng nhập vào API này qua proxy /api
 backend/
   cmd/
     api/                      composition root: config, pool, nối module, HTTP server, shutdown

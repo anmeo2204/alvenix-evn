@@ -2,7 +2,7 @@
 
 Thêm một năng lực nghiệp vụ bằng một module backend. Làm từng module, backend trước, màn hình sau. Mốc hiện tại nằm ở [Trạng thái chuẩn](baseline.md); cây package thật nằm ở [Kiến trúc](architecture.md).
 
-Giữ identity, envelope HTTP và schema `users`/`sessions` làm hợp đồng dùng chung: đổi chúng thì cập nhật README và tài liệu trong `docs/` cùng lúc. Shell `admin/` không được tính là module. `admin/src/lib/api.ts` còn client Bearer của template; lời gọi từ trình duyệt, khi có, phải theo [Identity](identity.md).
+Giữ identity, envelope HTTP và schema `users`/`sessions` làm hợp đồng dùng chung: đổi chúng thì cập nhật README và tài liệu trong `docs/` cùng lúc. Shell `admin/` không được tính là module. Lời gọi từ trình duyệt đi qua `admin/src/lib/api/` và phải theo [Identity](identity.md).
 
 ## Quy ước ba lớp
 
