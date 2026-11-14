@@ -17,7 +17,7 @@ import (
 func TestHealth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var logs bytes.Buffer
-	router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), pingFunc(func(context.Context) error { t.Fatal("liveness must not ping database"); return nil }), time.Second, nil)
+	router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), pingFunc(func(context.Context) error { t.Fatal("liveness must not ping database"); return nil }), time.Second, nil, nil)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/health?token=secret-value", nil)
 	request.Header.Set("Authorization", "Bearer secret-value")
 	request.Header.Set("Cookie", "session=secret-value")
@@ -34,7 +34,7 @@ func TestHealth(t *testing.T) {
 func TestPanicRecovery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var logs bytes.Buffer
-	router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), pingFunc(func(context.Context) error { t.Fatal("liveness must not ping database"); return nil }), time.Second, nil)
+	router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), pingFunc(func(context.Context) error { t.Fatal("liveness must not ping database"); return nil }), time.Second, nil, nil)
 	router.GET("/panic", func(c *gin.Context) { panic("secret-value") })
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/panic", nil))
@@ -75,7 +75,7 @@ func TestReadiness(t *testing.T) {
 					return nil
 				}
 			})
-			router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), db, timeout, nil)
+			router := NewRouter(slog.New(slog.NewJSONHandler(&logs, nil)), db, timeout, nil, nil)
 			ctx, cancel := context.WithCancel(context.WithValue(context.Background(), contextKey{}, "request"))
 			defer cancel()
 			if scenario == "canceled" {

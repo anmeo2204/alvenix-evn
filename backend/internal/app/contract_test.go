@@ -31,7 +31,7 @@ type failureResponse struct {
 
 func contractRouter(logs *bytes.Buffer) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	return NewRouter(slog.New(slog.NewJSONHandler(logs, nil)), pingFunc(func(context.Context) error { return nil }), time.Second, nil)
+	return NewRouter(slog.New(slog.NewJSONHandler(logs, nil)), pingFunc(func(context.Context) error { return nil }), time.Second, nil, nil)
 }
 
 func readFailure(t *testing.T, response *httptest.ResponseRecorder) failureResponse {

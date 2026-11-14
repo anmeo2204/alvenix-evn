@@ -1,0 +1,162 @@
+package contenthttp
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/platform/httpapi"
+	"golang-core/backend/internal/shared/apperror"
+)
+
+const maxBodyBytes = 1 << 20
+
+type Handler struct {
+	service *content.Service
+	auth    gin.HandlerFunc
+	csrf    gin.HandlerFunc
+}
+
+// New takes the session middleware from cmd/api: auth is Auth(), csrf is CSRF().
+func New(service *content.Service, auth, csrf gin.HandlerFunc) *Handler {
+	return &Handler{service: service, auth: auth, csrf: csrf}
+}
+
+// Register mounts /contents: reads use auth only, POST uses auth then csrf.
+func (h *Handler) Register(api *gin.RouterGroup) {
+	read := api.Group("/contents", h.auth)
+	read.GET("", h.list)
+	read.GET("/:id", h.get)
+	write := api.Group("/contents", h.auth, h.csrf)
+	write.POST("", h.create)
+}
+
+// createRequest lists only the client-controlled fields, so id, timestamps and
+// unknown JSON fields are ignored by decoding.
+type createRequest struct {
+	Title  string `json:"title"`
+	Slug   string `json:"slug"`
+	Body   string `json:"body"`
+	Status string `json:"status"`
+}
+
+type contentResponse struct {
+	ID        string         `json:"id"`
+	Title     string         `json:"title"`
+	Slug      string         `json:"slug"`
+	Body      string         `json:"body"`
+	Status    content.Status `json:"status"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+type pagination struct {
+	Page       int `json:"page"`
+	PerPage    int `json:"per_page"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
+}
+
+type listResponse struct {
+	Items      []contentResponse `json:"items"`
+	Pagination pagination        `json:"pagination"`
+}
+
+func present(c content.Content) contentResponse {
+	return contentResponse{
+		ID: c.ID, Title: c.Title, Slug: c.Slug, Body: c.Body, Status: c.Status,
+		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(),
+	}
+}
+
+func (h *Handler) create(c *gin.Context) {
+	// An oversized body makes BindJSON fail with a 400 validation error.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	var input createRequest
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	created, err := h.service.Create(c.Request.Context(), content.CreateInput{
+		Title: input.Title, Slug: input.Slug, Body: input.Body, Status: input.Status,
+	})
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusCreated, present(created))
+}
+
+func (h *Handler) get(c *gin.Context) {
+	found, err := h.service.Get(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusOK, present(found))
+}
+
+func (h *Handler) list(c *gin.Context) {
+	params, err := parseListQuery(c.Request.URL.Query())
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	result, err := h.service.List(c.Request.Context(), params)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	items := make([]contentResponse, 0, len(result.Items))
+	for _, item := range result.Items {
+		items = append(items, present(item))
+	}
+	httpapi.Success(c, http.StatusOK, listResponse{
+		Items:      items,
+		Pagination: pagination{Page: result.Page, PerPage: result.PerPage, Total: result.Total, TotalPages: result.TotalPages},
+	})
+}
+
+// parseListQuery fills defaults for absent parameters and parses integers.
+// Value rules (ranges, allowed sort/order/status) belong to the service.
+// Unknown parameters are ignored.
+func parseListQuery(q url.Values) (content.ListParams, error) {
+	params := content.ListParams{
+		Page: content.DefaultPage, PerPage: content.DefaultPerPage,
+		Sort: content.SortCreatedAt, Order: content.OrderDesc,
+	}
+	var fields []apperror.FieldError
+	number := func(name string, dst *int) {
+		if !q.Has(name) {
+			return
+		}
+		n, err := strconv.Atoi(q.Get(name))
+		if err != nil {
+			fields = append(fields, apperror.FieldError{Field: name, Code: "type"})
+			return
+		}
+		*dst = n
+	}
+	number("page", &params.Page)
+	number("per_page", &params.PerPage)
+	if q.Has("status") && q.Get("status") == "" {
+		// An empty status is invalid, not "no filter".
+		fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
+	}
+	if len(fields) > 0 {
+		err := apperror.New(apperror.Validation, "", nil)
+		err.Fields = fields
+		return content.ListParams{}, err
+	}
+	if q.Has("sort") {
+		params.Sort = q.Get("sort")
+	}
+	if q.Has("order") {
+		params.Order = q.Get("order")
+	}
+	params.Status = content.Status(q.Get("status"))
+	return params, nil
+}

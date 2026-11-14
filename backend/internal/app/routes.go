@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	"golang-core/backend/internal/platform/httpapi"
 	"golang-core/backend/internal/shared/apperror"
@@ -15,7 +16,7 @@ import (
 // Pinger is the database capability needed by readiness.
 type Pinger interface{ Ping(context.Context) error }
 
-func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler) *gin.Engine {
+func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler) *gin.Engine {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 	router.Use(httpapi.Middleware(logger))
@@ -44,6 +45,9 @@ func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth
 	})
 	if auth != nil {
 		auth.Register(api)
+	}
+	if contents != nil {
+		contents.Register(api)
 	}
 	return router
 }
