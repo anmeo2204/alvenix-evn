@@ -11,6 +11,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
+| [Implementation plan](GOLANG_CORE_IMPLEMENTATION_PLAN.md) | Lộ trình API-only P00–P15: ranh giới module, identity, vận hành, thứ tự làm |
 
 Shell UI: [admin/README.md](../admin/README.md). Cách gọi HTTP trong `admin/src/lib/api.ts` là phần còn lại của template, không phải hợp đồng API của repo.
 
