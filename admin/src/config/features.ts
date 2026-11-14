@@ -2,8 +2,8 @@
  * Presentational feature flags for shell chrome — which header items, header mega
  * menus, and sidebar extras render/mount.
  *
- * Demo-only surfaces (apps launcher, mega menus, mock notifications, profile card)
- * stay off until wired to real product data.
+ * Demo-only surfaces (apps launcher, mega menus, mock notifications, sidebar user card)
+ * stay off until wired to real product data. The header profile menu is wired to the session.
  */
 export interface Features {
     /** Header right-cluster items (each gated where it renders in Header.tsx; the
@@ -44,7 +44,7 @@ export const features: Features = {
         customizer: true,
         themeToggle: true,
         notifications: false,
-        profile: false,
+        profile: true,
     },
     megaMenus: {quick: false, resources: false, mega: false, multilevel: false},
     sidebar: {search: true, favorites: true, userCard: false},

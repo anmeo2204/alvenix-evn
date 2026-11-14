@@ -2,7 +2,7 @@
 
 Backend Go + Gin tại `backend/`, module `golang-core/backend`.
 Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
-`admin/` là shell giao diện đưa vào nguyên trạng, chưa nối API này.
+`admin/` là shell giao diện Vite + React, đăng nhập vào API này bằng cookie session qua proxy của Vite.
 
 Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md).
 File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
@@ -17,9 +17,24 @@ make dev
 
 `make dev` đọc `backend/.env` rồi `.env`. Process API vẫn không tự mở những file này.
 
-`TAILSCALE_IP` trống: API `http://127.0.0.1:8080`, admin `http://localhost:5173`.
+`TAILSCALE_IP` trống: API `http://127.0.0.1:8080`, admin `http://localhost:5173`. `make dev` đặt `APP_ORIGIN=http://localhost:5173`.
 
-`TAILSCALE_IP` là IPv4 Tailscale của máy này, ví dụ `100.64.0.1`: API nghe `http://<ip>:8080` với `APP_ORIGIN` đúng URL đó, `APP_ENV=development`, `SESSION_COOKIE_SECURE=false`. Admin nghe `http://<ip>:5173`. Hai cổng là hai origin. Ctrl+C dừng cả hai.
+`TAILSCALE_IP` là IPv4 Tailscale của máy này, ví dụ `100.64.0.1`: API nghe `http://<ip>:8080`, admin nghe `http://<ip>:5173`, `APP_ORIGIN=http://<ip>:5173`, `APP_ENV=development`, `SESSION_COOKIE_SECURE=false`. Ctrl+C dừng cả hai.
+
+Trình duyệt chỉ mở admin. Vite chuyển mọi request `/api/*` sang API với path giữ nguyên (`http://127.0.0.1:8080`, hoặc `http://<ip>:8080` khi có `TAILSCALE_IP`; `make dev` đặt `API_PROXY_TARGET` tương ứng). Vì vậy:
+
+- `APP_ORIGIN` là origin của admin, đúng scheme, host và port mà trình duyệt mở. `make dev` ghi đè `APP_ORIGIN` trong `backend/.env` và `.env`. Mở admin bằng `http://127.0.0.1:5173` khi `APP_ORIGIN` là `http://localhost:5173` thì login trả 403.
+- Mở API trực tiếp ở `:8080` rồi đăng nhập sẽ không được: origin đó khác `APP_ORIGIN`. Chỉ dùng `:8080` cho `curl` health/ready.
+- Admin cần port 5173 đúng như trên. Nếu 5173 đang bận khi `TAILSCALE_IP` trống, Vite đổi sang port khác và origin lệch `APP_ORIGIN`; giải phóng port rồi chạy lại.
+
+Chưa có user thì tạo bằng CLI. Lệnh hỏi password ẩn hai lần trong Terminal tương tác, không nhận password qua flag hay pipe (cần `DATABASE_URL` và đã chạy migration, xem các mục dưới):
+
+```sh
+cd backend
+go run ./cmd/create-user -email you@example.com
+```
+
+Sau đó mở admin, chưa đăng nhập sẽ được chuyển tới `/auth/login`. Chi tiết phía admin ở [admin/README.md](admin/README.md).
 
 ## PostgreSQL local
 
@@ -249,8 +264,8 @@ lỗi được ghi log với request ID. Với streaming/hijack, handler chịu 
 Module `internal/modules/identity/`: service/repository độc lập Gin, PostgreSQL
 implementation trong `postgres/`, HTTP adapter và middleware trong `identityhttp/`.
 Composition root tạo service/repository/handler từ pool hiện có. Chỉ có login,
-me, logout; không có public registration hay RBAC. Thư mục `admin/` không gắn với
-các route này.
+me, logout; không có public registration hay RBAC. Admin (`admin/`) gọi các route này
+qua proxy Vite, xem mục Chạy dev.
 
 Cấu hình bổ sung:
 
