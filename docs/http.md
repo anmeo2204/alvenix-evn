@@ -11,8 +11,11 @@ Prefix hiện tại: `/api/v1`.
 | POST | `/api/v1/auth/login` | Origin | 200 `{"data":{"user":{"id","email"},"csrf_token"}}` và `Set-Cookie` |
 | GET | `/api/v1/auth/me` | session cookie | 200 cùng dạng `data` như login |
 | POST | `/api/v1/auth/logout` | session, CSRF, Origin | 204, không body |
+| POST | `/api/v1/contents` | session, CSRF, Origin | 201 `{"data": <content>}` |
+| GET | `/api/v1/contents/:id` | session cookie | 200 `{"data": <content>}` |
+| GET | `/api/v1/contents` | session cookie | 200 `{"data":{"items","pagination"}}` |
 
-Không có đăng ký công khai, không có RBAC. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md).
+Không có đăng ký công khai, không có RBAC. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content nằm ở [Content](content.md).
 
 Route không tồn tại trả 404 `NOT_FOUND`. Method không hỗ trợ trên route tồn tại trả 405 `METHOD_NOT_ALLOWED`.
 

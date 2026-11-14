@@ -14,6 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/app"
 	"golang-core/backend/internal/config"
+	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/modules/content/contenthttp"
+	contentpg "golang-core/backend/internal/modules/content/postgres"
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	identitypg "golang-core/backend/internal/modules/identity/postgres"
@@ -50,8 +53,10 @@ func run() int {
 	logger.Info("database pool ready")
 	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
 	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
+	contentService := content.NewService(contentpg.New(pool))
+	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF())
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
