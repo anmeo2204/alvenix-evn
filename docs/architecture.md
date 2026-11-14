@@ -2,7 +2,7 @@
 
 Repo có hai cây: `backend/` là API, `admin/` là shell UI gọi API qua proxy của Vite, cùng origin với trình duyệt. Trạng thái đó nằm ở [Trạng thái chuẩn](baseline.md). Phần dưới mô tả API.
 
-API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp identity rồi mới lắng nghe HTTP. Startup Ping thất bại thì đóng pool và thoát mã 1; listener không mở. SIGINT/SIGTERM ngừng nhận kết nối mới, chờ request tối đa 10 giây, rồi đóng pool. Shutdown sạch trả mã 0.
+API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp identity và content rồi mới lắng nghe HTTP. Startup Ping thất bại thì đóng pool và thoát mã 1; listener không mở. SIGINT/SIGTERM ngừng nhận kết nối mới, chờ request tối đa 10 giây, rồi đóng pool. Shutdown sạch trả mã 0.
 
 Ứng dụng chỉ đọc biến môi trường của process. Không tự load `.env` và không chạy migration lúc khởi động.
 
@@ -21,6 +21,9 @@ backend/
     app/                      NewRouter: middleware chung, health/ready, gọi Register của từng module
     config/                   Load: đọc và kiểm tra biến môi trường
     modules/
+      content/                gói gốc của module content: Service, Repository, kiểu Content. Không import Gin/pgx/identity
+        contenthttp/          adapter HTTP: route /contents, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
+        postgres/             adapter PostgreSQL: Repository cho bảng contents
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
@@ -34,7 +37,7 @@ backend/
   scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Không có module nào ngoài `identity`. Module nghiệp vụ đầu tiên sẽ thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+Có hai module: `identity` và `content` (chi tiết ở [Content](content.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
 
 ### `internal/platform/` và `internal/shared/`
 
@@ -83,9 +86,11 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 - `database.Open`
 - `identity.NewService(identitypg.New(pool), sessionTTL)`
 - `identityhttp.New(service, appOrigin, cookieSecure)`
-- `app.NewRouter(logger, pool, healthTimeout, auth)`
+- `content.NewService(contentpg.New(pool))`
+- `contenthttp.New(service, auth.Auth(), auth.CSRF())`
+- `app.NewRouter(logger, pool, healthTimeout, auth, contentAPI)`
 
-`NewRouter` nhận handler HTTP của từng module làm tham số (hiện chỉ có `auth *identityhttp.Handler`) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
+`NewRouter` nhận handler HTTP của từng module làm tham số (hiện có `auth *identityhttp.Handler` và `contents *contenthttp.Handler`) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
 
 Timeout HTTP của server: `ReadHeaderTimeout` 5s, `ReadTimeout` 15s, `WriteTimeout` 15s, `IdleTimeout` 60s.
 

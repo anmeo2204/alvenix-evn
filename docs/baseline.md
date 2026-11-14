@@ -1,13 +1,13 @@
 # Trạng thái chuẩn
 
-Mốc này là điểm xuất phát trước khi xây module nghiệp vụ. `admin/` đã nối với API ở phần đăng nhập: client cookie/CSRF, trang `/auth/login`, route guard và logout. Từng màn hình nghiệp vụ để sau, mỗi module một lượt.
+Mốc này gồm identity và module nghiệp vụ đầu tiên là [content](content.md) (tạo, chi tiết, danh sách). `admin/` đã nối với API ở phần đăng nhập: client cookie/CSRF, trang `/auth/login`, route guard và logout. Màn hình nghiệp vụ để sau, mỗi module một lượt.
 
 ## Repo gồm hai phần
 
 | Phần | Trạng thái |
 | --- | --- |
-| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), CLI tạo user và dọn session |
-| `admin/` | Shell giao diện Vite + React, gốc từ template CMS. Có trang chủ starter, menu Home, màn đăng nhập và Sign out ở header. Chưa có trang nghiệp vụ |
+| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), module content (tạo, chi tiết, danh sách), CLI tạo user và dọn session |
+| `admin/` | Shell giao diện Vite + React, gốc từ template CMS. Có trang chủ starter, menu Home, màn đăng nhập và Sign out ở header. Chưa có trang nghiệp vụ, kể cả cho content |
 | `docs/` | Hợp đồng và cách mở rộng. Sổ tay lệnh nằm ở README gốc |
 
 `admin/` không phải module nghiệp vụ và không phải lớp phân quyền. User trong database không có role.

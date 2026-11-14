@@ -1,6 +1,6 @@
 # Mở rộng core
 
-Thêm một năng lực nghiệp vụ bằng một module backend. Làm từng module, backend trước, màn hình sau. Mốc hiện tại nằm ở [Trạng thái chuẩn](baseline.md); cây package thật nằm ở [Kiến trúc](architecture.md).
+Thêm một năng lực nghiệp vụ bằng một module backend. Làm từng module, backend trước, màn hình sau. Module thật để đối chiếu là identity và [content](content.md). Mốc hiện tại nằm ở [Trạng thái chuẩn](baseline.md); cây package thật nằm ở [Kiến trúc](architecture.md).
 
 Giữ identity, envelope HTTP và schema `users`/`sessions` làm hợp đồng dùng chung: đổi chúng thì cập nhật README và tài liệu trong `docs/` cùng lúc. Shell `admin/` không được tính là module. Lời gọi từ trình duyệt đi qua `admin/src/lib/api/` và phải theo [Identity](identity.md).
 
@@ -369,9 +369,9 @@ Nếu module cần biết ai gọi, dùng `identity.PrincipalFromContext(c.Reque
 
 ### Bước 4. Nối dây trong `cmd/api` và `internal/app`
 
-Đây là thay đổi mà card module thực hiện. Core hiện tại chưa có tham số `customers`.
+Đây là thay đổi mà card module thực hiện. `NewRouter` hiện đã có tham số `contents` (xem [Content](content.md)); module mới thêm tham số sau nó, ví dụ `customers`.
 
-`backend/cmd/api/main.go`, ngay sau dòng `auth := identityhttp.New(...)`:
+`backend/cmd/api/main.go`, ngay sau dòng `contentAPI := contenthttp.New(...)`:
 
 ```go
 // import thêm:
@@ -385,13 +385,13 @@ customersAPI := customershttp.New(customerService, auth.Auth(), auth.Auth(), aut
 và truyền vào router:
 
 ```go
-Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, customersAPI),
+Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, customersAPI),
 ```
 
 `backend/internal/app/routes.go`: thêm tham số cuối và gọi `Register` sau `auth.Register(api)`.
 
 ```go
-func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, customers *customershttp.Handler) *gin.Engine {
+func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler, customers *customershttp.Handler) *gin.Engine {
 	// ... không đổi ...
 	if auth != nil {
 		auth.Register(api)
@@ -403,7 +403,7 @@ func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth
 }
 ```
 
-Test hiện có gọi `NewRouter` ở `internal/app/routes_test.go` và `internal/app/contract_test.go` (bốn chỗ, đều truyền `nil` cho `auth`). Card thêm `, nil` vào cuối các lời gọi đó; không sửa assertion nào. Guard `!= nil` giữ nguyên cách các test dựng router không cần module.
+Test hiện có gọi `NewRouter` ở `internal/app/routes_test.go` và `internal/app/contract_test.go` (bốn chỗ, đều truyền `nil` cho `auth` và `contents`). Card thêm `, nil` vào cuối các lời gọi đó; không sửa assertion nào. Guard `!= nil` giữ nguyên cách các test dựng router không cần module.
 
 ### Bước 5. Migration
 
@@ -452,14 +452,14 @@ rm -rf "$out_dir"
 
 Lỗi theo envelope trong [Hợp đồng HTTP](http.md). Id không phải UUID trả 404, không phải 500.
 
-## Điểm vào cho module nghiệp vụ đầu tiên
+## Điểm vào cho module nghiệp vụ tiếp theo
 
 | Việc | File và hàm hiện tại |
 | --- | --- |
 | Tạo ba package của module | `backend/internal/modules/<tên>/`, `<tên>/postgres/`, `<tên>/<tên>http/` |
-| Tạo repository, service, handler | `cmd/api/main.go`, trong `run()`, sau dòng `auth := identityhttp.New(...)` |
+| Tạo repository, service, handler | `cmd/api/main.go`, trong `run()`, sau dòng `contentAPI := contenthttp.New(...)` (module đầu tiên là [content](content.md)) |
 | Lấy `Auth()` và `CSRF()` để truyền cho handler | biến `auth` (`*identityhttp.Handler`) trong `run()` |
-| Nhận handler và đăng ký route | `internal/app/routes.go`, `NewRouter(logger, db, healthTimeout, auth)`: thêm tham số và `Register(api)` cạnh `auth.Register(api)` |
+| Nhận handler và đăng ký route | `internal/app/routes.go`, `NewRouter(logger, db, healthTimeout, auth, contents)`: thêm tham số và `Register(api)` cạnh `contents.Register(api)` |
 | Cập nhật lời gọi `NewRouter` | `cmd/api/main.go`, `internal/app/routes_test.go`, `internal/app/contract_test.go` |
 | Schema | `backend/migrations/<timestamp>_<tên>.sql` |
 | Biến môi trường mới (nếu có) | `config.Config` và `config.Load` trong `internal/config/config.go`, mặc định ở `backend/.env.example` |

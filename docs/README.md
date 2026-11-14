@@ -10,6 +10,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Kiến trúc](architecture.md) | Cây package backend, vai trò platform/shared, luồng request, ranh giới module |
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
+| [Content](content.md) | Module content: bảng `contents`, ba route (tạo, chi tiết, danh sách), phân trang, sort, lỗi |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
 | [Implementation plan](GOLANG_CORE_IMPLEMENTATION_PLAN.md) | Lộ trình API-only P00–P15: ranh giới module, identity, vận hành, thứ tự làm |
 
