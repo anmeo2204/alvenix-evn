@@ -2,7 +2,7 @@
  * Single source of truth for the storage keys the app writes — used by "Reset to defaults" to wipe
  * everything for a clean slate. Keep this list in sync when a new persisted key is introduced.
  *
- * `auth_token` is intentionally **excluded** so a reset does NOT sign the user out.
+ * The login session is an HttpOnly cookie plus in-memory state, so a reset does NOT sign the user out.
  */
 
 /** localStorage keys (owning file in comments). */
@@ -37,7 +37,7 @@ export const APP_SESSION_KEYS = [
 ] as const
 
 /**
- * Remove every app-owned key from local/sessionStorage. Does not touch `auth_token`.
+ * Remove every app-owned key from local/sessionStorage. Does not touch the login session.
  * Callers typically follow this with `window.location.reload()` so in-memory stores
  * (theme, skin, favorites, presence, scrumboard, calendar, config) re-hydrate from defaults.
  */

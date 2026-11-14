@@ -10,12 +10,17 @@ endif
 
 TAILSCALE_IP := $(strip $(TAILSCALE_IP))
 
+# The browser opens the admin origin and Vite proxies /api to the API, so APP_ORIGIN is the admin
+# origin. It overrides any APP_ORIGIN from backend/.env or .env.
 ifeq ($(TAILSCALE_IP),)
 DEV_HOST := 127.0.0.1
+APP_ORIGIN := http://localhost:5173
+API_PROXY_TARGET := http://127.0.0.1:8080
 else
 DEV_HOST := $(TAILSCALE_IP)
 HTTP_ADDR := $(TAILSCALE_IP):8080
-APP_ORIGIN := http://$(TAILSCALE_IP):8080
+APP_ORIGIN := http://$(TAILSCALE_IP):5173
+API_PROXY_TARGET := http://$(TAILSCALE_IP):8080
 APP_ENV := development
 SESSION_COOKIE_SECURE := false
 endif

@@ -2,7 +2,7 @@
 
 Rule chung cho mọi agent (Cursor, Codex, Claude, và agent khác đọc `AGENTS.md`). Không tạo rule riêng theo từng công cụ.
 
-`admin/` là shell UI nguyên trạng trong `golang-core`, chưa nối API. Không xây module nghiệp vụ bằng cách sửa shell trước. Mốc và hợp đồng nằm ở `docs/baseline.md`. Cách thêm trang trong shell và đối chiếu template nằm ở `README.md` của thư mục này.
+`admin/` là shell UI trong `golang-core`, đã đăng nhập vào API bằng cookie session (client ở `src/lib/api/`, session ở `src/features/identity/`). Không xây module nghiệp vụ bằng cách sửa shell trước. Mốc và hợp đồng nằm ở `docs/baseline.md`. Cách thêm trang trong shell và đối chiếu template nằm ở `README.md` của thư mục này.
 
 App này là bản đã bóc từ template Lumi. Template chỉ có một bản trên máy, không copy cả template vào repo.
 

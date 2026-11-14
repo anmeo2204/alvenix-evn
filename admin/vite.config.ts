@@ -14,6 +14,17 @@ export default defineConfig(({mode}) => {
         // app under a subpath; asset() + the router basename follow it automatically.
         base: env.VITE_BASE || '/',
         plugins: [react(), tailwindcss()],
+        server: {
+            // The browser only talks to this origin; /api/* is forwarded to the Go API with the
+            // path unchanged. changeOrigin stays false so the Origin header reaches the API
+            // untouched (it must equal APP_ORIGIN for login and CSRF checks).
+            proxy: {
+                '/api': {
+                    target: env.API_PROXY_TARGET || 'http://127.0.0.1:8080',
+                    changeOrigin: false,
+                },
+            },
+        },
         resolve: {
             alias: {
                 '@': path.resolve(__dirname, './src'),

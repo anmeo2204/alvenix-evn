@@ -1,6 +1,6 @@
 # Tài liệu golang-core
 
-Repo có API Go tại `backend/` và shell giao diện tại `admin/`. Shell được đưa vào nguyên trạng, chưa nối API. Mốc này ghi ở [Trạng thái chuẩn](baseline.md).
+Repo có API Go tại `backend/` và shell giao diện tại `admin/`. Shell đăng nhập vào API bằng cookie session qua proxy của Vite. Mốc này ghi ở [Trạng thái chuẩn](baseline.md).
 
 Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server, test, smoke) nằm ở [README gốc](../README.md).
 
@@ -12,6 +12,6 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
 
-Shell UI: [admin/README.md](../admin/README.md). Cách gọi HTTP trong `admin/src/lib/api.ts` là phần còn lại của template, không phải hợp đồng API của repo.
+Shell UI: [admin/README.md](../admin/README.md). Client HTTP của shell nằm ở `admin/src/lib/api/` và theo hợp đồng ở [Hợp đồng HTTP](http.md) và [Identity](identity.md).
 
 Phiên bản đã khóa trong `backend/go.mod`: Go 1.27.1, Gin 1.12.0, pgx/v5 5.12.0, `golang.org/x/crypto` v0.48.0. Goose CLI v3.29.0 là công cụ migration, không phải dependency lúc chạy API.

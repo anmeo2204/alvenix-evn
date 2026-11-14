@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react'
+import {LoginRoute} from '@/features/identity/LoginRoute'
 
 /**
  * App route registry. Add real pages here as the product grows.
@@ -15,8 +16,10 @@ export interface AppRoute {
 
 export const appRoutes: AppRoute[] = []
 
-/** Standalone auth routes — empty until a real auth flow is added. */
-export const authRoutes: Record<string, ReactNode> = {}
+/** Standalone auth routes: rendered outside `AppLayout` and the auth guard. */
+export const authRoutes: Record<string, ReactNode> = {
+    '/auth/login': <LoginRoute />,
+}
 
 /** path → presentation overrides derived from `appRoutes`. */
 export const routePresentation = new Map(
