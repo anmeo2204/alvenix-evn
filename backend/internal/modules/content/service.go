@@ -201,9 +201,16 @@ func (s *Service) List(ctx context.Context, p ListParams) (ListResult, error) {
 	if p.Status != "" && !validStatus(p.Status) {
 		fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
 	}
+	if p.CategoryID != "" && !uuidPattern.MatchString(p.CategoryID) {
+		fields = append(fields, apperror.FieldError{Field: "category_id", Code: "uuid"})
+	}
+	if p.TagID != "" && !uuidPattern.MatchString(p.TagID) {
+		fields = append(fields, apperror.FieldError{Field: "tag_id", Code: "uuid"})
+	}
 	if len(fields) > 0 {
 		return ListResult{}, invalid(fields)
 	}
+	p.CategoryID, p.TagID = strings.ToLower(p.CategoryID), strings.ToLower(p.TagID)
 	result, err := s.repo.List(ctx, p)
 	if err != nil {
 		return ListResult{}, translate("list contents", err)

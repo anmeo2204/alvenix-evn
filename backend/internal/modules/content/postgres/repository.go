@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -66,19 +68,33 @@ func (r *Repository) List(ctx context.Context, p content.ListParams) (content.Li
 	if !ok {
 		return content.ListResult{}, fmt.Errorf("unsupported sort %q order %q", p.Sort, p.Order)
 	}
-	// Both variants are fixed strings; only values are bound as parameters.
-	countSQL := `SELECT count(*) FROM contents WHERE deleted_at IS NULL`
-	listSQL := `SELECT ` + columns + ` FROM contents WHERE deleted_at IS NULL ORDER BY ` + order + ` LIMIT $1 OFFSET $2`
-	args := []any{p.PerPage, int64(p.Page-1) * int64(p.PerPage)}
-	var countArgs []any
-	if p.Status != "" {
-		countSQL = `SELECT count(*) FROM contents WHERE deleted_at IS NULL AND status = $1`
-		listSQL = `SELECT ` + columns + ` FROM contents WHERE deleted_at IS NULL AND status = $1 ORDER BY ` + order + ` LIMIT $2 OFFSET $3`
-		countArgs = []any{string(p.Status)}
-		args = append(countArgs, args...)
+	// SQL text is only fixed fragments joined here; placeholder numbers come from
+	// len(filterArgs) and every client value is bound as a parameter. The link
+	// tables are only read, inside EXISTS, and are never joined: an entry linked
+	// to a category or tag appears once.
+	where := `deleted_at IS NULL`
+	var filterArgs []any
+	addFilter := func(fragment string, value any) {
+		filterArgs = append(filterArgs, value)
+		where += fragment + strconv.Itoa(len(filterArgs)) + `)`
 	}
+	if p.Status != "" {
+		filterArgs = append(filterArgs, string(p.Status))
+		where += ` AND status = $` + strconv.Itoa(len(filterArgs))
+	}
+	if p.CategoryID != "" {
+		addFilter(` AND EXISTS (SELECT 1 FROM content_categories WHERE content_id = contents.id AND category_id = $`, p.CategoryID)
+	}
+	if p.TagID != "" {
+		addFilter(` AND EXISTS (SELECT 1 FROM content_tags WHERE content_id = contents.id AND tag_id = $`, p.TagID)
+	}
+	n := len(filterArgs)
+	countSQL := `SELECT count(*) FROM contents WHERE ` + where
+	listSQL := `SELECT ` + columns + ` FROM contents WHERE ` + where + ` ORDER BY ` + order +
+		` LIMIT $` + strconv.Itoa(n+1) + ` OFFSET $` + strconv.Itoa(n+2)
+	args := append(slices.Clone(filterArgs), p.PerPage, int64(p.Page-1)*int64(p.PerPage))
 	var result content.ListResult
-	if err := r.pool.QueryRow(ctx, countSQL, countArgs...).Scan(&result.Total); err != nil {
+	if err := r.pool.QueryRow(ctx, countSQL, filterArgs...).Scan(&result.Total); err != nil {
 		return content.ListResult{}, err
 	}
 	rows, err := r.pool.Query(ctx, listSQL, args...)

@@ -46,13 +46,18 @@ type Content struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// ListParams are validated by Service.List. Status "" means no filter.
+// ListParams are validated by Service.List. Status "" means no filter. A
+// non-empty CategoryID or TagID keeps only entries linked directly to that
+// category or tag (never to a descendant category); "" means no filter.
+// Service.List passes both lowercase to the repository.
 type ListParams struct {
-	Page    int
-	PerPage int
-	Sort    string
-	Order   string
-	Status  Status
+	Page       int
+	PerPage    int
+	Sort       string
+	Order      string
+	Status     Status
+	CategoryID string
+	TagID      string
 }
 
 // ListResult is returned by Service.List with every field set. A Repository

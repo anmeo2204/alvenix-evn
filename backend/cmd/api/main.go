@@ -69,8 +69,9 @@ func run() int {
 	categoryAPI := taxonomyhttp.NewCategoryHandler(categoryService, auth.Auth(), auth.CSRF(), authz)
 	tagService := taxonomy.NewTagService(taxonomypg.New(pool))
 	tagAPI := taxonomyhttp.NewTagHandler(tagService, auth.Auth(), auth.CSRF(), authz)
+	contentLinkAPI := taxonomyhttp.NewContentLinkHandler(taxonomy.NewContentLinkService(taxonomypg.New(pool)), auth.Auth(), auth.CSRF(), authz)
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
