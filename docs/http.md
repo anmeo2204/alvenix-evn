@@ -60,6 +60,8 @@ Message mặc định bị thay khi `PublicMessage` khác rỗng, trừ kind int
 
 Tạo lỗi nghiệp vụ bằng `apperror.New(kind, publicMessage, cause)`. Field dùng `Fields: []apperror.FieldError`. `Error()` chỉ trả kind, để cause và message không lọt ra ngoài qua log nhầm.
 
+Middleware ghi một error event và một access event cho mỗi request lỗi. Không log text của cause, panic value, request body, token, cookie, SQL hay credential. Riêng error event của lỗi 500 không phải panic có thêm: `cause_type` (tên Go type của cause sâu nhất, vắng khi lỗi không có cause), `sqlstate` và `constraint` (chỉ khi chuỗi lỗi có `*pgconn.PgError`). `sqlstate` chỉ được ghi khi khớp `^[0-9A-Z]{5}$`, `constraint` khi khớp `^[a-z_][a-z0-9_]{0,62}$`; giá trị không khớp bị bỏ. Lỗi 4xx và panic không có ba field này. Response không đổi.
+
 Recovery và error responder không ghi thêm JSON nếu response đã bắt đầu ghi, đã flush hoặc đã hijack. Status và body đã gửi được giữ; lỗi vẫn được log kèm request ID. Handler streaming hoặc hijack tự đóng tài nguyên của nó.
 
 ## Bind JSON
