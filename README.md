@@ -488,7 +488,7 @@ in usage và trả mã 1.
 **Route dùng đầu tiên là Content**: `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
 nhận `authz = rbac.NewAuthorizationService(rbacpg.New(pool))` từ `cmd/api/main.go` và gắn
 `RequirePermission` cho cả năm route `/api/v1/contents`, xem mục "Content authorization" bên dưới.
-`internal/app/routes.go` và danh sách route production không đổi.
+Management API (tám route role/permission/user-role) dùng cùng `authz`, xem mục "RBAC management API".
 
 - `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
   Gin). `*postgres.Repository` là checker: một query `EXISTS` qua `user_roles`,
@@ -548,13 +548,103 @@ cd backend
 go run ./cmd/rbac-bootstrap -admin-email <email>
 ```
 
-Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Chưa có
-API gán role cho user khác.
+Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Sau đó
+admin gán role cho user khác qua management API (mục "RBAC management API").
 
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
 (`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và
 `TestIntegrationPermissionChangesApplyToNextCall`) tự skip khi thiếu
 `IDENTITY_TEST_DATABASE_URL`, cùng điều kiện như các test RBAC ở trên.
+
+### RBAC management API
+
+Quản lý role và gán role cho user qua tám route dưới `/api/v1`, chỉ Go backend (không có giao diện,
+không migration mới, không phân trang). Code ở `internal/modules/rbac/management` (rule, không import
+Gin), `rbac/postgres/management.go` (pgx, lệnh `InManagementTx` khác `InTx` của bootstrap) và
+`rbac/rbachttp/management.go` (`NewManagementHandler(service, auth.Auth(), auth.CSRF(), authz)`),
+nối trong `cmd/api/main.go` qua tham số `registrars` của `app.NewRouter`.
+
+| Route | Permission | Thành công |
+| --- | --- | --- |
+| GET `/permissions` | `roles.read` | 200 |
+| GET `/roles` | `roles.read` | 200 |
+| POST `/roles` | `roles.manage` | 201 |
+| PATCH `/roles/:id` | `roles.manage` | 200 |
+| DELETE `/roles/:id` | `roles.manage` | 204, không body |
+| PUT `/roles/:id/permissions` | `roles.manage` | 200 |
+| GET `/users/:id/roles` | `users.roles.read` | 200 |
+| PUT `/users/:id/roles` | `users.roles.manage` | 200 |
+
+Không có GET `/roles/:id`, GET `/roles/:id/permissions` hay route liệt kê/tạo user. Response qua
+envelope `{"data": ...}`, lỗi qua envelope lỗi ở trên, mọi response `Cache-Control: no-store`.
+Thứ tự middleware giống Content: đọc `Auth()` → `RequirePermission`; ghi `Auth()` → `CSRF()` →
+`RequirePermission`. Actor chỉ lấy từ `identity.PrincipalFromContext`.
+
+Role object luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL thành `""`), `is_system`,
+`permissions` (`string[]` sắp xếp theo byte, `[]` khi rỗng, không bao giờ `null`), `created_at`,
+`updated_at` (UTC). `GET /roles` sắp xếp `name` rồi `id` theo collation `C`, một query gom permission
+cho mọi role. `GET /permissions` trả đúng 8 permission của catalog, mỗi item `name` và `description`,
+sắp xếp `name` tăng dần, không đọc database. `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng
+một dạng: mảng role object sắp xếp `name`, `id`; user không có role thì `[]`.
+
+**Body.** POST/PATCH `/roles` chỉ đọc `name` và `description`; `id`, `is_system`, `permissions`,
+`created_at`, `updated_at` và key lạ bị bỏ qua, không gây lỗi. `name` được trim, tối đa 100 ký tự
+(rune) sau trim; POST bắt buộc có `name`, PATCH cần ít nhất một trong `name`/`description`. `null`
+cho field chuỗi là `required`, kiểu khác chuỗi là `type`, rỗng sau trim là `min`, quá dài là `max`,
+ký tự NUL là `format`. Body tối đa 1 MiB. `PUT /roles/:id/permissions` đọc `permissions` và
+`PUT /users/:id/roles` đọc `roles`: thiếu field hoặc `null` là `required`, không phải mảng hoặc
+phần tử không phải chuỗi là `type`; mảng rỗng hợp lệ. Permission phải duy nhất (`unique`), nằm trong
+catalog (`oneof`) và không được là `roles.manage` hay `users.roles.manage` (cũng `oneof`, role tùy
+chỉnh không nhận hai quyền này). Role id phải đúng định dạng UUID (`uuid`), duy nhất không phân
+biệt hoa thường (`unique`) và tồn tại (`exists`). Field lỗi luôn là `permissions` hoặc `roles`; response
+không lặp lại giá trị client gửi.
+
+**Thứ tự kiểm tra.** `RequirePermission` (401/403) → `:id` sai UUID (400, field `id`, code `uuid`,
+trước khi đọc body) → đọc body và validate không cần database (400) → trong một transaction: không
+tìm thấy (404) → quy tắc 403 → lỗi phụ thuộc dữ liệu (400 `exists`) hoặc 409. Vì vậy user thiếu
+quyền luôn nhận 403 kể cả với id sai, và 400 từ body đứng trước 403/404 theo dữ liệu.
+
+**System role bất biến.** `admin`, `editor`, `viewer` (`is_system`): PATCH (kể cả chỉ đổi
+`description`), DELETE và PUT permissions trả 403 `FORBIDDEN`, dữ liệu không đổi. Management không bao
+giờ sửa mapping của system role; không tạo role tên `admin`, `editor`, `viewer` (không phân biệt hoa
+thường, sau trim). Mapping do `rbac-bootstrap` quản lý.
+
+**Role tùy chỉnh.** Tên trùng (không phân biệt hoa thường, sau trim; unique index `roles_name_lower_key`)
+hoặc trùng tên system role trả 409 `CONFLICT`. PATCH/DELETE/PUT permissions lấy `SELECT … FROM roles
+WHERE id = $1 FOR UPDATE` trước; PATCH chỉ đổi `updated_at` khi giá trị được áp dụng. DELETE role còn
+user được gán trả 409, kiểm tra ngay trong transaction xóa; `role_permissions` của role bị xóa
+cascade. PUT permissions thay thế atomic (thêm thiếu, bỏ thừa trong một transaction) và trả role object
+đầy đủ; actor đang được gán chính role đó nhận 403, nên không tự nâng quyền. Permission trong catalog
+mà database chưa có dòng (chưa chạy bootstrap) làm transaction thất bại với 500, management không tạo
+permission.
+
+**Gán role cho user.** `PUT /users/:id/roles` thay toàn bộ role trong một transaction, khóa theo thứ tự
+cố định: (1) role `admin` hệ thống `FOR UPDATE`, đây là khóa last-admin, tuần tự hóa mọi thay đổi
+user-role; (2) user đích `FOR SHARE` (không có thì 404); (3) các role được yêu cầu `FOR SHARE` (thiếu
+thì 400 `exists`, đồng thời chặn việc DELETE role đó chạy song song, còn DELETE tự khóa `FOR UPDATE`
+rồi đếm `user_roles` nên chặn chiều ngược lại). Sau đó: nếu tập yêu cầu có role `admin`, actor phải có
+cả `roles.manage` và `users.roles.manage`, đánh giá trong transaction bằng cùng join với
+`UserHasPermission`, thiếu thì 403; thay `user_roles` (xóa phần thừa, thêm phần thiếu); cuối cùng đếm
+user **active** đang giữ system role `admin`, nếu nhỏ hơn 1 thì 409 `CONFLICT` và rollback. Quy tắc này
+áp dụng cho mọi lần thay, nên database chưa có admin active nào (chưa bootstrap) sẽ nhận 409 cho tới
+khi gán `admin` cho một user active. Không có mutex hay trạng thái trong Go: chỉ khóa PostgreSQL,
+nên chạy đúng khi hai request song song hoặc nhiều instance. `:id` trùng actor trả 403 trước khi truy
+cập database, kể cả khi danh sách không đổi gì; thay vào đó nhờ admin khác thực hiện. Khi cả 403 admin
+và `exists` cùng áp dụng thì 403 đứng trước.
+
+**409 `CONFLICT`:** tên role trùng, xóa role còn user, vi phạm last-admin. **403 `FORBIDDEN`:** thiếu
+quyền, system role, tự đổi role, role actor đang giữ, gán `admin` thiếu quyền. **404:** role/user
+không tồn tại (id hợp lệ).
+
+Test: unit và HTTP test (`internal/modules/rbac/management`, `internal/app/management_*_test.go`) chạy
+trong `go test ./...` không cần database. Test PostgreSQL `TestIntegrationManagement*` ở
+`internal/modules/rbac/postgres/management_integration_test.go` (gồm hai test đồng thời: hai admin gỡ
+role admin của nhau, và gán so với xóa cùng một role tùy chỉnh) tự skip khi thiếu
+`IDENTITY_TEST_DATABASE_URL`:
+
+```sh
+go test -count=1 -race -v ./internal/modules/rbac/postgres -run TestIntegrationManagement
+```
 
 ## CI và smoke test PostgreSQL
 

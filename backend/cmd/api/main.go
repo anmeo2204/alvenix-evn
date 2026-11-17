@@ -21,7 +21,9 @@ import (
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	identitypg "golang-core/backend/internal/modules/identity/postgres"
 	"golang-core/backend/internal/modules/rbac"
+	"golang-core/backend/internal/modules/rbac/management"
 	rbacpg "golang-core/backend/internal/modules/rbac/postgres"
+	"golang-core/backend/internal/modules/rbac/rbachttp"
 	"golang-core/backend/internal/platform/database"
 )
 
@@ -56,10 +58,12 @@ func run() int {
 	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
 	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 	contentService := content.NewService(contentpg.New(pool))
-	authz := rbac.NewAuthorizationService(rbacpg.New(pool))
+	rbacRepo := rbacpg.New(pool)
+	authz := rbac.NewAuthorizationService(rbacRepo)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
+	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
