@@ -71,3 +71,8 @@ func SystemRoles() []SystemRole {
 	}
 	return out
 }
+
+// IsCataloged reports whether p is in the v1 permission catalog.
+func IsCataloged(p Permission) bool {
+	return slices.ContainsFunc(catalog, func(d PermissionDef) bool { return d.Name == p })
+}
