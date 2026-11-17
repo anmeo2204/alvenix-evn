@@ -485,8 +485,10 @@ in usage và trả mã 1.
 
 ## RBAC authorization (`HasPermission`, `RequirePermission`)
 
-**Chưa có route production dùng**: không nối vào `internal/app/routes.go` hay composition
-root, danh sách route production không đổi. Đây là thành phần để module sau gắn vào.
+**Route dùng đầu tiên là Content**: `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
+nhận `authz = rbac.NewAuthorizationService(rbacpg.New(pool))` từ `cmd/api/main.go` và gắn
+`RequirePermission` cho cả năm route `/api/v1/contents`, xem mục "Content authorization" bên dưới.
+`internal/app/routes.go` và danh sách route production không đổi.
 
 - `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
   Gin). `*postgres.Repository` là checker: một query `EXISTS` qua `user_roles`,
@@ -513,6 +515,41 @@ Bốn quyết định (D1-D4):
 - **D4**: lỗi từ service/database là fail closed: 500 `INTERNAL_ERROR` qua `httpapi.Fail`,
   không bao giờ 403 hay 200. Response không có chi tiết lỗi; log chỉ có `cause_type`,
   `sqlstate`, `constraint` như mô tả ở mục API response.
+
+### Content authorization
+
+Mỗi route Content đòi đúng một permission, gắn bằng `rbachttp.RequirePermission` lúc
+`Register` (permission ngoài catalog `panic` khi dựng route, D2):
+
+| Route | Permission |
+| --- | --- |
+| GET `/api/v1/contents`, GET `/api/v1/contents/:id` | `content.read` |
+| POST `/api/v1/contents` | `content.create` |
+| PATCH `/api/v1/contents/:id` | `content.update` |
+| DELETE `/api/v1/contents/:id` | `content.delete` |
+
+Thứ tự middleware: đọc `noStore` → `Auth()` → `RequirePermission` → handler; ghi
+`noStore` → `Auth()` → `CSRF()` → `RequirePermission` → handler. Vì vậy CSRF/Origin sai trả
+403 trước khi hỏi quyền, và quyền được kiểm tra trước khi handler validate `id`: user không có
+quyền nhận 403 kể cả với id sai dạng hoặc id không tồn tại (không phải 400/404). Không có session
+trả 401, có session nhưng thiếu quyền trả 403 `FORBIDDEN`, lỗi service/database trả 500.
+Mọi response đều `Cache-Control: no-store`.
+
+Với ma trận system role: `admin` có cả bốn quyền Content, `editor` có read/create/update (không
+delete), `viewer` chỉ có read. Quyền là hợp của mọi role của user; code Content không kiểm tra
+tên role.
+
+**Sau khi deploy**: user chưa có role nào nhận 403 trên mọi route Content, kể cả user đã tồn tại
+trước đây. Không có gì tự cấp quyền (không auto-grant admin). Operator chạy có chủ đích, sau
+migration:
+
+```sh
+cd backend
+go run ./cmd/rbac-bootstrap -admin-email <email>
+```
+
+Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Chưa có
+API gán role cho user khác.
 
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
 (`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và

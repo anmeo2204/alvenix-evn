@@ -90,7 +90,8 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 - `identity.NewService(identitypg.New(pool), sessionTTL)`
 - `identityhttp.New(service, appOrigin, cookieSecure)`
 - `content.NewService(contentpg.New(pool))`
-- `contenthttp.New(service, auth.Auth(), auth.CSRF())`
+- `rbac.NewAuthorizationService(rbacpg.New(pool))`
+- `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
 - `app.NewRouter(logger, pool, healthTimeout, auth, contentAPI)`
 
 `NewRouter` nhận handler HTTP của từng module làm tham số (hiện có `auth *identityhttp.Handler` và `contents *contenthttp.Handler`) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.

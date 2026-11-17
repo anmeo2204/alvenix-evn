@@ -130,7 +130,7 @@ func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, pre
 | Service và repository | `content/content.go` | Kiểu `Content`, `Repository` (mọi method nhận `context.Context` đầu tiên), sentinel `ErrNotFound` và `ErrSlugExists`, hằng giới hạn danh sách |
 | | `content/service.go` | `NewService(repo)`, validation ở `Create`/`Get`/`List`, `uuidPattern`, `invalid`, `translate` |
 | SQL | `content/postgres/repository.go` | `New(pool *pgxpool.Pool) *Repository`, `columns` với `id::text`, `orderBy` là nguồn duy nhất của `ORDER BY`, `mapError` đổi `pgx.ErrNoRows` và `contents_slug_key` sang sentinel |
-| HTTP | `content/contenthttp/handler.go` | `New(service, auth, csrf)`, `Register`, `createRequest`, `present`, `parseListQuery` |
+| HTTP | `content/contenthttp/handler.go` | `New(service, auth, csrf, authz)`, `Register`, `createRequest`, `present`, `parseListQuery` |
 | Migration | `backend/migrations/20261114000100_content.sql` | `gen_random_uuid()`, constraint đặt tên, `CHECK`, chỉ mục |
 
 Constructor và `Register` của adapter HTTP:
@@ -179,7 +179,8 @@ Nếu module cần biết ai gọi, dùng `identity.PrincipalFromContext(c.Reque
 identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
 auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 contentService := content.NewService(contentpg.New(pool))
-contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF())
+authz := rbac.NewAuthorizationService(rbacpg.New(pool))
+contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
 // ...
 Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI),
 ```
@@ -217,7 +218,7 @@ rm -rf "$out_dir"
 | Việc | File và hàm hiện tại |
 | --- | --- |
 | Tạo ba package của module | `backend/internal/modules/<tên>/`, `<tên>/postgres/`, `<tên>/<tên>http/` |
-| Tạo repository, service, handler | `cmd/api/main.go`, trong `run()`, sau dòng `contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF())` (mẫu: [content](content.md)) |
+| Tạo repository, service, handler | `cmd/api/main.go`, trong `run()`, sau dòng `contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)` (mẫu: [content](content.md)) |
 | Lấy `Auth()` và `CSRF()` để truyền cho handler | biến `auth` (`*identityhttp.Handler`) trong `run()` |
 | Nhận handler và đăng ký route | `internal/app/routes.go`, `NewRouter(logger, db, healthTimeout, auth, contents)`: thêm tham số cuối và `Register(api)` sau `contents.Register(api)`, có guard `!= nil` |
 | Cập nhật lời gọi `NewRouter` | `cmd/api/main.go`, `internal/app/routes_test.go`, `internal/app/contract_test.go`, `internal/app/content_auth_csrf_test.go` |

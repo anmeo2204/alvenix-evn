@@ -3,6 +3,7 @@ package contenthttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/modules/identity"
+	"golang-core/backend/internal/modules/rbac"
+	"golang-core/backend/internal/modules/rbac/rbachttp"
 	"golang-core/backend/internal/platform/httpapi"
 	"golang-core/backend/internal/shared/apperror"
 )
@@ -25,6 +29,7 @@ const (
 	testOrigin = "http://app.test"
 	csrfToken  = "csrf-test-token"
 	existingID = "123e4567-e89b-42d3-a456-426614174000"
+	testUserID = "11111111-1111-4111-8111-111111111111"
 )
 
 var uuidShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -126,13 +131,43 @@ func (r *memoryRepo) List(_ context.Context, p content.ListParams) (content.List
 	return content.ListResult{Items: matching[start:end], Total: len(matching)}, nil
 }
 
-// fakeAuth stands in for identityhttp Auth(): a request needs X-Test-Session.
+// fakeAuth stands in for identityhttp Auth(): a request needs X-Test-Session,
+// and then carries the principal testUserID like the real middleware sets it.
 func fakeAuth(c *gin.Context) {
 	if c.GetHeader("X-Test-Session") == "" {
 		httpapi.Fail(c, apperror.New(apperror.Unauthorized, "", nil))
 		return
 	}
+	c.Request = c.Request.WithContext(identity.WithPrincipal(c.Request.Context(),
+		identity.Principal{User: identity.User{ID: testUserID}}))
 	c.Next()
+}
+
+// fakeAuthz is an rbachttp.Authorizer that holds exactly the listed permissions
+// and records every question it is asked.
+type fakeAuthz struct {
+	granted map[rbac.Permission]bool
+	err     error
+	asked   []rbac.Permission
+	users   []string
+}
+
+func grant(perms ...rbac.Permission) *fakeAuthz {
+	a := &fakeAuthz{granted: map[rbac.Permission]bool{}}
+	for _, p := range perms {
+		a.granted[p] = true
+	}
+	return a
+}
+
+// grantAllContent is the explicit fixture of the router helper newRouter.
+func grantAllContent() *fakeAuthz {
+	return grant(rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete)
+}
+
+func (a *fakeAuthz) HasPermission(_ context.Context, userID string, p rbac.Permission) (bool, error) {
+	a.asked, a.users = append(a.asked, p), append(a.users, userID)
+	return a.granted[p], a.err
 }
 
 // fakeCSRF stands in for identityhttp CSRF(): token and Origin must match.
@@ -144,11 +179,15 @@ func fakeCSRF(c *gin.Context) {
 	c.Next()
 }
 
-func newRouter(repo *memoryRepo) *gin.Engine {
+// newRouter holds all four content permissions, so the tests that use it
+// exercise Content behavior and not authorization.
+func newRouter(repo *memoryRepo) *gin.Engine { return newRouterWith(repo, grantAllContent()) }
+
+func newRouterWith(repo *memoryRepo, authz rbachttp.Authorizer) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.Use(httpapi.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
-	New(content.NewService(repo), fakeAuth, fakeCSRF).Register(router.Group("/api/v1"))
+	New(content.NewService(repo), fakeAuth, fakeCSRF, authz).Register(router.Group("/api/v1"))
 	return router
 }
 
@@ -881,4 +920,152 @@ func TestCacheControlNoStoreOnPatchAndDelete(t *testing.T) {
 	requireNoStore(t, "delete 204", remove(router, existingID), http.StatusNoContent)
 	requireNoStore(t, "delete 404", remove(router, existingID), http.StatusNotFound)
 	requireNoStore(t, "delete 400", remove(router, "nope"), http.StatusBadRequest)
+}
+
+// routeCases lists the five routes with the permission each one requires.
+func routeCases() []struct {
+	method, path, body string
+	perm               rbac.Permission
+	headers            map[string]string
+} {
+	return []struct {
+		method, path, body string
+		perm               rbac.Permission
+		headers            map[string]string
+	}{
+		{"GET", "/api/v1/contents", "", rbac.ContentRead, readHeaders},
+		{"GET", "/api/v1/contents/" + existingID, "", rbac.ContentRead, readHeaders},
+		{"POST", "/api/v1/contents", `{"title":"t","slug":"new"}`, rbac.ContentCreate, writeHeaders},
+		{"PATCH", "/api/v1/contents/" + existingID, `{"title":"changed"}`, rbac.ContentUpdate, writeHeaders},
+		{"DELETE", "/api/v1/contents/" + existingID, "", rbac.ContentDelete, writeHeaders},
+	}
+}
+
+func TestEachRouteAsksForItsOwnPermission(t *testing.T) {
+	for _, tc := range routeCases() {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			// Holding every content permission except the required one is 403.
+			all := []rbac.Permission{rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete}
+			var others []rbac.Permission
+			for _, p := range all {
+				if p != tc.perm {
+					others = append(others, p)
+				}
+			}
+			repo := withEntry()
+			denied := grant(others...)
+			got := do(newRouterWith(repo, denied), tc.method, tc.path, tc.body, tc.headers)
+			code, _ := got.errorBody(t)
+			if got.status != 403 || code != "FORBIDDEN" {
+				t.Fatalf("without %s: %d %s", tc.perm, got.status, got.raw)
+			}
+			if repo.creates != 0 || repo.updates != 0 || repo.deletes != 0 || repo.listed {
+				t.Fatal("denied request reached the repository")
+			}
+			if len(denied.asked) != 1 || denied.asked[0] != tc.perm || denied.users[0] != testUserID {
+				t.Fatalf("asked %v for %v, want one question %s for %s", denied.asked, denied.users, tc.perm, testUserID)
+			}
+			// Holding only the required permission is allowed.
+			allowed := grant(tc.perm)
+			got = do(newRouterWith(withEntry(), allowed), tc.method, tc.path, tc.body, tc.headers)
+			if got.status < 200 || got.status > 299 {
+				t.Fatalf("with only %s: %d %s", tc.perm, got.status, got.raw)
+			}
+		})
+	}
+}
+
+func TestPermissionDeniedKeepsEnvelopeAndNoStore(t *testing.T) {
+	router := newRouterWith(withEntry(), grant())
+	for _, tc := range routeCases() {
+		got := do(router, tc.method, tc.path, tc.body, tc.headers)
+		requireNoStore(t, tc.method+" "+tc.path, got, http.StatusForbidden)
+		if code, _ := got.errorBody(t); code != "FORBIDDEN" {
+			t.Fatalf("%s %s: code %q", tc.method, tc.path, code)
+		}
+	}
+}
+
+// Authorization runs before ID validation and lookup: a user without the
+// permission gets 403 for a malformed or unknown id, a user with it gets 400/404.
+func TestAuthorizationRunsBeforeIDValidation(t *testing.T) {
+	const unknownID = "99999999-9999-4999-8999-999999999999"
+	for _, tc := range []struct {
+		method, body string
+		perm         rbac.Permission
+		headers      map[string]string
+	}{
+		{"GET", "", rbac.ContentRead, readHeaders},
+		{"PATCH", `{"title":"x"}`, rbac.ContentUpdate, writeHeaders},
+		{"DELETE", "", rbac.ContentDelete, writeHeaders},
+	} {
+		for id, permitted := range map[string]int{"not-a-uuid": 400, unknownID: 404} {
+			path := "/api/v1/contents/" + id
+			got := do(newRouterWith(withEntry(), grant()), tc.method, path, tc.body, tc.headers)
+			if code, _ := got.errorBody(t); got.status != 403 || code != "FORBIDDEN" {
+				t.Fatalf("%s %s without permission: %d %s", tc.method, id, got.status, got.raw)
+			}
+			got = do(newRouterWith(withEntry(), grant(tc.perm)), tc.method, path, tc.body, tc.headers)
+			if got.status != permitted {
+				t.Fatalf("%s %s with permission: %d want %d", tc.method, id, got.status, permitted)
+			}
+		}
+	}
+}
+
+// CSRF and Origin run before the authorizer: a rejection there never asks it.
+func TestCSRFRejectionDoesNotConsultAuthorizer(t *testing.T) {
+	for _, tc := range routeCases()[2:] {
+		for name, drop := range map[string]func(map[string]string){
+			"missing token": func(h map[string]string) { delete(h, "X-CSRF-Token") },
+			"wrong token":   func(h map[string]string) { h["X-CSRF-Token"] = "other" },
+			"wrong origin":  func(h map[string]string) { h["Origin"] = "http://evil.test" },
+			"no origin":     func(h map[string]string) { delete(h, "Origin") },
+		} {
+			t.Run(tc.method+" "+name, func(t *testing.T) {
+				headers := map[string]string{}
+				for k, v := range tc.headers {
+					headers[k] = v
+				}
+				drop(headers)
+				authz := grantAllContent()
+				got := do(newRouterWith(withEntry(), authz), tc.method, tc.path, tc.body, headers)
+				if code, _ := got.errorBody(t); got.status != 403 || code != "FORBIDDEN" {
+					t.Fatalf("%d %s", got.status, got.raw)
+				}
+				if len(authz.asked) != 0 {
+					t.Fatalf("authorizer was asked %v before CSRF passed", authz.asked)
+				}
+			})
+		}
+	}
+}
+
+func TestUnauthenticatedDoesNotConsultAuthorizer(t *testing.T) {
+	authz := grantAllContent()
+	router := newRouterWith(withEntry(), authz)
+	for _, tc := range routeCases() {
+		got := do(router, tc.method, tc.path, tc.body, map[string]string{"X-CSRF-Token": csrfToken, "Origin": testOrigin})
+		if got.status != 401 {
+			t.Fatalf("%s %s: %d", tc.method, tc.path, got.status)
+		}
+	}
+	if len(authz.asked) != 0 {
+		t.Fatalf("authorizer asked %v without a session", authz.asked)
+	}
+}
+
+func TestAuthorizerErrorFailsClosed(t *testing.T) {
+	for _, tc := range routeCases() {
+		repo := withEntry()
+		authz := grantAllContent()
+		authz.err = errors.New("database down")
+		got := do(newRouterWith(repo, authz), tc.method, tc.path, tc.body, tc.headers)
+		if code, _ := got.errorBody(t); got.status != 500 || code != "INTERNAL_ERROR" {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, got.status, got.raw)
+		}
+		if strings.Contains(got.raw, "database down") || repo.listed || repo.creates+repo.updates+repo.deletes != 0 {
+			t.Fatalf("%s %s leaked or reached the repository: %s", tc.method, tc.path, got.raw)
+		}
+	}
 }

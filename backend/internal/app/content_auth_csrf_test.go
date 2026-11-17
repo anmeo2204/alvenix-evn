@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/identityhttp"
+	"golang-core/backend/internal/modules/rbac"
 )
 
 const (
@@ -138,14 +140,59 @@ func (r *authTestContentRepo) List(_ context.Context, p content.ListParams) (con
 	return content.ListResult{Items: live[start:end], Total: len(live)}, nil
 }
 
+// authTestRole is one role assignment of the fixture user: a name and the
+// permissions the role maps to.
+type authTestRole struct {
+	Name        string
+	Permissions []rbac.Permission
+}
+
+// authTestSystemRole returns a system role with the permission set that
+// rbac.SystemRoles defines, so the matrix under test comes from the code mapping.
+func authTestSystemRole(t *testing.T, name string) authTestRole {
+	t.Helper()
+	for _, r := range rbac.SystemRoles() {
+		if r.Name == name {
+			return authTestRole{Name: r.Name, Permissions: r.Permissions}
+		}
+	}
+	t.Fatalf("no system role %q", name)
+	return authTestRole{}
+}
+
+// authTestChecker is a fake rbac.PermissionChecker. The fixture user holds
+// exactly the listed roles and the permission is the union over those roles.
+// Role names are never inspected.
+type authTestChecker struct {
+	roles []authTestRole
+	calls int
+}
+
+func (c *authTestChecker) UserHasPermission(_ context.Context, userID string, name rbac.Permission) (bool, error) {
+	c.calls++
+	if userID != "test-user" {
+		return false, nil
+	}
+	for _, role := range c.roles {
+		if slices.Contains(role.Permissions, name) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 type authTestFixture struct {
-	router *gin.Engine
-	repo   *authTestContentRepo
+	router  *gin.Engine
+	repo    *authTestContentRepo
+	checker *authTestChecker
 }
 
 // newAuthTestFixture wires NewRouter the way cmd/api/main.go does, with the
-// real identityhttp Auth() and CSRF() middleware and in-memory repositories.
-func newAuthTestFixture(t *testing.T) authTestFixture {
+// real identityhttp Auth() and CSRF() middleware, the real
+// rbac.AuthorizationService over a fake checker and in-memory repositories.
+// The logged-in user holds exactly the given roles; no roles means no
+// permissions.
+func newAuthTestFixture(t *testing.T, roles ...authTestRole) authTestFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	hash, err := identity.HashPassword(authTestPassword)
@@ -158,10 +205,19 @@ func newAuthTestFixture(t *testing.T) authTestFixture {
 	}
 	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false)
 	contentRepo := &authTestContentRepo{}
-	contents := contenthttp.New(content.NewService(contentRepo), auth.Auth(), auth.CSRF())
+	checker := &authTestChecker{roles: roles}
+	authz := rbac.NewAuthorizationService(checker)
+	contents := contenthttp.New(content.NewService(contentRepo), auth.Auth(), auth.CSRF(), authz)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := NewRouter(logger, pingFunc(func(context.Context) error { return nil }), time.Second, auth, contents)
-	return authTestFixture{router: router, repo: contentRepo}
+	return authTestFixture{router: router, repo: contentRepo, checker: checker}
+}
+
+// newAdminAuthTestFixture is the fixture of the behavior tests: the user holds
+// the system admin role, whose four content permissions come from the mapping.
+func newAdminAuthTestFixture(t *testing.T) authTestFixture {
+	t.Helper()
+	return newAuthTestFixture(t, authTestSystemRole(t, rbac.RoleAdmin))
 }
 
 // do sends a request. Empty header values are omitted.
@@ -267,8 +323,17 @@ func requireNoContents(t *testing.T, f authTestFixture, cookie *http.Cookie) {
 	}
 }
 
+// requireAuthorizerNotAsked checks that no request so far reached the
+// permission checker, so CSRF and Origin rejections come before authorization.
+func requireAuthorizerNotAsked(t *testing.T, f authTestFixture) {
+	t.Helper()
+	if f.checker.calls != 0 {
+		t.Fatalf("permission checker was asked %d time(s) before the request passed CSRF", f.checker.calls)
+	}
+}
+
 func TestContentUnauthenticatedReads(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	for _, path := range []string{"/api/v1/contents", "/api/v1/contents/00000000-0000-4000-8000-000000000001"} {
 		t.Run("GET "+path, func(t *testing.T) {
 			requireAuthTestError(t, f.do(http.MethodGet, path, "", nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
@@ -277,7 +342,7 @@ func TestContentUnauthenticatedReads(t *testing.T) {
 }
 
 func TestContentUnauthenticatedCreate(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	t.Run("POST without session cookie", func(t *testing.T) {
 		response := f.do(http.MethodPost, "/api/v1/contents", authTestBody, nil, map[string]string{
@@ -289,7 +354,7 @@ func TestContentUnauthenticatedCreate(t *testing.T) {
 }
 
 func TestContentCreateCSRFRejections(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	for _, tc := range []struct {
 		name    string
@@ -305,11 +370,12 @@ func TestContentCreateCSRFRejections(t *testing.T) {
 			requireAuthTestError(t, f.do(http.MethodPost, "/api/v1/contents", authTestBody, cookie, tc.headers), http.StatusForbidden, "FORBIDDEN")
 		})
 	}
+	requireAuthorizerNotAsked(t, f)
 	t.Run("nothing created", func(t *testing.T) { requireNoContents(t, f, cookie) })
 }
 
 func TestContentCreateAndReadAuthenticated(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	var created authTestContent
 	t.Run("POST with valid CSRF and Origin", func(t *testing.T) {
@@ -356,7 +422,7 @@ func requireAuthTestNoStore(t *testing.T, response *httptest.ResponseRecorder) {
 }
 
 func TestContentNoStoreUnauthenticated(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/contents"},
 		{http.MethodGet, "/api/v1/contents/00000000-0000-4000-8000-000000000001"},
@@ -372,11 +438,13 @@ func TestContentNoStoreUnauthenticated(t *testing.T) {
 			requireAuthTestNoStore(t, response)
 		})
 	}
+	requireAuthorizerNotAsked(t, f)
 }
 
 func TestContentNoStoreCSRFRejections(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
+	defer requireAuthorizerNotAsked(t, f)
 	for _, tc := range []struct {
 		name    string
 		headers map[string]string
@@ -419,7 +487,7 @@ func requireUntouched(t *testing.T, f authTestFixture, want authTestContent) {
 }
 
 func TestContentUnauthenticatedPatchAndDelete(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	created := f.createOne(t, cookie, token)
 	for _, tc := range []struct{ method, body string }{
@@ -439,9 +507,10 @@ func TestContentUnauthenticatedPatchAndDelete(t *testing.T) {
 }
 
 func TestContentPatchAndDeleteCSRFRejections(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	created := f.createOne(t, cookie, token)
+	f.checker.calls = 0
 	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
 		for _, tc := range []struct {
 			name    string
@@ -464,11 +533,12 @@ func TestContentPatchAndDeleteCSRFRejections(t *testing.T) {
 			})
 		}
 	}
+	requireAuthorizerNotAsked(t, f)
 	requireUntouched(t, f, created)
 }
 
 func TestContentPatchAndDeleteAuthenticated(t *testing.T) {
-	f := newAuthTestFixture(t)
+	f := newAdminAuthTestFixture(t)
 	cookie, token := f.login(t)
 	created := f.createOne(t, cookie, token)
 	headers := map[string]string{"Origin": authTestOrigin, "X-CSRF-Token": token, "Content-Type": "application/json"}
