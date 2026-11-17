@@ -1,6 +1,7 @@
 package contenthttp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,14 +33,16 @@ func noStore(c *gin.Context) {
 	c.Next()
 }
 
-// Register mounts /contents: reads use auth only, POST uses auth then csrf.
-// Every route starts with noStore.
+// Register mounts /contents: reads use auth only, POST, PATCH and DELETE use
+// auth then csrf. Every route starts with noStore.
 func (h *Handler) Register(api *gin.RouterGroup) {
 	read := api.Group("/contents", noStore, h.auth)
 	read.GET("", h.list)
 	read.GET("/:id", h.get)
 	write := api.Group("/contents", noStore, h.auth, h.csrf)
 	write.POST("", h.create)
+	write.PATCH("/:id", h.update)
+	write.DELETE("/:id", h.delete)
 }
 
 // createRequest lists only the client-controlled fields, so id, timestamps and
@@ -49,6 +52,16 @@ type createRequest struct {
 	Slug   string `json:"slug"`
 	Body   string `json:"body"`
 	Status string `json:"status"`
+}
+
+// updateRequest keeps each field's raw JSON so an absent key (nil), JSON null
+// and a value stay distinguishable. As in createRequest, id, timestamps,
+// deleted_at and unknown keys are ignored by decoding.
+type updateRequest struct {
+	Title  json.RawMessage `json:"title"`
+	Slug   json.RawMessage `json:"slug"`
+	Body   json.RawMessage `json:"body"`
+	Status json.RawMessage `json:"status"`
 }
 
 type contentResponse struct {
@@ -96,6 +109,61 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	httpapi.Success(c, http.StatusCreated, present(created))
+}
+
+func (h *Handler) update(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	var input updateRequest
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	var fields []apperror.FieldError
+	in := content.UpdateInput{
+		Title:  optionalString("title", input.Title, &fields),
+		Slug:   optionalString("slug", input.Slug, &fields),
+		Body:   optionalString("body", input.Body, &fields),
+		Status: optionalString("status", input.Status, &fields),
+	}
+	if len(fields) > 0 {
+		err := apperror.New(apperror.Validation, "", nil)
+		err.Fields = fields
+		httpapi.Fail(c, err)
+		return
+	}
+	updated, err := h.service.Update(c.Request.Context(), c.Param("id"), in)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusOK, present(updated))
+}
+
+func (h *Handler) delete(c *gin.Context) {
+	if err := h.service.Delete(c.Request.Context(), c.Param("id")); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusNoContent, nil)
+}
+
+// optionalString returns nil for an absent key and the decoded string
+// otherwise. JSON null records code "required" and a non-string value code
+// "type", both against the field name; the value is never echoed.
+func optionalString(name string, raw json.RawMessage, fields *[]apperror.FieldError) *string {
+	if raw == nil {
+		return nil
+	}
+	if string(raw) == "null" {
+		*fields = append(*fields, apperror.FieldError{Field: name, Code: "required"})
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		*fields = append(*fields, apperror.FieldError{Field: name, Code: "type"})
+		return nil
+	}
+	return &value
 }
 
 func (h *Handler) get(c *gin.Context) {

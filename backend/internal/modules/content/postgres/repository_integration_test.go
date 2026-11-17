@@ -17,7 +17,10 @@ import (
 	"golang-core/backend/internal/shared/apperror"
 )
 
-const migrationPath = "../../../../migrations/20261114000100_content.sql"
+const (
+	migrationPath           = "../../../../migrations/20261114000100_content.sql"
+	softDeleteMigrationPath = "../../../../migrations/20261117000100_content_soft_delete.sql"
+)
 
 // newSchemaPool is opt-in only: it needs a dedicated local golang_core_test
 // database and works in a disposable random schema that it drops afterwards.
@@ -74,10 +77,10 @@ func newSchemaPool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	return ctx, pool
 }
 
-// migrationSQL returns the Goose Up or Down section of the content migration.
-func migrationSQL(t *testing.T, section string) string {
+// migrationSQL returns the Goose Up or Down section of one content migration.
+func migrationSQL(t *testing.T, path, section string) string {
 	t.Helper()
-	raw, err := os.ReadFile(migrationPath)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal("cannot read content migration")
 	}
@@ -94,8 +97,10 @@ func migrationSQL(t *testing.T, section string) string {
 func newRepo(t *testing.T) (context.Context, *pgxpool.Pool, *Repository) {
 	t.Helper()
 	ctx, pool := newSchemaPool(t)
-	if _, err := pool.Exec(ctx, migrationSQL(t, "up")); err != nil {
-		t.Fatal("migration Up failed (details hidden)")
+	for _, path := range []string{migrationPath, softDeleteMigrationPath} {
+		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
+			t.Fatal("migration Up failed (details hidden)")
+		}
 	}
 	return ctx, pool, New(pool)
 }
@@ -109,9 +114,10 @@ func tableExists(t *testing.T, ctx context.Context, pool *pgxpool.Pool) bool {
 	return exists
 }
 
+// TestMigrationUpDown covers the v1 migration alone.
 func TestMigrationUpDown(t *testing.T) {
 	ctx, pool := newSchemaPool(t)
-	if _, err := pool.Exec(ctx, migrationSQL(t, "up")); err != nil {
+	if _, err := pool.Exec(ctx, migrationSQL(t, migrationPath, "up")); err != nil {
 		t.Fatalf("migration Up failed: %v", err)
 	}
 	var unique int
@@ -140,14 +146,14 @@ func TestMigrationUpDown(t *testing.T) {
 	if types["id"] != "uuid" || len(types) != 7 {
 		t.Fatalf("unexpected columns: %v", types)
 	}
-	if _, err := pool.Exec(ctx, migrationSQL(t, "down")); err != nil {
+	if _, err := pool.Exec(ctx, migrationSQL(t, migrationPath, "down")); err != nil {
 		t.Fatalf("migration Down failed: %v", err)
 	}
 	if tableExists(t, ctx, pool) {
 		t.Fatal("contents survived Down")
 	}
 	// Up must work again after Down.
-	if _, err := pool.Exec(ctx, migrationSQL(t, "up")); err != nil || !tableExists(t, ctx, pool) {
+	if _, err := pool.Exec(ctx, migrationSQL(t, migrationPath, "up")); err != nil || !tableExists(t, ctx, pool) {
 		t.Fatalf("second Up failed: %v", err)
 	}
 }
@@ -415,5 +421,354 @@ func TestSQLInjectionStrings(t *testing.T) {
 	}
 	if res, err := repo.List(ctx, content.ListParams{Page: 1, PerPage: 10, Sort: content.SortTitle, Order: content.OrderAsc}); err != nil || res.Total != 1 {
 		t.Fatalf("row lost: %+v %v", res, err)
+	}
+}
+
+// stored is a row read straight from SQL, soft-deleted or not.
+type stored struct {
+	content.Content
+	deletedAt *time.Time
+}
+
+func rawRow(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string) stored {
+	t.Helper()
+	var r stored
+	var status string
+	err := pool.QueryRow(ctx, `SELECT id::text, title, slug, body, status, created_at, updated_at, deleted_at FROM contents WHERE id = $1`, id).
+		Scan(&r.ID, &r.Title, &r.Slug, &r.Body, &status, &r.CreatedAt, &r.UpdatedAt, &r.deletedAt)
+	if err != nil {
+		t.Fatalf("row %s: %v", id, err)
+	}
+	r.Status = content.Status(status)
+	r.CreatedAt, r.UpdatedAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC()
+	return r
+}
+
+// seedPast creates an entry and backdates both timestamps, so that a later
+// now() is strictly greater and "unchanged" is a meaningful assertion.
+func seedPast(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repo *Repository, slug string, status content.Status) content.Content {
+	t.Helper()
+	c, err := repo.Create(ctx, content.Content{Title: "Title " + slug, Slug: slug, Body: "body " + slug, Status: status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+	if _, err := pool.Exec(ctx, `UPDATE contents SET created_at = $2, updated_at = $3 WHERE id = $1`, c.ID, past, past.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return rawRow(t, ctx, pool, c.ID).Content
+}
+
+func str(s string) *string { return &s }
+
+func TestUpdatePartialAndTimestamps(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	service := content.NewService(repo)
+	for name, tc := range map[string]struct {
+		in   content.UpdateInput
+		want func(*content.Content)
+	}{
+		"title":      {content.UpdateInput{Title: str("  New title ")}, func(c *content.Content) { c.Title = "New title" }},
+		"slug":       {content.UpdateInput{Slug: str("new-slug")}, func(c *content.Content) { c.Slug = "new-slug" }},
+		"body":       {content.UpdateInput{Body: str("new\nbody ✓")}, func(c *content.Content) { c.Body = "new\nbody ✓" }},
+		"empty body": {content.UpdateInput{Body: str("")}, func(c *content.Content) { c.Body = "" }},
+		"status":     {content.UpdateInput{Status: str("published")}, func(c *content.Content) { c.Status = content.StatusPublished }},
+		"all":        {content.UpdateInput{Title: str("T"), Slug: str("s"), Body: str("b"), Status: str("published")}, func(c *content.Content) { c.Title, c.Slug, c.Body, c.Status = "T", "s", "b", content.StatusPublished }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := seedPast(t, ctx, pool, repo, "p-"+strings.ReplaceAll(name, " ", "-"), content.StatusDraft)
+			got, err := service.Update(ctx, strings.ToUpper(before.ID), tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before
+			tc.want(&want)
+			if got.ID != before.ID || got.Title != want.Title || got.Slug != want.Slug || got.Body != want.Body || got.Status != want.Status {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+			if !got.CreatedAt.Equal(before.CreatedAt) {
+				t.Fatalf("created_at changed: %v -> %v", before.CreatedAt, got.CreatedAt)
+			}
+			if !got.UpdatedAt.After(before.UpdatedAt) || got.UpdatedAt.After(time.Now().Add(time.Minute)) || got.UpdatedAt.Location() != time.UTC {
+				t.Fatalf("updated_at not advanced to now: %v -> %v", before.UpdatedAt, got.UpdatedAt)
+			}
+			row := rawRow(t, ctx, pool, before.ID)
+			if row.Content != got || row.deletedAt != nil {
+				t.Fatalf("stored %+v (deleted_at %v), returned %+v", row.Content, row.deletedAt, got)
+			}
+		})
+	}
+}
+
+func TestUpdateNotFound(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	if _, err := repo.Update(ctx, "00000000-0000-4000-8000-000000000000", content.UpdateParams{Title: str("x")}); !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	c := seedPast(t, ctx, pool, repo, "gone", content.StatusDraft)
+	if err := repo.Delete(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Update(ctx, c.ID, content.UpdateParams{Title: str("x")}); !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("soft-deleted: %v", err)
+	}
+	_, err := content.NewService(repo).Update(ctx, c.ID, content.UpdateInput{Title: str("x")})
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Kind != apperror.NotFound {
+		t.Fatalf("service soft-deleted: %v", err)
+	}
+	// A failed update must not revive or change the deleted row.
+	row := rawRow(t, ctx, pool, c.ID)
+	if row.Title != c.Title || row.deletedAt == nil || !row.UpdatedAt.Equal(c.UpdatedAt) {
+		t.Fatalf("soft-deleted row modified: %+v deleted_at=%v", row.Content, row.deletedAt)
+	}
+}
+
+func TestUpdateSlugConflict(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	a := seedPast(t, ctx, pool, repo, "slug-a", content.StatusDraft)
+	b := seedPast(t, ctx, pool, repo, "slug-b", content.StatusDraft)
+	gone := seedPast(t, ctx, pool, repo, "slug-gone", content.StatusDraft)
+	if err := repo.Delete(ctx, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	service := content.NewService(repo)
+	for name, slug := range map[string]string{"another live row": b.Slug, "a soft-deleted row": gone.Slug} {
+		_, err := service.Update(ctx, a.ID, content.UpdateInput{Title: str("changed"), Slug: str(slug)})
+		var appErr *apperror.Error
+		if !errors.As(err, &appErr) || appErr.Kind != apperror.Conflict || !errors.Is(err, content.ErrSlugExists) {
+			t.Fatalf("slug of %s: %v", name, err)
+		}
+		// A rejected PATCH leaves the whole row untouched, updated_at included.
+		if row := rawRow(t, ctx, pool, a.ID); row.Content != a {
+			t.Fatalf("rejected PATCH changed the row: %+v want %+v", row.Content, a)
+		}
+	}
+	// The row's own slug is not a violation.
+	got, err := service.Update(ctx, a.ID, content.UpdateInput{Slug: str(a.Slug)})
+	if err != nil || got.Slug != a.Slug || !got.UpdatedAt.After(a.UpdatedAt) {
+		t.Fatalf("own slug: %+v %v", got, err)
+	}
+}
+
+func TestDeleteIsSoft(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	c := seedPast(t, ctx, pool, repo, "to-delete", content.StatusPublished)
+	other := seedPast(t, ctx, pool, repo, "survivor", content.StatusPublished)
+	service := content.NewService(repo)
+	before := time.Now().Add(-time.Minute)
+	if err := service.Delete(ctx, strings.ToUpper(c.ID)); err != nil {
+		t.Fatal(err)
+	}
+	row := rawRow(t, ctx, pool, c.ID) // the row must still exist
+	if row.deletedAt == nil || row.deletedAt.Before(before) || row.deletedAt.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("deleted_at = %v", row.deletedAt)
+	}
+	if row.Content != c {
+		t.Fatalf("delete changed more than deleted_at: %+v want %+v", row.Content, c)
+	}
+	if !row.CreatedAt.Equal(c.CreatedAt) || !row.UpdatedAt.Equal(c.UpdatedAt) {
+		t.Fatalf("timestamps changed: %v %v", row.CreatedAt, row.UpdatedAt)
+	}
+	var total int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents`).Scan(&total); err != nil || total != 2 {
+		t.Fatalf("physical rows = %d (%v)", total, err)
+	}
+	if o := rawRow(t, ctx, pool, other.ID); o.deletedAt != nil || o.Content != other {
+		t.Fatalf("other row touched: %+v", o)
+	}
+	// Second delete and unknown id.
+	first := *row.deletedAt
+	err := service.Delete(ctx, c.ID)
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Kind != apperror.NotFound || !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+	if again := rawRow(t, ctx, pool, c.ID); !again.deletedAt.Equal(first) {
+		t.Fatalf("second delete moved deleted_at: %v -> %v", first, again.deletedAt)
+	}
+	if err := repo.Delete(ctx, "00000000-0000-4000-8000-000000000000"); !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+func TestSoftDeletedRowsAreExcludedFromReads(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	service := content.NewService(repo)
+	var deletedDraft, deletedPublished content.Content
+	for i := range 7 {
+		status := content.StatusDraft
+		if i%2 == 1 {
+			status = content.StatusPublished
+		}
+		c := seedPast(t, ctx, pool, repo, fmt.Sprint("r", i), status)
+		switch i {
+		case 2:
+			deletedDraft = c
+		case 3:
+			deletedPublished = c
+		}
+	}
+	// 7 rows: draft r0 r2 r4 r6, published r1 r3 r5. Delete r2 (draft) and r3 (published).
+	for _, c := range []content.Content{deletedDraft, deletedPublished} {
+		if err := repo.Delete(ctx, c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []content.Content{deletedDraft, deletedPublished} {
+		if _, err := repo.ByID(ctx, c.ID); !errors.Is(err, content.ErrNotFound) {
+			t.Fatalf("ByID of deleted %s: %v", c.Slug, err)
+		}
+		if _, err := service.Get(ctx, c.ID); !errors.Is(err, content.ErrNotFound) {
+			t.Fatalf("Get of deleted %s: %v", c.Slug, err)
+		}
+	}
+	for _, tc := range []struct {
+		status     content.Status
+		perPage    int
+		total      int
+		totalPages int
+	}{
+		{"", 100, 5, 1}, {"", 2, 5, 3}, {"", 5, 5, 1},
+		{content.StatusDraft, 100, 3, 1}, {content.StatusDraft, 2, 3, 2},
+		{content.StatusPublished, 100, 2, 1}, {content.StatusPublished, 1, 2, 2},
+	} {
+		name := fmt.Sprintf("status=%q per_page=%d", tc.status, tc.perPage)
+		seen := 0
+		for page := 1; page <= tc.totalPages+1; page++ {
+			res, err := service.List(ctx, content.ListParams{Page: page, PerPage: tc.perPage, Sort: content.SortCreatedAt, Order: content.OrderAsc, Status: tc.status})
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if res.Total != tc.total || res.TotalPages != tc.totalPages {
+				t.Fatalf("%s page %d: total %d pages %d, want %d/%d", name, page, res.Total, res.TotalPages, tc.total, tc.totalPages)
+			}
+			for _, item := range res.Items {
+				if item.ID == deletedDraft.ID || item.ID == deletedPublished.ID {
+					t.Fatalf("%s: deleted %s listed", name, item.Slug)
+				}
+				seen++
+			}
+		}
+		if seen != tc.total {
+			t.Fatalf("%s: listed %d items, want %d", name, seen, tc.total)
+		}
+	}
+}
+
+func TestCreateWithSoftDeletedSlugConflicts(t *testing.T) {
+	ctx, pool, repo := newRepo(t)
+	c := seedPast(t, ctx, pool, repo, "reserved", content.StatusDraft)
+	if err := repo.Delete(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Create(ctx, content.Content{Title: "again", Slug: "reserved", Status: content.StatusDraft}); !errors.Is(err, content.ErrSlugExists) {
+		t.Fatalf("repo: %v", err)
+	}
+	_, err := content.NewService(repo).Create(ctx, content.CreateInput{Title: "again", Slug: "reserved"})
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Kind != apperror.Conflict {
+		t.Fatalf("service: %v", err)
+	}
+	var total int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents`).Scan(&total); err != nil || total != 1 {
+		t.Fatalf("rows after conflict = %d (%v)", total, err)
+	}
+}
+
+// TestSoftDeleteMigrationUpDown applies the v1 migration alone, adds data, then
+// runs the soft-delete migration Up and Down in the random test schema.
+func TestSoftDeleteMigrationUpDown(t *testing.T) {
+	ctx, pool := newSchemaPool(t)
+	if _, err := pool.Exec(ctx, migrationSQL(t, migrationPath, "up")); err != nil {
+		t.Fatalf("v1 Up failed: %v", err)
+	}
+	past := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i, slug := range []string{"keep-a", "keep-b"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO contents (title, slug, body, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+			"Title "+slug, slug, "body "+slug, []string{"draft", "published"}[i], past.Add(time.Duration(i)*time.Hour), past.Add(time.Duration(i+5)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := func() []content.Content {
+		rows, err := pool.Query(ctx, `SELECT id::text, title, slug, body, status, created_at, updated_at FROM contents ORDER BY slug`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []content.Content
+		for rows.Next() {
+			c, err := scan(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, c)
+		}
+		return out
+	}
+	columnTypes := func() map[string]string {
+		rows, err := pool.Query(ctx, `SELECT column_name, data_type || ' ' || is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contents'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var name, typ string
+			if err := rows.Scan(&name, &typ); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = typ
+		}
+		return out
+	}
+	v1 := snapshot()
+	if len(v1) != 2 || len(columnTypes()) != 7 {
+		t.Fatalf("v1 state: %d rows, %v", len(v1), columnTypes())
+	}
+
+	if _, err := pool.Exec(ctx, migrationSQL(t, softDeleteMigrationPath, "up")); err != nil {
+		t.Fatalf("soft-delete Up failed: %v", err)
+	}
+	if cols := columnTypes(); len(cols) != 8 || cols["deleted_at"] != "timestamp with time zone YES" {
+		t.Fatalf("columns after Up: %v", cols)
+	}
+	if after := snapshot(); !slices.Equal(after, v1) {
+		t.Fatalf("Up changed existing data:\n got %+v\nwant %+v", after, v1)
+	}
+	var live int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents WHERE deleted_at IS NULL`).Scan(&live); err != nil || live != 2 {
+		t.Fatalf("rows with deleted_at NULL = %d (%v)", live, err)
+	}
+	var unique int
+	err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint WHERE conname = 'contents_slug_key' AND contype = 'u' AND conrelid = to_regclass('contents')`).Scan(&unique)
+	if err != nil || unique != 1 {
+		t.Fatalf("contents_slug_key changed (%d, %v)", unique, err)
+	}
+
+	repo := New(pool)
+	if err := repo.Delete(ctx, v1[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ByID(ctx, v1[0].ID); !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("deleted row visible: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, migrationSQL(t, softDeleteMigrationPath, "down")); err != nil {
+		t.Fatalf("soft-delete Down failed: %v", err)
+	}
+	if cols := columnTypes(); len(cols) != 7 || cols["deleted_at"] != "" {
+		t.Fatalf("columns after Down: %v", cols)
+	}
+	// v1 columns are intact; the soft-deleted row is back because the state is lost.
+	if after := snapshot(); !slices.Equal(after, v1) {
+		t.Fatalf("Down changed v1 data:\n got %+v\nwant %+v", after, v1)
+	}
+	// Up works again and every row is live.
+	if _, err := pool.Exec(ctx, migrationSQL(t, softDeleteMigrationPath, "up")); err != nil {
+		t.Fatalf("second Up failed: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents WHERE deleted_at IS NULL`).Scan(&live); err != nil || live != 2 {
+		t.Fatalf("rows with deleted_at NULL after second Up = %d (%v)", live, err)
 	}
 }
