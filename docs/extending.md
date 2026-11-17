@@ -47,7 +47,7 @@ API không tự migrate. Từ `backend/`, sau khi export `GOOSE_DRIVER`, `GOOSE_
 goose -env=none create <tên> sql
 ```
 
-Viết SQL cho `-- +goose Up` và `-- +goose Down` trước khi `goose -env=none up`. Goose giữ bảng version riêng. Không ghi credential trong file SQL. Không chạy Down trên database đang có dữ liệu. Chi tiết cài Goose v3.29.0 nằm ở README gốc.
+Viết SQL cho `-- +goose Up` và `-- +goose Down` trước khi `goose -env=none up`. Goose giữ bảng version riêng. Không ghi credential trong file SQL. Không chạy Down trên dev hoặc database đang có dữ liệu. Chi tiết cài Goose v3.29.0 nằm ở README gốc.
 
 ## Validation
 
@@ -206,6 +206,7 @@ out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
+go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
 rm -rf "$out_dir"
 ```
 
@@ -262,7 +263,7 @@ Module: <tên>
    - Route ghi từ chối thiếu CSRF/Origin; route đọc trả 401 khi chưa đăng nhập
    - Package gốc không import Gin, pgx, net/http; không import postgres/ hay <tên>http của module khác
    - Không log body, token, cookie, URL database, lỗi driver thô
-   - Từ backend/: gofmt -l . rỗng; go vet ./... ; go test ./... (đã unset IDENTITY_TEST_DATABASE_URL); build ./cmd/api, ./cmd/create-user, ./cmd/cleanup-sessions ra thư mục mktemp
+   - Từ backend/: gofmt -l . rỗng; go vet ./... ; go test ./... (đã unset IDENTITY_TEST_DATABASE_URL); build ./cmd/api, ./cmd/create-user, ./cmd/cleanup-sessions, ./cmd/rbac-bootstrap ra thư mục mktemp
    - Login/me/logout, session/CSRF, health/readiness và schema users/sessions không đổi
    - Docs trong docs/ cập nhật nếu hợp đồng chung đổi
 ```
@@ -275,7 +276,7 @@ Thêm field vào `config.Config` và kiểm tra trong `config.Load`. Biến đã
 
 `go test ./...` từ `backend/` phải chạy được không cần database. Dùng test double cho config, HTTP và repository. Mẫu: `content/service_test.go` (`memoryRepo`), `content/contenthttp/handler_test.go` (`httptest` với `fakeAuth` và `fakeCSRF`), `internal/app/content_auth_csrf_test.go` (router thật với identity), `internal/app/contract_test.go`.
 
-Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public` và không chạy Down. Không tự tạo database.
+Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public`. Chỉ test RBAC (`rbac/postgres`) chạy Down, và chỉ trong schema ngẫu nhiên của nó trong `golang_core_test`. Không tự tạo database.
 
 Lệnh format, vet, build và smoke nằm ở README gốc, mục Kiểm tra và CI.
 

@@ -1,0 +1,80 @@
+package rbac
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestCatalogHasExactlyTheEightV1Permissions(t *testing.T) {
+	want := []Permission{
+		"content.read", "content.create", "content.update", "content.delete",
+		"roles.read", "roles.manage", "users.roles.read", "users.roles.manage",
+	}
+	var got []Permission
+	seen := map[Permission]bool{}
+	for _, def := range Catalog() {
+		if seen[def.Name] {
+			t.Fatalf("duplicate permission %q", def.Name)
+		}
+		seen[def.Name] = true
+		if def.Description == "" {
+			t.Errorf("%q has no description", def.Name)
+		}
+		got = append(got, def.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("catalog = %v, want %v", got, want)
+	}
+}
+
+// TestSystemRoleMatrix compares every cell of the spec table
+// (permission x admin/editor/viewer).
+func TestSystemRoleMatrix(t *testing.T) {
+	// columns: admin, editor, viewer
+	matrix := map[Permission][3]bool{
+		"content.read":       {true, true, true},
+		"content.create":     {true, true, false},
+		"content.update":     {true, true, false},
+		"content.delete":     {true, false, false},
+		"roles.read":         {true, false, false},
+		"roles.manage":       {true, false, false},
+		"users.roles.read":   {true, false, false},
+		"users.roles.manage": {true, false, false},
+	}
+	roles := SystemRoles()
+	if len(roles) != 3 || roles[0].Name != "admin" || roles[1].Name != "editor" || roles[2].Name != "viewer" {
+		t.Fatalf("system roles: %+v", roles)
+	}
+	for _, def := range Catalog() {
+		cells, ok := matrix[def.Name]
+		if !ok {
+			t.Fatalf("catalog permission %q missing from expected matrix", def.Name)
+		}
+		for i, role := range roles {
+			if has := slices.Contains(role.Permissions, def.Name); has != cells[i] {
+				t.Errorf("%s / %s = %v, want %v", def.Name, role.Name, has, cells[i])
+			}
+		}
+	}
+	for _, role := range roles {
+		if role.Description == "" {
+			t.Errorf("role %q has no description", role.Name)
+		}
+		seen := map[Permission]bool{}
+		for _, p := range role.Permissions {
+			if seen[p] {
+				t.Errorf("role %q lists %q twice", role.Name, p)
+			}
+			seen[p] = true
+		}
+	}
+}
+
+func TestCatalogAndRolesAreCopies(t *testing.T) {
+	Catalog()[0].Name = "changed"
+	SystemRoles()[0].Permissions[0] = "changed"
+	SystemRoles()[1].Name = "changed"
+	if Catalog()[0].Name != ContentRead || SystemRoles()[0].Permissions[0] != ContentRead || SystemRoles()[1].Name != RoleEditor {
+		t.Fatal("callers can mutate the catalog or the system-role matrix")
+	}
+}

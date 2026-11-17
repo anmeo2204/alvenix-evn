@@ -8,7 +8,7 @@ Link coding conventions and architecture boundaries here. Test commands and tier
 - Follow `README.md` for response envelopes, sanitized errors/logging, same-origin session/CSRF behavior and migration operations; use existing `internal/platform/httpapi` and shared application errors rather than duplicating handlers.
 - Keep identity service/repository contracts independent of Gin; wire adapters at the composition root. Match the current code and `context/ARCHITECTURE.md`.
 - App configuration comes from process environment, not automatic `.env` loading. Never copy credential/token values into docs, reports or commands.
-- Follow `backend/migrations/README.md`: no automatic API migrations and no Down against a database with data. Tests needing a database use a dedicated local `golang_core_test`, never dev/production.
+- Follow `backend/migrations/README.md`: no automatic API migrations and no Down against dev or any database with data. Tests needing a database use a dedicated local `golang_core_test`, never dev/production. The only Down exception (decision D8): the RBAC integration test (`internal/modules/rbac/postgres`) runs the RBAC migration's Down and Up inside its own random schema in the permitted `golang_core_test`, then drops that schema; it never creates or drops a database.
 - Formatting/vet/test/build commands and current baselines are in TEST_POLICY.md, evidenced by `.github/workflows/backend.yml`, README and existing tests.
 
 ## Admin shell conventions (2026-11-13)
