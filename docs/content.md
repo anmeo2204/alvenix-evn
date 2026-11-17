@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm, phân quyền hay màn hình trong `admin/`. Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Mỗi route đòi một permission RBAC (mục Phân quyền). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm, API gán role hay màn hình trong `admin/`. Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Package
 
@@ -8,9 +8,9 @@ Module `internal/modules/content` là module nghiệp vụ đầu tiên của CM
 | --- | --- |
 | `content` | `Content`, `Status`, `ListParams`, `ListResult`, `UpdateParams`, `Repository` (`Create`, `ByID`, `List`, `Update`, `Delete`), `ErrNotFound`, `ErrSlugExists`, `Service` (kiểm tra và chuẩn hóa input, dịch sentinel sang `*apperror.Error`). Không import Gin, pgx, `net/http` hay identity |
 | `content/postgres` | `New(pool)`. SQL tham số hóa, map lỗi pgx sang sentinel |
-| `content/contenthttp` | `New(service, auth, csrf)` và `Register(api)`. `auth` và `csrf` là `gin.HandlerFunc` do `cmd/api` truyền vào từ `Auth()` và `CSRF()`; package không import identity |
+| `content/contenthttp` | `New(service, auth, csrf, authz)` và `Register(api)`. `auth` và `csrf` là `gin.HandlerFunc` do `cmd/api` truyền vào từ `Auth()` và `CSRF()`; `authz` là `rbachttp.Authorizer`, ở production là `*rbac.AuthorizationService`. Package import `rbac` và `rbachttp` (permission và middleware), không import identity |
 
-Nối dây ở `cmd/api/main.go` (`contentpg.New(pool)` → `content.NewService` → `contenthttp.New(service, auth.Auth(), auth.CSRF())`) và `app.NewRouter(..., auth, contentAPI)`. Handler `nil` thì `NewRouter` bỏ qua.
+Nối dây ở `cmd/api/main.go` (`contentpg.New(pool)` → `content.NewService` → `rbac.NewAuthorizationService(rbacpg.New(pool))` → `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`) và `app.NewRouter(..., auth, contentAPI)`. Handler `nil` thì `NewRouter` bỏ qua.
 
 ## Dữ liệu
 
@@ -36,17 +36,17 @@ Client không đặt được `id`, timestamp và `deleted_at`: các field đó 
 
 ## Route
 
-Tất cả route yêu cầu session. Không có session hoặc session hết hạn trả 401 `UNAUTHORIZED`. POST, PATCH và DELETE còn qua `CSRF()`: thiếu hoặc sai `X-CSRF-Token`, hoặc Origin khác `APP_ORIGIN`, trả 403 `FORBIDDEN`. Lỗi theo envelope ở [Hợp đồng HTTP](http.md).
+Tất cả route yêu cầu session. Không có session hoặc session hết hạn trả 401 `UNAUTHORIZED`. POST, PATCH và DELETE còn qua `CSRF()`: thiếu hoặc sai `X-CSRF-Token`, hoặc Origin khác `APP_ORIGIN`, trả 403 `FORBIDDEN`. Cuối cùng mỗi route qua `RequirePermission` (mục Phân quyền): thiếu quyền trả 403 `FORBIDDEN`. Lỗi theo envelope ở [Hợp đồng HTTP](http.md).
 
 Mọi response của route Content, kể cả 401 và 403, có header `Cache-Control: no-store`.
 
 | Method | Path | Xác thực | Thành công | Lỗi |
 | --- | --- | --- | --- | --- |
-| POST | `/api/v1/contents` | `Auth()` rồi `CSRF()` | 201 `{"data": <content>}` | 400, 401, 403, 409 |
-| GET | `/api/v1/contents/:id` | `Auth()` | 200 `{"data": <content>}` | 400, 401, 404 |
-| PATCH | `/api/v1/contents/:id` | `Auth()` rồi `CSRF()` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409 |
-| DELETE | `/api/v1/contents/:id` | `Auth()` rồi `CSRF()` | 204, không có body | 400, 401, 403, 404 |
-| GET | `/api/v1/contents` | `Auth()` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401 |
+| POST | `/api/v1/contents` | `Auth()`, `CSRF()`, `content.create` | 201 `{"data": <content>}` | 400, 401, 403, 409 |
+| GET | `/api/v1/contents/:id` | `Auth()`, `content.read` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
+| PATCH | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.update` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409 |
+| DELETE | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.delete` | 204, không có body | 400, 401, 403, 404 |
+| GET | `/api/v1/contents` | `Auth()`, `content.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 
 Content:
 
@@ -145,6 +145,32 @@ Response:
 
 Thứ tự luôn thêm `id` cùng chiều với `order` làm tie-breaker, nên duyệt qua các trang không lặp hay sót item khi nhiều item trùng giá trị sort. Sort `title` dùng collation mặc định của database.
 
+## Phân quyền
+
+Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`, nên permission ngoài catalog `panic` ngay khi dựng route (D2 của RBAC). Code Content không so tên role; quyền chỉ đến từ mapping role → permission trong database, là hợp của mọi role của user.
+
+| Route | Permission | `admin` | `editor` | `viewer` |
+| --- | --- | --- | --- | --- |
+| GET `/contents`, GET `/contents/:id` | `content.read` | có | có | có |
+| POST `/contents` | `content.create` | có | có | không |
+| PATCH `/contents/:id` | `content.update` | có | có | không |
+| DELETE `/contents/:id` | `content.delete` | có | không | không |
+
+Cột role theo `rbac.SystemRoles()`. Role tên `admin` không có mapping thì không có quyền nào.
+
+Thứ tự middleware, ngay sau `noStore`:
+
+- Đọc: `Auth()` → `RequirePermission(content.read)` → handler.
+- Ghi: `Auth()` → `CSRF()` → `RequirePermission(<perm>)` → handler.
+
+Hệ quả:
+
+- Không có session: 401. `CSRF()` chạy trước quyền, nên token hoặc Origin sai trả 403 mà không hỏi database về quyền, kể cả với user có đủ quyền.
+- Quyền chạy trước handler, tức trước khi validate `id` (D1). User thiếu quyền nhận 403 `FORBIDDEN` cho `id` sai dạng hoặc không tồn tại, không phải 400/404. User có quyền vẫn nhận 400/404 như mô tả ở các mục dưới. Nhờ vậy user thiếu quyền không dò được bản ghi nào tồn tại.
+- Lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR` (fail closed), không bao giờ 200 hay 403.
+- Mọi response 403 có envelope lỗi với `request_id` và `Cache-Control: no-store`.
+- User chưa có role nào nhận 403 trên cả năm route. Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Chưa có API gán role cho user khác.
+
 ## SQL
 
 Mọi giá trị (id, status, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mọi truy vấn đọc và ghi trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
@@ -156,5 +182,7 @@ Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repositor
 ## Test
 
 - `go test ./internal/modules/content/...`: service (repository giả, có xóa mềm) và `contenthttp` (`httptest`, `Auth()`/`CSRF()` giả). Phủ cả PATCH (cập nhật từng phần, `body` rỗng, `null`, payload không có field, code lỗi như POST, 404, 409, id sai, body quá 1 MiB) và DELETE (204 không body, DELETE lần hai 404, GET/list không còn bản ghi, slug vẫn bị giữ), cùng `Cache-Control: no-store` trên mọi response. Không cần database.
-- `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory). Phủ: chưa đăng nhập thì GET/POST/PATCH/DELETE trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST, PATCH và DELETE trả 403 và không đổi gì; POST hợp lệ trả 201, rồi list và GET theo id trả 200; PATCH hợp lệ trả 200, DELETE trả 204, sau đó GET theo id và list không còn bản ghi. Không cần database.
+- `contenthttp/handler_test.go` còn phủ phân quyền với `Authorizer` giả: mỗi route hỏi đúng một permission của nó cho đúng user; thiếu quyền trả 403 kèm envelope và `no-store`, không chạm repository; 403 trước 400/404 với `id` sai hoặc không tồn tại; CSRF/Origin sai và không có session không bao giờ hỏi authorizer; lỗi authorizer trả 500 không lộ chi tiết.
+- `internal/app/content_authz_test.go`: dựng router thật với `rbac.AuthorizationService` trên `PermissionChecker` giả, gán role cho user đăng nhập qua `rbac.SystemRoles()` nên ma trận admin/editor/viewer lấy từ mapping trong code. Phủ từng permission riêng cho GET/POST/PATCH/DELETE (thiếu quyền: 403, bản ghi không đổi), user không role (403 kể cả `id` sai/không tồn tại, trong khi user có quyền nhận 400/404), editor không DELETE, viewer chỉ đọc, role tên `admin` không có mapping bị từ chối, và viewer cộng role tùy chỉnh `content.delete` cho quyền hợp.
+- `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory), user giữ role `admin` của hệ thống. Phủ: chưa đăng nhập thì GET/POST/PATCH/DELETE trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST, PATCH và DELETE trả 403, không đổi gì và checker quyền chưa được gọi; POST hợp lệ trả 201, rồi list và GET theo id trả 200; PATCH hợp lệ trả 200, DELETE trả 204, sau đó GET theo id và list không còn bản ghi. Không cần database.
 - `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Phần v2: PATCH từng phần (`updated_at` tăng, `created_at` giữ nguyên, `body` rỗng), PATCH 404 trên bản ghi thiếu hoặc đã xóa mềm, PATCH 409 (slug của dòng khác hoặc dòng đã xóa mềm) mà không đổi dòng, slug của chính dòng không xung đột, DELETE đặt `deleted_at` nhưng dòng còn trong bảng và `updated_at`/`created_at` giữ nguyên, DELETE lần hai 404, `ByID`/List/count loại bản ghi đã xóa (có và không có `status`), Create với slug đã xóa mềm trả `ErrSlugExists`, và migration soft delete: áp migration đầu, thêm dữ liệu, Up giữ dữ liệu với `deleted_at = NULL`, xóa mềm một dòng, Down giữ nguyên các cột v1 và dòng đã xóa hiện lại. Không đặt biến này thì test skip.
