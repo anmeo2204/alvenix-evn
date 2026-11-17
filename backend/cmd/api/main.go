@@ -24,6 +24,9 @@ import (
 	"golang-core/backend/internal/modules/rbac/management"
 	rbacpg "golang-core/backend/internal/modules/rbac/postgres"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
+	"golang-core/backend/internal/modules/taxonomy"
+	taxonomypg "golang-core/backend/internal/modules/taxonomy/postgres"
+	"golang-core/backend/internal/modules/taxonomy/taxonomyhttp"
 	"golang-core/backend/internal/platform/database"
 )
 
@@ -62,8 +65,10 @@ func run() int {
 	authz := rbac.NewAuthorizationService(rbacRepo)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
+	categoryService := taxonomy.NewCategoryService(taxonomypg.New(pool))
+	categoryAPI := taxonomyhttp.NewCategoryHandler(categoryService, auth.Auth(), auth.CSRF(), authz)
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
