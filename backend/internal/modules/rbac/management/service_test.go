@@ -54,8 +54,10 @@ func TestListPermissionsIsTheSortedCatalog(t *testing.T) {
 		got = append(got, item.Name)
 	}
 	want := []string{
+		"categories.manage", "categories.read",
 		"content.create", "content.delete", "content.read", "content.update",
-		"roles.manage", "roles.read", "users.roles.manage", "users.roles.read",
+		"roles.manage", "roles.read", "tags.manage", "tags.read",
+		"users.roles.manage", "users.roles.read",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("permissions = %v, want %v", got, want)
