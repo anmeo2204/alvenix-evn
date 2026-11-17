@@ -434,3 +434,45 @@ func TestListValidation(t *testing.T) {
 		})
 	}
 }
+
+func requireNoStore(t *testing.T, name string, got reply, status int) {
+	t.Helper()
+	if got.status != status {
+		t.Fatalf("%s: status=%d want=%d body=%s", name, got.status, status, got.raw)
+	}
+	if v := got.header.Values("Cache-Control"); len(v) != 1 || v[0] != "no-store" {
+		t.Fatalf("%s: Cache-Control=%q want [no-store]", name, v)
+	}
+}
+
+func TestCacheControlNoStoreOnSuccess(t *testing.T) {
+	router := newRouter(seeded(1))
+	requireNoStore(t, "list 200", do(router, "GET", "/api/v1/contents", "", readHeaders), http.StatusOK)
+	requireNoStore(t, "get 200", do(router, "GET", "/api/v1/contents/00000000-0000-4000-8000-000000000001", "", readHeaders), http.StatusOK)
+	requireNoStore(t, "post 201", post(router, `{"title":"t","slug":"new-slug"}`), http.StatusCreated)
+}
+
+func TestCacheControlNoStoreOnErrors(t *testing.T) {
+	router := newRouter(seeded(1))
+	requireNoStore(t, "bad query 400", do(router, "GET", "/api/v1/contents?page=abc", "", readHeaders), http.StatusBadRequest)
+	requireNoStore(t, "bad id 400", do(router, "GET", "/api/v1/contents/not-a-uuid", "", readHeaders), http.StatusBadRequest)
+	requireNoStore(t, "bad body 400", post(router, `{"title":`), http.StatusBadRequest)
+	requireNoStore(t, "unknown id 404", do(router, "GET", "/api/v1/contents/00000000-0000-4000-8000-000000000000", "", readHeaders), http.StatusNotFound)
+	requireNoStore(t, "first slug 201", post(router, `{"title":"t","slug":"dup"}`), http.StatusCreated)
+	requireNoStore(t, "duplicate slug 409", post(router, `{"title":"other","slug":"dup"}`), http.StatusConflict)
+}
+
+func TestCacheControlNoStoreOnAuthRejections(t *testing.T) {
+	router := newRouter(&memoryRepo{})
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/v1/contents"},
+		{"GET", "/api/v1/contents/" + existingID},
+		{"POST", "/api/v1/contents"},
+	} {
+		requireNoStore(t, "401 "+tc.method+" "+tc.path, do(router, tc.method, tc.path, "", nil), http.StatusUnauthorized)
+	}
+	missing := map[string]string{"X-Test-Session": "ok", "Origin": testOrigin}
+	requireNoStore(t, "403 missing csrf", do(router, "POST", "/api/v1/contents", `{"title":"t","slug":"s"}`, missing), http.StatusForbidden)
+	wrong := map[string]string{"X-Test-Session": "ok", "Origin": testOrigin, "X-CSRF-Token": "other"}
+	requireNoStore(t, "403 wrong csrf", do(router, "POST", "/api/v1/contents", `{"title":"t","slug":"s"}`, wrong), http.StatusForbidden)
+}
