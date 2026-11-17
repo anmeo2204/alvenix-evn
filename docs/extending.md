@@ -179,19 +179,21 @@ Nếu module cần biết ai gọi, dùng `identity.PrincipalFromContext(c.Reque
 identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
 auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 contentService := content.NewService(contentpg.New(pool))
-authz := rbac.NewAuthorizationService(rbacpg.New(pool))
+rbacRepo := rbacpg.New(pool)
+authz := rbac.NewAuthorizationService(rbacRepo)
 contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
+rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 // ...
-Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI),
+Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI),
 ```
 
 `backend/internal/app/routes.go`:
 
 ```go
-func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler) *gin.Engine
+func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler, registrars ...Registrar) *gin.Engine
 ```
 
-`NewRouter` gọi `auth.Register(api)` rồi `contents.Register(api)`, mỗi lời gọi nằm sau guard `!= nil` để test dựng router không cần module. Module mới làm tương tự: thêm tham số cuối cho `NewRouter` (kiểu `*<tên>http.Handler`), thêm khối `if <tên> != nil { <tên>.Register(api) }` sau `contents.Register(api)`, và trong `main.go` tạo `<tên>Service` rồi `<tên>http.New(<tên>Service, auth.Auth(), auth.CSRF())`. Handler nhận `Auth()` và `CSRF()` một lần mỗi thứ; adapter tự chọn route nào dùng `auth`, route nào dùng `auth` rồi `csrf`.
+`NewRouter` gọi `auth.Register(api)` rồi `contents.Register(api)`, mỗi lời gọi nằm sau guard `!= nil` để test dựng router không cần module. Module mới làm tương tự: thêm tham số cuối cho `NewRouter` (kiểu `*<tên>http.Handler`), thêm khối `if <tên> != nil { <tên>.Register(api) }` sau `contents.Register(api)`, và trong `main.go` tạo `<tên>Service` rồi `<tên>http.New(<tên>Service, auth.Auth(), auth.CSRF())`. Module cũng có thể vào qua tham số `registrars ...Registrar` (cách handler quản lý RBAC được nối) khi không muốn đổi chữ ký ở các test hiện có. Handler nhận `Auth()` và `CSRF()` một lần mỗi thứ; adapter tự chọn route nào dùng `auth`, route nào dùng `auth` rồi `csrf`.
 
 Các lời gọi `NewRouter` hiện có ngoài `main.go`: `internal/app/routes_test.go` (ba chỗ), `internal/app/contract_test.go` (một chỗ), đều truyền `nil, nil` cho `auth` và `contents`; và `internal/app/content_auth_csrf_test.go` (`newAuthTestFixture`) truyền module thật. Card thêm đối số mới (`nil` cho ba file test này nếu không cần module trong test); không sửa assertion nào.
 

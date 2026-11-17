@@ -132,7 +132,7 @@ def smoke():
         print("PASS migration Up and repeated Up", flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
-            for name in ("api", "create-user", "cleanup-sessions"):
+            for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap"):
                 run(["go", "build", "-o", str(binaries / name), "./cmd/" + name],
                     env, "Build " + name)
             password = secrets.token_urlsafe(24)
@@ -184,6 +184,7 @@ def smoke():
             request("auth/logout", "POST", headers={"Origin": origin,
                     "X-CSRF-Token": me["csrf_token"]}, status=204)
             request("auth/me", status=401)
+            request("roles", status=401)  # No session, so RBAC routes are closed too.
             require(sql("SELECT count(*) FROM sessions") == "0", "Logout did not revoke session")
             print("PASS health, ready, login, me, CSRF rejection and logout", flush=True)
 
@@ -199,6 +200,16 @@ def smoke():
                     "Cleanup removed an active session")
             request("auth/me")
             print("PASS expired session rejection and cleanup preserving active session", flush=True)
+
+            # RBAC journey: bootstrap grants admin to the smoke user, then the
+            # logged-in session may list roles. The e-mail is not a secret.
+            run([str(binaries / "rbac-bootstrap"), "-admin-email", credentials["email"]],
+                env, "RBAC bootstrap")
+            roles = request("roles")["data"]
+            require(isinstance(roles, list)
+                    and {"admin", "editor", "viewer"} <= {role.get("name") for role in roles},
+                    "GET roles did not return the system roles")
+            print("PASS rbac-bootstrap and GET /roles as admin, 401 without a session", flush=True)
             api.terminate()
             require(api.wait(timeout=15) == 0, "API graceful shutdown failed")
             print("PASS SIGTERM graceful shutdown", flush=True)
