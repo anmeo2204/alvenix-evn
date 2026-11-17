@@ -91,4 +91,5 @@ Mọi giá trị (id, status, limit, offset, dữ liệu ghi) đi qua tham số 
 ## Test
 
 - `go test ./internal/modules/content/...`: service (repository giả) và `contenthttp` (`httptest`, `Auth()`/`CSRF()` giả). Không cần database.
+- `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory). Phủ: chưa đăng nhập thì GET/POST trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST trả 403 và không tạo gì; POST hợp lệ trả 201, rồi list và GET theo id trả 200. Không cần database.
 - `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Không đặt biến này thì test skip.

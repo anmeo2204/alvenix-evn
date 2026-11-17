@@ -13,6 +13,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Content](content.md) | Module content: bảng `contents`, ba route (tạo, chi tiết, danh sách), phân trang, sort, lỗi |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
 | [Implementation plan](GOLANG_CORE_IMPLEMENTATION_PLAN.md) | Lộ trình API-only P00–P15: ranh giới module, identity, vận hành, thứ tự làm |
+| [P00 audit](golang-core-P00-audit.md) | Báo cáo baseline và gap P01–P15, chụp tại `163957e` (trước module content); không cập nhật theo code |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP của shell nằm ở `admin/src/lib/api/` và theo hợp đồng ở [Hợp đồng HTTP](http.md) và [Identity](identity.md).
 
