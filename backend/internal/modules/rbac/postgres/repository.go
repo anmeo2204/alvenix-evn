@@ -108,3 +108,20 @@ func (t *txOps) GrantRole(ctx context.Context, userID, roleID string) error {
 	_, err := t.tx.Exec(ctx, `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, userID, roleID)
 	return err
 }
+
+// UserHasPermission runs one query over the live tables on every call. A
+// malformed user id is a database error (22P02) and is returned, not hidden.
+func (r *Repository) UserHasPermission(ctx context.Context, userID string, name rbac.Permission) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (
+		   SELECT 1 FROM user_roles ur
+		   JOIN role_permissions rp ON rp.role_id = ur.role_id
+		   JOIN permissions p ON p.id = rp.permission_id
+		   WHERE ur.user_id = $1::uuid AND p.name = $2)`,
+		userID, string(name)).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("query user permission: %w", err)
+	}
+	return ok, nil
+}

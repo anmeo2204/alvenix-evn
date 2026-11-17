@@ -457,8 +457,8 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 Migration RBAC chỉ tạo schema. Permission catalog v1 (8 permission) và ba system role
 `admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
 CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
-tự chạy bootstrap khi khởi động, không có HTTP endpoint bootstrap, và chưa có kiểm tra
-quyền nào dùng các bảng này. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
+tự chạy bootstrap khi khởi động và không có HTTP endpoint bootstrap. Kiểm tra quyền xem
+mục "RBAC authorization" bên dưới. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
 
 ```sh
 # Chỉ đồng bộ catalog và system roles; không user nào được gán role:
@@ -482,6 +482,42 @@ in usage và trả mã 1.
   biệt hoa thường), CLI báo lỗi, rollback và không sửa role đó.
 - Không có `-admin-email` thì `user_roles` không bị đọc hay ghi. Chỉ user được chỉ định
   nhận role `admin`; không tạo user, không in password, session hay secret.
+
+## RBAC authorization (`HasPermission`, `RequirePermission`)
+
+**Chưa có route production dùng**: không nối vào `internal/app/routes.go` hay composition
+root, danh sách route production không đổi. Đây là thành phần để module sau gắn vào.
+
+- `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
+  Gin). `*postgres.Repository` là checker: một query `EXISTS` qua `user_roles`,
+  `role_permissions`, `permissions`, đọc bảng thật ở mỗi lần gọi. Quyền hiệu lực là hợp của
+  mọi role của user; thay đổi gán role/quyền có hiệu lực ở lần gọi kế tiếp, không cache.
+- Không có quyền mặc định và không có đặc cách theo tên role: role tên `admin` (system hay
+  custom, mọi kiểu hoa thường) không có mapping thì bị từ chối. Không join `users.active`,
+  việc đó đã thuộc Identity `Auth()`.
+- `rbachttp.RequirePermission(svc, perm)` là middleware Gin, lấy user id chỉ từ
+  `identity.PrincipalFromContext`, không đọc body/query/param/header.
+- Thứ tự middleware trên route thay đổi dữ liệu:
+  `auth.Auth()` → `auth.CSRF()` → `rbachttp.RequirePermission(...)` → handler.
+  GET/HEAD/OPTIONS bỏ qua CSRF nhưng vẫn qua `Auth()` và `RequirePermission`.
+
+Bốn quyết định (D1-D4):
+
+- **D1**: permission ngoài catalog trong code, hoặc `userID` rỗng, trả `(false, nil)` mà không
+  gọi database. `userID` sai định dạng uuid là lỗi database (SQLSTATE `22P02`), trả về có
+  bọc cause và thành 500 ở middleware.
+- **D2**: `RequirePermission` với permission ngoài catalog `panic` ngay lúc dựng route, nên
+  server không khởi động được với tên sai.
+- **D3**: không có principal trong context trả 401 `UNAUTHORIZED`, handler không chạy.
+  Có principal nhưng thiếu quyền trả 403 `FORBIDDEN`.
+- **D4**: lỗi từ service/database là fail closed: 500 `INTERNAL_ERROR` qua `httpapi.Fail`,
+  không bao giờ 403 hay 200. Response không có chi tiết lỗi; log chỉ có `cause_type`,
+  `sqlstate`, `constraint` như mô tả ở mục API response.
+
+Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
+(`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và
+`TestIntegrationPermissionChangesApplyToNextCall`) tự skip khi thiếu
+`IDENTITY_TEST_DATABASE_URL`, cùng điều kiện như các test RBAC ở trên.
 
 ## CI và smoke test PostgreSQL
 
