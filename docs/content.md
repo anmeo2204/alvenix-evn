@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Mỗi route đòi một permission RBAC (mục Phân quyền). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm, API gán role hay màn hình trong `admin/`. Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Mỗi route đòi một permission RBAC (mục Phân quyền). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Package
 
@@ -169,7 +169,7 @@ Hệ quả:
 - Quyền chạy trước handler, tức trước khi validate `id` (D1). User thiếu quyền nhận 403 `FORBIDDEN` cho `id` sai dạng hoặc không tồn tại, không phải 400/404. User có quyền vẫn nhận 400/404 như mô tả ở các mục dưới. Nhờ vậy user thiếu quyền không dò được bản ghi nào tồn tại.
 - Lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR` (fail closed), không bao giờ 200 hay 403.
 - Mọi response 403 có envelope lỗi với `request_id` và `Cache-Control: no-store`.
-- User chưa có role nào nhận 403 trên cả năm route. Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Chưa có API gán role cho user khác.
+- User chưa có role nào nhận 403 trên cả năm route. Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Sau đó admin gán role cho user khác qua `PUT /api/v1/users/:id/roles`, xem [RBAC](rbac.md).
 
 ## SQL
 

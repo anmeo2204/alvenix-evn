@@ -28,8 +28,10 @@ backend/
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 8 permission, ma trận system role, service bootstrap. Không import Gin/pgx. Chưa có route hay kiểm tra quyền
-        postgres/             adapter PostgreSQL: bootstrap trong một transaction
+      rbac/                   catalog 8 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
+        management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
+        postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
+        rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
     platform/
       database/               Open: tạo pgxpool và Ping khi khởi động
       httpapi/                BindJSON, Success, Fail, Middleware (request ID, log, recovery), MethodNotAllowed
@@ -40,7 +42,7 @@ backend/
   scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Có ba module: `identity`, `content` (chi tiết ở [Content](content.md)) và `rbac` (mới có schema và bootstrap, xem mục RBAC bootstrap ở README gốc). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+Có ba module: `identity`, `content` (chi tiết ở [Content](content.md)) và `rbac` (schema, bootstrap, kiểm tra quyền và API quản lý role, chi tiết ở [RBAC](rbac.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
 
 ### `internal/platform/` và `internal/shared/`
 
@@ -92,9 +94,10 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 - `content.NewService(contentpg.New(pool))`
 - `rbac.NewAuthorizationService(rbacpg.New(pool))`
 - `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
-- `app.NewRouter(logger, pool, healthTimeout, auth, contentAPI)`
+- `rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)`
+- `app.NewRouter(logger, pool, healthTimeout, auth, contentAPI, rbacAPI)`
 
-`NewRouter` nhận handler HTTP của từng module làm tham số (hiện có `auth *identityhttp.Handler` và `contents *contenthttp.Handler`) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
+`NewRouter` nhận handler HTTP của từng module làm tham số (`auth *identityhttp.Handler`, `contents *contenthttp.Handler` và các `registrars ...Registrar`, trong đó có handler quản lý RBAC) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
 
 Timeout HTTP của server: `ReadHeaderTimeout` 5s, `ReadTimeout` 15s, `WriteTimeout` 15s, `IdleTimeout` 60s.
 

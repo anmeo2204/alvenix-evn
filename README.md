@@ -4,7 +4,7 @@ Backend Go + Gin tại `backend/`, module `golang-core/backend`.
 Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
 `admin/` là shell giao diện Vite + React, đăng nhập vào API này bằng cookie session qua proxy của Vite.
 
-Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md).
+Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md). Phân quyền RBAC (mô hình, API, bootstrap, giới hạn): [docs/rbac.md](docs/rbac.md).
 File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
 
 ## Chạy dev
@@ -179,6 +179,9 @@ go vet ./...
 go test ./...
 out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
+go build -o "$out_dir/create-user" ./cmd/create-user
+go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
+go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
 rm -rf "$out_dir"
 ```
 
@@ -278,7 +281,7 @@ lỗi được ghi log với request ID. Với streaming/hijack, handler chịu 
 Module `internal/modules/identity/`: service/repository độc lập Gin, PostgreSQL
 implementation trong `postgres/`, HTTP adapter và middleware trong `identityhttp/`.
 Composition root tạo service/repository/handler từ pool hiện có. Chỉ có login,
-me, logout; không có public registration hay RBAC. Admin (`admin/`) gọi các route này
+me, logout; không có public registration. Quyền do module RBAC quyết định (mục RBAC bên dưới, [docs/rbac.md](docs/rbac.md)). Admin (`admin/`) gọi các route này
 qua proxy Vite, xem mục Chạy dev.
 
 Cấu hình bổ sung:
@@ -652,7 +655,8 @@ Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạ
 Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm riêng với
 database `golang_core_test`, không cần secrets hoặc database bên ngoài.
 Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
-với integration test được bật, rồi build cả ba binary và chạy smoke test.
+với integration test được bật, rồi build cả bốn binary (`api`, `create-user`, `cleanup-sessions`,
+`rbac-bootstrap`) và chạy smoke test.
 Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
 [PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
 
@@ -678,6 +682,9 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Health/readiness, chưa đăng nhập trả 401, login và `/me` qua cookie jar.
 - Logout thiếu CSRF trả 403 và giữ session; logout hợp lệ trả 204 và thu hồi session.
 - Session hết hạn bị từ chối; CLI cleanup xóa session hết hạn và giữ session còn hạn.
+- Hành trình RBAC: GET `/api/v1/roles` khi chưa đăng nhập trả 401. Sau khi chạy binary
+  `rbac-bootstrap -admin-email` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
+  `data` là mảng chứa ba system role.
 - SIGTERM shutdown thành công với exit code 0.
 
 Script tự dừng API và drop đúng schema của lượt chạy trong bước cleanup, kể cả

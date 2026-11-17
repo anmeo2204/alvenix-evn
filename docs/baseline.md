@@ -1,16 +1,16 @@
 # Trạng thái chuẩn
 
-Mốc này gồm identity và module nghiệp vụ đầu tiên là [content](content.md) (tạo, chi tiết, danh sách). `admin/` đã nối với API ở phần đăng nhập: client cookie/CSRF, trang `/auth/login`, route guard và logout. Màn hình nghiệp vụ để sau, mỗi module một lượt.
+Mốc này gồm identity, phân quyền động [RBAC](rbac.md) và module nghiệp vụ đầu tiên là [content](content.md). `admin/` đã nối với API ở phần đăng nhập: client cookie/CSRF, trang `/auth/login`, route guard và logout. Màn hình nghiệp vụ để sau, mỗi module một lượt.
 
 ## Repo gồm hai phần
 
 | Phần | Trạng thái |
 | --- | --- |
-| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), module content (tạo, chi tiết, danh sách), CLI tạo user và dọn session |
+| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), module content (tạo, chi tiết, danh sách, sửa, xóa mềm), RBAC (tám route quản lý role và phép gán role, kiểm tra quyền trên mọi route Content), CLI tạo user, dọn session và bootstrap RBAC |
 | `admin/` | Shell giao diện Vite + React, gốc từ template CMS. Có trang chủ starter, menu Home, màn đăng nhập và Sign out ở header. Chưa có trang nghiệp vụ, kể cả cho content |
 | `docs/` | Hợp đồng và cách mở rộng. Sổ tay lệnh nằm ở README gốc |
 
-`admin/` không phải module nghiệp vụ và không phải lớp phân quyền. User trong database không có role.
+`admin/` không phải module nghiệp vụ và không phải lớp phân quyền. Quyền nằm ở backend ([RBAC](rbac.md)): user mới tạo bằng `create-user` chưa có role nào, cho tới khi operator chạy `rbac-bootstrap -admin-email` và admin gán role.
 
 ## Hợp đồng giữ nguyên khi thêm module
 
@@ -26,7 +26,7 @@ Các điểm sau đã có trong code backend. Module mới dùng lại, không t
 
 - Client HTTP của admin là `admin/src/lib/api/`: gửi cookie, trả `data` của envelope, ném `ApiError` đọc `error.code`/`error.message`. Không đặt token vào header và không lưu token ở `localStorage`.
 - `authRoutes` trong `admin/src/routes.tsx` chỉ có `/auth/login`. Menu profile ở header bật. User card ở sidebar vẫn tắt.
-- Chưa có đăng ký công khai, quên mật khẩu, hay RBAC.
+- Chưa có đăng ký công khai và quên mật khẩu. RBAC đã có ở backend ([RBAC](rbac.md)); `admin/` chưa có màn hình quản lý role.
 - README trong `admin/` vẫn mô tả shell (component, menu, thêm trang). Đường dẫn template ngoài repo chỉ để đối chiếu UI, không phải quy trình tạo module của `golang-core`.
 
 ## Thứ tự khi bắt đầu một module

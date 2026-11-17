@@ -245,3 +245,46 @@ func TestReservedRoleNameFailsAndLeavesRoleUntouched(t *testing.T) {
 		t.Fatalf("state changed: %+v", repo.state)
 	}
 }
+
+// TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone: bootstrap keeps a
+// custom role, its mappings, its assignments and a permission outside the
+// catalog, with and without -admin-email.
+func TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone(t *testing.T) {
+	for name, run := range map[string]func(*Service) error{
+		"Sync":              func(s *Service) error { return s.Sync(t.Context()) },
+		"SyncAndGrantAdmin": func(s *Service) error { return s.SyncAndGrantAdmin(t.Context(), "you@example.com") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newFakeRepo()
+			repo.users["you@example.com"] = fakeUser{"u1", true}
+			repo.state.permissions["x.custom"] = true
+			custom := fakeRole{id: "custom-1", name: "Support", isSystem: false}
+			repo.state.roles["support"] = custom
+			repo.state.rolePerms[custom.id] = map[string]bool{"x.custom": true, "content.read": true}
+			repo.state.userRoles[[2]string{"u2", custom.id}] = true
+
+			if err := run(NewService(repo)); err != nil {
+				t.Fatal(err)
+			}
+			if !repo.state.permissions["x.custom"] || len(repo.state.permissions) != 9 {
+				t.Fatalf("permissions = %v, want the 8 catalog names and x.custom", repo.state.permissions)
+			}
+			if repo.state.roles["support"] != custom || len(repo.state.roles) != 4 {
+				t.Fatalf("roles = %+v", repo.state.roles)
+			}
+			if got := slices.Sorted(maps.Keys(repo.state.rolePerms[custom.id])); !slices.Equal(got, []string{"content.read", "x.custom"}) {
+				t.Fatalf("custom role mappings = %v", got)
+			}
+			if !repo.state.userRoles[[2]string{"u2", custom.id}] {
+				t.Fatal("custom role assignment was removed")
+			}
+			wantAssignments := 1
+			if name == "SyncAndGrantAdmin" {
+				wantAssignments = 2 // the custom assignment and u1 -> admin
+			}
+			if len(repo.state.userRoles) != wantAssignments {
+				t.Fatalf("user_roles = %v", repo.state.userRoles)
+			}
+		})
+	}
+}
