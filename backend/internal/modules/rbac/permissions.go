@@ -16,6 +16,10 @@ const (
 	RolesManage      Permission = "roles.manage"
 	UsersRolesRead   Permission = "users.roles.read"
 	UsersRolesManage Permission = "users.roles.manage"
+	CategoriesRead   Permission = "categories.read"
+	CategoriesManage Permission = "categories.manage"
+	TagsRead         Permission = "tags.read"
+	TagsManage       Permission = "tags.manage"
 )
 
 // System role names. Bootstrap owns these roles and their mappings.
@@ -47,17 +51,23 @@ var catalog = []PermissionDef{
 	{RolesManage, "Create, update and delete custom roles"},
 	{UsersRolesRead, "Read the roles assigned to users"},
 	{UsersRolesManage, "Assign and revoke user roles"},
+	{CategoriesRead, "Read categories"},
+	{CategoriesManage, "Create, update and delete categories"},
+	{TagsRead, "Read tags"},
+	{TagsManage, "Create, update and delete tags"},
 }
 
 var systemRoles = []SystemRole{
 	{RoleAdmin, "Full access to content, roles and user roles", []Permission{
 		ContentRead, ContentCreate, ContentUpdate, ContentDelete,
 		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage,
+		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
 	}},
 	{RoleEditor, "Read, create and update content", []Permission{
 		ContentRead, ContentCreate, ContentUpdate,
+		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
 	}},
-	{RoleViewer, "Read content", []Permission{ContentRead}},
+	{RoleViewer, "Read content", []Permission{ContentRead, CategoriesRead, TagsRead}},
 }
 
 // Catalog returns the v1 permission catalog in a stable order.

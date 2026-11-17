@@ -124,11 +124,14 @@ goose -env=none status
 SQL đặt trong `backend/migrations/`. Migration `20261109000100_identity.sql`
 tạo users/sessions. Migration `20261117100100_rbac.sql` tạo bốn bảng RBAC
 `roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed
-dữ liệu). Goose quản lý bảng version riêng. Không chạy Down trên database dev
+dữ liệu). Migration `20261118000100_taxonomy.sql` tạo bốn bảng `categories`, `tags`,
+`content_categories`, `content_tags` cho module Taxonomy (mới có schema và repository,
+chưa có route). Goose quản lý bảng version riêng. Không chạy Down trên database dev
 hoặc database có dữ liệu; API không tự chạy migration.
 
 Ngoại lệ duy nhất cho Down: test integration RBAC
-(`internal/modules/rbac/postgres`) chạy Down của `20261117100100_rbac.sql` rồi Up
+(`internal/modules/rbac/postgres`) và Taxonomy (`internal/modules/taxonomy/postgres`)
+chạy Down của `20261117100100_rbac.sql` và `20261118000100_taxonomy.sql` rồi Up
 lại, chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`
 đã được cấp phép, và drop schema đó khi xong. Test không tạo hay drop database.
 
@@ -433,7 +436,7 @@ chỉ chạy khi export `IDENTITY_TEST_DATABASE_URL` tới database local riêng
 `golang_core_test` (không trỏ tới dev). Dùng prompt ẩn như DATABASE_URL; test URL
 không đưa vào command argument. Role test cần quyền CREATE schema trong database
 này. Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema test của nó;
-không reset public schema. Chỉ test RBAC chạy migration Down, và chỉ trong schema
+không reset public schema. Chỉ test RBAC và Taxonomy chạy migration Down, và chỉ trong schema
 ngẫu nhiên đó (mục Goose CLI). Không tự tạo database test.
 
 ```sh
@@ -457,7 +460,7 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 
 ## RBAC bootstrap (`cmd/rbac-bootstrap`)
 
-Migration RBAC chỉ tạo schema. Permission catalog v1 (8 permission) và ba system role
+Migration RBAC chỉ tạo schema. Permission catalog v1 (12 permission) và ba system role
 `admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
 CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
 tự chạy bootstrap khi khởi động và không có HTTP endpoint bootstrap. Kiểm tra quyền xem
@@ -554,6 +557,13 @@ go run ./cmd/rbac-bootstrap -admin-email <email>
 Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Sau đó
 admin gán role cho user khác qua management API (mục "RBAC management API").
 
+**Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận.** Catalog nay có
+12 permission (thêm `categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận
+ở [docs/rbac.md](docs/rbac.md)). Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
+permission mới và đưa mapping `admin`/`editor`/`viewer` về ma trận mới. API không tự bootstrap.
+Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission mới trả 500 và system role
+chưa có các quyền đó.
+
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
 (`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và
 `TestIntegrationPermissionChangesApplyToNextCall`) tự skip khi thiếu
@@ -586,7 +596,7 @@ Thứ tự middleware giống Content: đọc `Auth()` → `RequirePermission`; 
 Role object luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL thành `""`), `is_system`,
 `permissions` (`string[]` sắp xếp theo byte, `[]` khi rỗng, không bao giờ `null`), `created_at`,
 `updated_at` (UTC). `GET /roles` sắp xếp `name` rồi `id` theo collation `C`, một query gom permission
-cho mọi role. `GET /permissions` trả đúng 8 permission của catalog, mỗi item `name` và `description`,
+cho mọi role. `GET /permissions` trả đúng 12 permission của catalog, mỗi item `name` và `description`,
 sắp xếp `name` tăng dần, không đọc database. `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng
 một dạng: mảng role object sắp xếp `name`, `id`; user không có role thì `[]`.
 

@@ -25,10 +25,12 @@ backend/
       content/                gói gốc của module content: Service, Repository, kiểu Content. Không import Gin/pgx/identity
         contenthttp/          adapter HTTP: route /contents, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
         postgres/             adapter PostgreSQL: Repository cho bảng contents
+      taxonomy/               gói gốc của module: kiểu Category/Tag, Repository, sentinel. Không import Gin/pgx/net/http. Chưa có HTTP
+        postgres/             adapter PostgreSQL: Repository cho bốn bảng taxonomy (cây category, liên kết với content)
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 8 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
+      rbac/                   catalog 12 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
         management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
         postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
@@ -42,7 +44,7 @@ backend/
   scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Có ba module: `identity`, `content` (chi tiết ở [Content](content.md)) và `rbac` (schema, bootstrap, kiểm tra quyền và API quản lý role, chi tiết ở [RBAC](rbac.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+Có bốn module: `identity`, `content` (chi tiết ở [Content](content.md)), `taxonomy` (mới có schema và repository) và `rbac` (schema, bootstrap, kiểm tra quyền và API quản lý role, chi tiết ở [RBAC](rbac.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
 
 ### `internal/platform/` và `internal/shared/`
 

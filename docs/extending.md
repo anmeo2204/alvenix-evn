@@ -279,7 +279,7 @@ Thêm field vào `config.Config` và kiểm tra trong `config.Load`. Biến đã
 
 `go test ./...` từ `backend/` phải chạy được không cần database. Dùng test double cho config, HTTP và repository. Mẫu: `content/service_test.go` (`memoryRepo`), `content/contenthttp/handler_test.go` (`httptest` với `fakeAuth` và `fakeCSRF`), `internal/app/content_auth_csrf_test.go` (router thật với identity), `internal/app/contract_test.go`.
 
-Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public`. Chỉ test RBAC (`rbac/postgres`) chạy Down, và chỉ trong schema ngẫu nhiên của nó trong `golang_core_test`. Không tự tạo database.
+Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public`. Chỉ test RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`) chạy Down, và chỉ trong schema ngẫu nhiên của nó trong `golang_core_test`. Không tự tạo database.
 
 Lệnh format, vet, build và smoke nằm ở README gốc, mục Kiểm tra và CI.
 
