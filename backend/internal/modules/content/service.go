@@ -33,34 +33,26 @@ type Service struct{ repo Repository }
 
 func NewService(repo Repository) *Service { return &Service{repo: repo} }
 
+// UpdateInput carries the fields a PATCH sent; nil means not sent. Status ""
+// is a sent value and is rejected, unlike in CreateInput.
+type UpdateInput struct {
+	Title  *string
+	Slug   *string
+	Body   *string
+	Status *string
+}
+
 func (s *Service) Create(ctx context.Context, in CreateInput) (Content, error) {
 	var fields []apperror.FieldError
-	title := strings.TrimSpace(in.Title)
-	switch {
-	case title == "":
-		fields = append(fields, apperror.FieldError{Field: "title", Code: "required"})
-	case utf8.RuneCountInString(title) > maxTitleRunes:
-		fields = append(fields, apperror.FieldError{Field: "title", Code: "max"})
-	case strings.ContainsRune(title, 0):
-		fields = append(fields, apperror.FieldError{Field: "title", Code: "format"})
-	}
-	switch {
-	case in.Slug == "":
-		fields = append(fields, apperror.FieldError{Field: "slug", Code: "required"})
-	case len(in.Slug) > maxSlugLength:
-		fields = append(fields, apperror.FieldError{Field: "slug", Code: "max"})
-	case !slugPattern.MatchString(in.Slug):
-		fields = append(fields, apperror.FieldError{Field: "slug", Code: "format"})
-	}
-	// PostgreSQL text cannot hold NUL; reject it instead of failing with 500.
-	if strings.ContainsRune(in.Body, 0) {
-		fields = append(fields, apperror.FieldError{Field: "body", Code: "format"})
-	}
+	title, code := checkTitle(in.Title)
+	fields = appendField(fields, "title", code)
+	fields = appendField(fields, "slug", checkSlug(in.Slug))
+	fields = appendField(fields, "body", checkBody(in.Body))
 	status := Status(in.Status)
 	if in.Status == "" {
 		status = StatusDraft
-	} else if !validStatus(status) {
-		fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
+	} else {
+		fields = appendField(fields, "status", checkStatus(in.Status))
 	}
 	if len(fields) > 0 {
 		return Content{}, invalid(fields)
@@ -70,6 +62,107 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Content, error) {
 		return Content{}, translate("create content", err)
 	}
 	return created, nil
+}
+
+// Update applies the sent fields with the same rules and codes as Create. At
+// least one field must be sent.
+func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Content, error) {
+	if !uuidPattern.MatchString(id) {
+		return Content{}, invalid([]apperror.FieldError{{Field: "id", Code: "uuid"}})
+	}
+	if in.Title == nil && in.Slug == nil && in.Body == nil && in.Status == nil {
+		return Content{}, invalid(nil)
+	}
+	var fields []apperror.FieldError
+	var params UpdateParams
+	if in.Title != nil {
+		title, code := checkTitle(*in.Title)
+		fields = appendField(fields, "title", code)
+		params.Title = &title
+	}
+	if in.Slug != nil {
+		fields = appendField(fields, "slug", checkSlug(*in.Slug))
+		params.Slug = in.Slug
+	}
+	if in.Body != nil {
+		fields = appendField(fields, "body", checkBody(*in.Body))
+		params.Body = in.Body
+	}
+	if in.Status != nil {
+		fields = appendField(fields, "status", checkStatus(*in.Status))
+		params.Status = in.Status
+	}
+	if len(fields) > 0 {
+		return Content{}, invalid(fields)
+	}
+	updated, err := s.repo.Update(ctx, strings.ToLower(id), params)
+	if err != nil {
+		return Content{}, translate("update content", err)
+	}
+	return updated, nil
+}
+
+// Delete soft-deletes the entry. A missing or already deleted entry is not found.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	if !uuidPattern.MatchString(id) {
+		return invalid([]apperror.FieldError{{Field: "id", Code: "uuid"}})
+	}
+	if err := s.repo.Delete(ctx, strings.ToLower(id)); err != nil {
+		return translate("delete content", err)
+	}
+	return nil
+}
+
+// The check functions hold the field rules shared by Create and Update. They
+// return an error code, or "" when the value is acceptable.
+
+// checkTitle returns the trimmed title that must be stored.
+func checkTitle(raw string) (title, code string) {
+	title = strings.TrimSpace(raw)
+	switch {
+	case title == "":
+		return title, "required"
+	case utf8.RuneCountInString(title) > maxTitleRunes:
+		return title, "max"
+	case strings.ContainsRune(title, 0):
+		return title, "format"
+	}
+	return title, ""
+}
+
+func checkSlug(slug string) string {
+	switch {
+	case slug == "":
+		return "required"
+	case len(slug) > maxSlugLength:
+		return "max"
+	case !slugPattern.MatchString(slug):
+		return "format"
+	}
+	return ""
+}
+
+// checkBody rejects NUL: PostgreSQL text cannot hold it, so reject instead of
+// failing with 500.
+func checkBody(body string) string {
+	if strings.ContainsRune(body, 0) {
+		return "format"
+	}
+	return ""
+}
+
+func checkStatus(status string) string {
+	if !validStatus(Status(status)) {
+		return "oneof"
+	}
+	return ""
+}
+
+func appendField(fields []apperror.FieldError, field, code string) []apperror.FieldError {
+	if code == "" {
+		return fields
+	}
+	return append(fields, apperror.FieldError{Field: field, Code: code})
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Content, error) {

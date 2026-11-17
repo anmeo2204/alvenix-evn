@@ -65,13 +65,33 @@ type ListResult struct {
 	TotalPages int
 }
 
+// UpdateParams are validated and normalized by Service.Update. A nil field is
+// not sent and keeps its stored value.
+type UpdateParams struct {
+	Title  *string
+	Slug   *string
+	Body   *string
+	Status *string
+}
+
+// Soft-deleted entries are invisible to every Repository method except Create,
+// which still reserves their slug.
 type Repository interface {
 	// Create inserts the entry. The database generates ID and both timestamps;
-	// the returned Content carries them. Returns ErrSlugExists on duplicate slug.
+	// the returned Content carries them. Returns ErrSlugExists on duplicate slug,
+	// including the slug of a soft-deleted entry.
 	Create(context.Context, Content) (Content, error)
-	// ByID returns ErrNotFound when no row matches.
+	// ByID returns ErrNotFound when no live row matches.
 	ByID(context.Context, string) (Content, error)
-	// List returns one page ordered by the sort field and order, with ID as
-	// tie-breaker in the same direction, plus the total count for the filter.
+	// List returns one page of live rows ordered by the sort field and order,
+	// with ID as tie-breaker in the same direction, plus the live total count
+	// for the filter.
 	List(context.Context, ListParams) (ListResult, error)
+	// Update changes only the non-nil fields of the live row, sets updated_at
+	// and returns the stored row. Returns ErrNotFound when no live row matches
+	// and ErrSlugExists when the slug belongs to another row.
+	Update(ctx context.Context, id string, p UpdateParams) (Content, error)
+	// Delete soft-deletes the live row without touching updated_at. Returns
+	// ErrNotFound when no live row matches.
+	Delete(ctx context.Context, id string) error
 }

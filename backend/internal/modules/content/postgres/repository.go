@@ -36,7 +36,29 @@ func (r *Repository) Create(ctx context.Context, c content.Content) (content.Con
 }
 
 func (r *Repository) ByID(ctx context.Context, id string) (content.Content, error) {
-	return scan(r.pool.QueryRow(ctx, `SELECT `+columns+` FROM contents WHERE id = $1`, id))
+	return scan(r.pool.QueryRow(ctx, `SELECT `+columns+` FROM contents WHERE id = $1 AND deleted_at IS NULL`, id))
+}
+
+// Update is one statement: COALESCE keeps every field the caller did not send,
+// and updated_at is set explicitly (there is no trigger). A slug equal to the
+// row's own slug is not a unique violation.
+func (r *Repository) Update(ctx context.Context, id string, p content.UpdateParams) (content.Content, error) {
+	return scan(r.pool.QueryRow(ctx,
+		`UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), `+
+			`status = COALESCE($5, status), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING `+columns,
+		id, p.Title, p.Slug, p.Body, p.Status))
+}
+
+// Delete only sets deleted_at; updated_at stays as it was.
+func (r *Repository) Delete(ctx context.Context, id string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return content.ErrNotFound
+	}
+	return nil
 }
 
 func (r *Repository) List(ctx context.Context, p content.ListParams) (content.ListResult, error) {
@@ -45,13 +67,13 @@ func (r *Repository) List(ctx context.Context, p content.ListParams) (content.Li
 		return content.ListResult{}, fmt.Errorf("unsupported sort %q order %q", p.Sort, p.Order)
 	}
 	// Both variants are fixed strings; only values are bound as parameters.
-	countSQL := `SELECT count(*) FROM contents`
-	listSQL := `SELECT ` + columns + ` FROM contents ORDER BY ` + order + ` LIMIT $1 OFFSET $2`
+	countSQL := `SELECT count(*) FROM contents WHERE deleted_at IS NULL`
+	listSQL := `SELECT ` + columns + ` FROM contents WHERE deleted_at IS NULL ORDER BY ` + order + ` LIMIT $1 OFFSET $2`
 	args := []any{p.PerPage, int64(p.Page-1) * int64(p.PerPage)}
 	var countArgs []any
 	if p.Status != "" {
-		countSQL = `SELECT count(*) FROM contents WHERE status = $1`
-		listSQL = `SELECT ` + columns + ` FROM contents WHERE status = $1 ORDER BY ` + order + ` LIMIT $2 OFFSET $3`
+		countSQL = `SELECT count(*) FROM contents WHERE deleted_at IS NULL AND status = $1`
+		listSQL = `SELECT ` + columns + ` FROM contents WHERE deleted_at IS NULL AND status = $1 ORDER BY ` + order + ` LIMIT $2 OFFSET $3`
 		countArgs = []any{string(p.Status)}
 		args = append(countArgs, args...)
 	}
