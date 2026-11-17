@@ -17,6 +17,7 @@ backend/
     api/                      composition root: config, pool, nối module, HTTP server, shutdown
     create-user/              CLI tạo user qua terminal tương tác
     cleanup-sessions/         CLI xóa session hết hạn, chạy tay
+    rbac-bootstrap/           CLI đồng bộ permission catalog và system roles, tùy chọn cấp admin; chạy tay, API không gọi
   internal/
     app/                      NewRouter: middleware chung, health/ready, gọi Register của từng module
     config/                   Load: đọc và kiểm tra biến môi trường
@@ -27,6 +28,8 @@ backend/
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
+      rbac/                   catalog 8 permission, ma trận system role, service bootstrap. Không import Gin/pgx. Chưa có route hay kiểm tra quyền
+        postgres/             adapter PostgreSQL: bootstrap trong một transaction
     platform/
       database/               Open: tạo pgxpool và Ping khi khởi động
       httpapi/                BindJSON, Success, Fail, Middleware (request ID, log, recovery), MethodNotAllowed
@@ -37,7 +40,7 @@ backend/
   scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Có hai module: `identity` và `content` (chi tiết ở [Content](content.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+Có ba module: `identity`, `content` (chi tiết ở [Content](content.md)) và `rbac` (mới có schema và bootstrap, xem mục RBAC bootstrap ở README gốc). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
 
 ### `internal/platform/` và `internal/shared/`
 
