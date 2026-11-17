@@ -16,7 +16,12 @@ import (
 // Pinger is the database capability needed by readiness.
 type Pinger interface{ Ping(context.Context) error }
 
-func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler) *gin.Engine {
+// Registrar mounts a module's routes on the /api/v1 group.
+type Registrar interface{ Register(*gin.RouterGroup) }
+
+// NewRouter registers health, identity and content routes. Further modules
+// pass as registrars; a nil registrar is skipped.
+func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler, registrars ...Registrar) *gin.Engine {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 	router.Use(httpapi.Middleware(logger))
@@ -48,6 +53,11 @@ func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth
 	}
 	if contents != nil {
 		contents.Register(api)
+	}
+	for _, registrar := range registrars {
+		if registrar != nil {
+			registrar.Register(api)
+		}
 	}
 	return router
 }
