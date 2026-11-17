@@ -33,6 +33,8 @@ Client không đặt được `id` và timestamp: field đó và mọi field JSO
 
 Tất cả route yêu cầu session. Không có session hoặc session hết hạn trả 401 `UNAUTHORIZED`. POST còn qua `CSRF()`: thiếu hoặc sai `X-CSRF-Token`, hoặc Origin khác `APP_ORIGIN`, trả 403 `FORBIDDEN`. Lỗi theo envelope ở [Hợp đồng HTTP](http.md).
 
+Mọi response của route Content, kể cả 401 và 403, có header `Cache-Control: no-store`.
+
 | Method | Path | Xác thực | Thành công | Lỗi |
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/contents` | `Auth()` rồi `CSRF()` | 201 `{"data": <content>}` | 400, 401, 403, 409 |

@@ -25,12 +25,20 @@ func New(service *content.Service, auth, csrf gin.HandlerFunc) *Handler {
 	return &Handler{service: service, auth: auth, csrf: csrf}
 }
 
+// noStore marks every Content response as uncacheable. It runs before auth and
+// csrf so their 401 and 403 responses carry the header too.
+func noStore(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Next()
+}
+
 // Register mounts /contents: reads use auth only, POST uses auth then csrf.
+// Every route starts with noStore.
 func (h *Handler) Register(api *gin.RouterGroup) {
-	read := api.Group("/contents", h.auth)
+	read := api.Group("/contents", noStore, h.auth)
 	read.GET("", h.list)
 	read.GET("/:id", h.get)
-	write := api.Group("/contents", h.auth, h.csrf)
+	write := api.Group("/contents", noStore, h.auth, h.csrf)
 	write.POST("", h.create)
 }
 

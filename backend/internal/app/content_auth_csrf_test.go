@@ -296,3 +296,45 @@ func TestContentCreateAndReadAuthenticated(t *testing.T) {
 		}
 	})
 }
+
+func requireAuthTestNoStore(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	if v := response.Header().Values("Cache-Control"); len(v) != 1 || v[0] != "no-store" {
+		t.Fatalf("Cache-Control=%q want [no-store] (status=%d)", v, response.Code)
+	}
+}
+
+func TestContentNoStoreUnauthenticated(t *testing.T) {
+	f := newAuthTestFixture(t)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/contents"},
+		{http.MethodGet, "/api/v1/contents/00000000-0000-4000-8000-000000000001"},
+		{http.MethodPost, "/api/v1/contents"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			response := f.do(tc.method, tc.path, authTestBody, nil, map[string]string{
+				"Origin": authTestOrigin, "Content-Type": "application/json",
+			})
+			requireAuthTestError(t, response, http.StatusUnauthorized, "UNAUTHORIZED")
+			requireAuthTestNoStore(t, response)
+		})
+	}
+}
+
+func TestContentNoStoreCSRFRejections(t *testing.T) {
+	f := newAuthTestFixture(t)
+	cookie, token := f.login(t)
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+	}{
+		{"missing X-CSRF-Token", map[string]string{"Origin": authTestOrigin, "Content-Type": "application/json"}},
+		{"wrong X-CSRF-Token", map[string]string{"Origin": authTestOrigin, "Content-Type": "application/json", "X-CSRF-Token": "wrong-" + token}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := f.do(http.MethodPost, "/api/v1/contents", authTestBody, cookie, tc.headers)
+			requireAuthTestError(t, response, http.StatusForbidden, "FORBIDDEN")
+			requireAuthTestNoStore(t, response)
+		})
+	}
+}
