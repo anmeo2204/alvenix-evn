@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +18,8 @@ import (
 )
 
 const maxBodyBytes = 1 << 20
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type Handler struct {
 	service *content.Service
@@ -233,6 +237,22 @@ func parseListQuery(q url.Values) (content.ListParams, error) {
 		// An empty status is invalid, not "no filter".
 		fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
 	}
+	// Only the first value of a repeated parameter counts (q.Get). An empty or
+	// malformed id is invalid, not "no filter"; an unknown valid id is not an
+	// error and simply matches nothing.
+	linkFilter := func(name string, dst *string) {
+		if !q.Has(name) {
+			return
+		}
+		value := q.Get(name)
+		if !uuidPattern.MatchString(value) {
+			fields = append(fields, apperror.FieldError{Field: name, Code: "uuid"})
+			return
+		}
+		*dst = strings.ToLower(value)
+	}
+	linkFilter("category_id", &params.CategoryID)
+	linkFilter("tag_id", &params.TagID)
 	if len(fields) > 0 {
 		err := apperror.New(apperror.Validation, "", nil)
 		err.Fields = fields
