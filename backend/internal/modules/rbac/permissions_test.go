@@ -5,10 +5,11 @@ import (
 	"testing"
 )
 
-func TestCatalogHasExactlyTheEightV1Permissions(t *testing.T) {
+func TestCatalogHasExactlyTheTwelveV1Permissions(t *testing.T) {
 	want := []Permission{
 		"content.read", "content.create", "content.update", "content.delete",
 		"roles.read", "roles.manage", "users.roles.read", "users.roles.manage",
+		"categories.read", "categories.manage", "tags.read", "tags.manage",
 	}
 	var got []Permission
 	seen := map[Permission]bool{}
@@ -33,6 +34,10 @@ func TestSystemRoleMatrix(t *testing.T) {
 	// columns: admin, editor, viewer
 	matrix := map[Permission][3]bool{
 		"content.read":       {true, true, true},
+		"categories.read":    {true, true, true},
+		"categories.manage":  {true, true, false},
+		"tags.read":          {true, true, true},
+		"tags.manage":        {true, true, false},
 		"content.create":     {true, true, false},
 		"content.update":     {true, true, false},
 		"content.delete":     {true, false, false},

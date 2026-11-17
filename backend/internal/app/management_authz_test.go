@@ -416,8 +416,8 @@ func TestManagementListPermissions(t *testing.T) {
 	requireAuthTestNoStore(t, response)
 	var raw []map[string]string
 	decodeAuthTestData(t, response, &raw)
-	if len(raw) != 8 {
-		t.Fatalf("%d permissions, want 8", len(raw))
+	if len(raw) != 12 {
+		t.Fatalf("%d permissions, want 12", len(raw))
 	}
 	var got []string
 	for _, item := range raw {
@@ -668,6 +668,20 @@ func TestManagementReplaceRolePermissions(t *testing.T) {
 	role = decodeRole(t, f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions", `{"permissions":[]}`))
 	if role.Permissions == nil || len(role.Permissions) != 0 {
 		t.Fatalf("empty list: %+v", role)
+	}
+}
+
+// TestManagementReplaceRolePermissionsAcceptsTaxonomyManage: the manage
+// permissions of taxonomy are ordinary catalog permissions; only roles.manage
+// and users.roles.manage are refused for custom roles.
+func TestManagementReplaceRolePermissionsAcceptsTaxonomyManage(t *testing.T) {
+	f := newMgmtAdminFixture(t)
+	response := f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions",
+		`{"permissions":["tags.manage","categories.manage"]}`)
+	requireAuthTestStatus(t, response, http.StatusOK)
+	role := decodeRole(t, response)
+	if !slices.Equal(role.Permissions, []string{"categories.manage", "tags.manage"}) {
+		t.Fatalf("permissions = %v, want categories.manage and tags.manage", role.Permissions)
 	}
 }
 
