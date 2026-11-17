@@ -1,6 +1,11 @@
 # SQL migrations
 
-`20261109000100_identity.sql` tạo users/sessions cho opaque-session identity.
+Ba migration hiện có:
+
+- `20261109000100_identity.sql`: bảng `users`/`sessions` cho opaque-session identity.
+- `20261114000100_content.sql`: bảng `contents` (Content v1).
+- `20261117000100_content_soft_delete.sql`: cột `deleted_at` cho soft delete (Content v2). Down bỏ cột và làm mất trạng thái xóa mềm. Hợp đồng route nằm ở [docs/content.md](../../docs/content.md).
+
 API không tự chạy migration. Không chạy Down trên database có dữ liệu.
 
 Từ `backend/`, sau khi export environment theo README gốc:

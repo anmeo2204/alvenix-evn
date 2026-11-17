@@ -29,10 +29,10 @@ Nối dây chỉ nằm ở `cmd/api/main.go` (tạo repository từ pool, tạo 
 Cả hai là method của `*identityhttp.Handler` và trả `gin.HandlerFunc`.
 
 - **Route đọc** (GET): chỉ `Auth()`. Trong `Register`, nhóm route đọc dùng `h.auth`. Không phiên, hết hạn hay user inactive trả 401. Principal vào `c.Request.Context()`.
-- **Route ghi** (POST, PUT, PATCH, DELETE): `Auth()` rồi `CSRF()`, đúng thứ tự (trong `Register`: `api.Group("/contents", h.auth, h.csrf)`), vì `CSRF()` đọc Principal do `Auth()` đặt. `CSRF()` kiểm tra đúng một header `X-CSRF-Token` khớp token của phiên (sai là 403 `CSRF validation failed`), rồi kiểm tra Origin theo `APP_ORIGIN` (sai là 403 `Origin not allowed`). Kiểm tra Origin đã nằm trong `CSRF()`; không gắn thêm `Origin()`.
+- **Route ghi** (POST, PUT, PATCH, DELETE): `Auth()` rồi `CSRF()`, đúng thứ tự (trong `Register`: `api.Group("/contents", noStore, h.auth, h.csrf)`), vì `CSRF()` đọc Principal do `Auth()` đặt. `CSRF()` kiểm tra đúng một header `X-CSRF-Token` khớp token của phiên (sai là 403 `CSRF validation failed`), rồi kiểm tra Origin theo `APP_ORIGIN` (sai là 403 `Origin not allowed`). Kiểm tra Origin đã nằm trong `CSRF()`; không gắn thêm `Origin()`.
 - `CSRF()` bỏ qua GET, HEAD, OPTIONS. Không đặt thao tác đổi dữ liệu trên các method này.
 - Lấy người gọi bằng `identity.PrincipalFromContext(c.Request.Context())`, trả `(identity.Principal, bool)`. Sau `Auth()` thì `ok` luôn true. Principal có `User.ID`, `User.Email`, `CSRFToken`, `ExpiresAt`, không có session token thô.
-- `Cache-Control: no-store` chỉ được gắn cho path `/api/v1/auth/`. Module cần chặn cache phản hồi thì tự đặt header trong handler.
+- `Cache-Control: no-store`: identity gắn cho path `/api/v1/auth/`. Module Content gắn cho mọi route `/contents` bằng middleware `noStore` trong `contenthttp/handler.go`, đứng đầu mỗi nhóm route và chạy trước `auth`/`csrf`, nên cả phản hồi 401 và 403 cũng có header. Module mới cần chặn cache phản hồi thì theo mẫu này.
 - `BindJSON` không giới hạn kích thước body. Handler ghi bọc `http.MaxBytesReader` trước khi bind: login dùng 16 KiB, content dùng `maxBodyBytes` (1 MiB). Body vượt giới hạn làm `BindJSON` trả 400.
 
 ## Migration theo module
@@ -123,7 +123,7 @@ func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, pre
 
 ## Module tham chiếu: content
 
-`backend/internal/modules/content/` là mẫu đầy đủ cho ba lớp. Chỉ có tạo, xem chi tiết và danh sách; hợp đồng route nằm ở [Content](content.md) và [Hợp đồng HTTP](http.md). Mọi tên `httpapi`, `apperror`, `identity` trong tài liệu này là API thật hiện tại.
+`backend/internal/modules/content/` là mẫu đầy đủ cho ba lớp. Có tạo, xem chi tiết, danh sách, cập nhật một phần (PATCH) và xóa mềm (DELETE); hợp đồng route nằm ở [Content](content.md) và [Hợp đồng HTTP](http.md). Mọi tên `httpapi`, `apperror`, `identity` trong tài liệu này là API thật hiện tại.
 
 | Lớp | File | Có gì đáng đối chiếu |
 | --- | --- | --- |
@@ -147,13 +147,23 @@ func New(service *content.Service, auth, csrf gin.HandlerFunc) *Handler {
 	return &Handler{service: service, auth: auth, csrf: csrf}
 }
 
-// Register mounts /contents: reads use auth only, POST uses auth then csrf.
+// noStore marks every Content response as uncacheable. It runs before auth and
+// csrf so their 401 and 403 responses carry the header too.
+func noStore(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Next()
+}
+
+// Register mounts /contents: reads use auth only, POST, PATCH and DELETE use
+// auth then csrf. Every route starts with noStore.
 func (h *Handler) Register(api *gin.RouterGroup) {
-	read := api.Group("/contents", h.auth)
+	read := api.Group("/contents", noStore, h.auth)
 	read.GET("", h.list)
 	read.GET("/:id", h.get)
-	write := api.Group("/contents", h.auth, h.csrf)
+	write := api.Group("/contents", noStore, h.auth, h.csrf)
 	write.POST("", h.create)
+	write.PATCH("/:id", h.update)
+	write.DELETE("/:id", h.delete)
 }
 ```
 
