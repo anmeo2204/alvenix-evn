@@ -245,6 +245,13 @@ httpapi.Success(c, http.StatusOK, input)
 Khi service trả lỗi, gọi `httpapi.Fail(c, err)` rồi `return`. Middleware xử lý
 mapping, ghi một error event và một access event, không log cause/panic value,
 request body, token, cookie, SQL hoặc credential. Không tự log cùng lỗi ở handler.
+Riêng error event của lỗi 500 không phải panic có thêm tối đa ba field chẩn đoán:
+`cause_type` (tên Go type của cause trong cùng chuỗi, vắng khi không có cause),
+`sqlstate` và `constraint` (chỉ khi chuỗi lỗi có `*pgconn.PgError`). `sqlstate`
+chỉ được ghi khi khớp `^[0-9A-Z]{5}$`, `constraint` khi khớp
+`^[a-z_][a-z0-9_]{0,62}$`; giá trị không khớp bị bỏ. Message, detail, hint, where,
+tên bảng/cột, SQL và `Error()` của cause không bao giờ được đọc hay log. Lỗi 4xx
+và panic không có ba field này.
 `Fail` dừng chuỗi handler; không cần gọi `c.Error` hoặc ghi JSON thêm lần nữa.
 
 `BindJSON` yêu cầu đúng một JSON value không null, xử lý syntax/type errors và
