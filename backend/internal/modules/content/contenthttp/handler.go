@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/modules/rbac"
+	"golang-core/backend/internal/modules/rbac/rbachttp"
 	"golang-core/backend/internal/platform/httpapi"
 	"golang-core/backend/internal/shared/apperror"
 )
@@ -19,11 +21,14 @@ type Handler struct {
 	service *content.Service
 	auth    gin.HandlerFunc
 	csrf    gin.HandlerFunc
+	authz   rbachttp.Authorizer
 }
 
 // New takes the session middleware from cmd/api: auth is Auth(), csrf is CSRF().
-func New(service *content.Service, auth, csrf gin.HandlerFunc) *Handler {
-	return &Handler{service: service, auth: auth, csrf: csrf}
+// authz decides the content.* permissions and is normally an
+// *rbac.AuthorizationService.
+func New(service *content.Service, auth, csrf gin.HandlerFunc, authz rbachttp.Authorizer) *Handler {
+	return &Handler{service: service, auth: auth, csrf: csrf, authz: authz}
 }
 
 // noStore marks every Content response as uncacheable. It runs before auth and
@@ -33,16 +38,22 @@ func noStore(c *gin.Context) {
 	c.Next()
 }
 
-// Register mounts /contents: reads use auth only, POST, PATCH and DELETE use
-// auth then csrf. Every route starts with noStore.
+// Register mounts /contents. Reads run noStore, auth, RequirePermission, then
+// the handler. POST, PATCH and DELETE run noStore, auth, csrf, RequirePermission,
+// then the handler, so CSRF and Origin are checked before the authorizer is
+// consulted and authorization runs before ID validation. Each RequirePermission
+// is built here, so a permission outside the catalog panics at startup.
 func (h *Handler) Register(api *gin.RouterGroup) {
-	read := api.Group("/contents", noStore, h.auth)
-	read.GET("", h.list)
-	read.GET("/:id", h.get)
-	write := api.Group("/contents", noStore, h.auth, h.csrf)
-	write.POST("", h.create)
-	write.PATCH("/:id", h.update)
-	write.DELETE("/:id", h.delete)
+	contents := api.Group("/contents", noStore, h.auth)
+	contents.GET("", h.require(rbac.ContentRead), h.list)
+	contents.GET("/:id", h.require(rbac.ContentRead), h.get)
+	contents.POST("", h.csrf, h.require(rbac.ContentCreate), h.create)
+	contents.PATCH("/:id", h.csrf, h.require(rbac.ContentUpdate), h.update)
+	contents.DELETE("/:id", h.csrf, h.require(rbac.ContentDelete), h.delete)
+}
+
+func (h *Handler) require(p rbac.Permission) gin.HandlerFunc {
+	return rbachttp.RequirePermission(h.authz, p)
 }
 
 // createRequest lists only the client-controlled fields, so id, timestamps and
