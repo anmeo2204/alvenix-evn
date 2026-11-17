@@ -122,8 +122,15 @@ goose -env=none status
 ```
 
 SQL đặt trong `backend/migrations/`. Migration `20261109000100_identity.sql`
-tạo users/sessions. Goose quản lý bảng version riêng. Không chạy Down trên
-database có dữ liệu; API không tự chạy migration.
+tạo users/sessions. Migration `20261117100100_rbac.sql` tạo bốn bảng RBAC
+`roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed
+dữ liệu). Goose quản lý bảng version riêng. Không chạy Down trên database dev
+hoặc database có dữ liệu; API không tự chạy migration.
+
+Ngoại lệ duy nhất cho Down: test integration RBAC
+(`internal/modules/rbac/postgres`) chạy Down của `20261117100100_rbac.sql` rồi Up
+lại, chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`
+đã được cấp phép, và drop schema đó khi xong. Test không tạo hay drop database.
 
 ## Chạy API, health và shutdown
 
@@ -325,7 +332,8 @@ go run ./cmd/create-user -email you@example.com
 `create-user` yêu cầu Terminal tương tác, hỏi password ẩn hai lần; không hỗ trợ
 password flag/stdin redirect, không có credential mặc định và không mở HTTP.
 Trùng email báo lỗi rõ ràng. Không log password/hash. Không chạy migration Down
-trên database có dữ liệu. Lệnh dọn session hết hạn thủ công:
+trên database dev hoặc database có dữ liệu (ngoại lệ test cô lập ở mục Goose).
+Lệnh dọn session hết hạn thủ công:
 
 ```sh
 go run ./cmd/cleanup-sessions
@@ -422,14 +430,17 @@ chỉ chạy khi export `IDENTITY_TEST_DATABASE_URL` tới database local riêng
 `golang_core_test` (không trỏ tới dev). Dùng prompt ẩn như DATABASE_URL; test URL
 không đưa vào command argument. Role test cần quyền CREATE schema trong database
 này. Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema test của nó;
-không reset public schema và không chạy migration Down. Không tự tạo database test.
+không reset public schema. Chỉ test RBAC chạy migration Down, và chỉ trong schema
+ngẫu nhiên đó (mục Goose CLI). Không tự tạo database test.
 
 ```sh
 go test -v ./internal/modules/identity/postgres -run TestPostgresIntegration
+go test -count=1 -v ./internal/modules/rbac/postgres -run Integration
 out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
+go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
 rm -rf "$out_dir"
 ```
 
@@ -440,6 +451,37 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 [Argon2id API](https://pkg.go.dev/golang.org/x/crypto/argon2),
 [Go cookie](https://pkg.go.dev/net/http#Cookie),
 [terminal password](https://pkg.go.dev/golang.org/x/term#ReadPassword).
+
+## RBAC bootstrap (`cmd/rbac-bootstrap`)
+
+Migration RBAC chỉ tạo schema. Permission catalog v1 (8 permission) và ba system role
+`admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
+CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
+tự chạy bootstrap khi khởi động, không có HTTP endpoint bootstrap, và chưa có kiểm tra
+quyền nào dùng các bảng này. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
+
+```sh
+# Chỉ đồng bộ catalog và system roles; không user nào được gán role:
+go run ./cmd/rbac-bootstrap
+# Đồng bộ rồi cấp system role admin cho đúng một user đã có và đang active:
+go run ./cmd/rbac-bootstrap -admin-email you@example.com
+```
+
+`--admin-email` cũng được nhận. Email được trim và lowercase giống `create-user`, nên
+`"  You@Example.COM "` tìm đúng user `you@example.com`. Giá trị rỗng hoặc đối số thừa
+in usage và trả mã 1.
+
+- Mọi bước chạy trong một transaction. Email không thuộc user nào hoặc user inactive:
+  CLI báo lỗi, trả mã 1 và rollback cả phần đồng bộ, nên một database chưa seed vẫn
+  trống. Thành công trả mã 0.
+- Idempotent: tạo permission và role còn thiếu, đưa `role_permissions` của ba system
+  role về đúng ma trận (thêm thiếu, bỏ thừa, kể cả khi bị sửa tay). Chạy lại không tạo
+  bản ghi trùng; cấp admin cho user đã có admin là no-op.
+- Không đụng custom role hay mapping của chúng, và không xóa permission ngoài catalog.
+  Nếu đã có role không phải system mang tên `admin`, `editor` hoặc `viewer` (không phân
+  biệt hoa thường), CLI báo lỗi, rollback và không sửa role đó.
+- Không có `-admin-email` thì `user_roles` không bị đọc hay ghi. Chỉ user được chỉ định
+  nhận role `admin`; không tạo user, không in password, session hay secret.
 
 ## CI và smoke test PostgreSQL
 
@@ -476,7 +518,7 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - SIGTERM shutdown thành công với exit code 0.
 
 Script tự dừng API và drop đúng schema của lượt chạy trong bước cleanup, kể cả
-khi kiểm tra thất bại; không chạy migration Down hay reset public schema.
+khi kiểm tra thất bại; smoke không chạy migration Down và không reset public schema.
 Nếu process bị SIGKILL hoặc máy tắt đột ngột, cleanup không thể chạy; kiểm tra
 schema có prefix `core_smoke_` trong database test trước khi dọn thủ công.
 Thông báo lỗi không in raw driver/HTTP/process output để tránh lộ credential/token.
