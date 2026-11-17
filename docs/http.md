@@ -14,8 +14,17 @@ Prefix hiện tại: `/api/v1`.
 | POST | `/api/v1/contents` | session, CSRF, Origin | 201 `{"data": <content>}` |
 | GET | `/api/v1/contents/:id` | session cookie | 200 `{"data": <content>}` |
 | GET | `/api/v1/contents` | session cookie | 200 `{"data":{"items","pagination"}}` |
+| PATCH | `/api/v1/contents/:id` | session, CSRF, Origin | 200 `{"data": <content>}` |
+| DELETE | `/api/v1/contents/:id` | session, CSRF, Origin | 204, không body |
+| GET | `/api/v1/permissions`, `/api/v1/roles` | session, `roles.read` | 200 `{"data": [...]}` |
+| POST | `/api/v1/roles` | session, CSRF, Origin, `roles.manage` | 201 `{"data": <role>}` |
+| PATCH | `/api/v1/roles/:id` | session, CSRF, Origin, `roles.manage` | 200 `{"data": <role>}` |
+| DELETE | `/api/v1/roles/:id` | session, CSRF, Origin, `roles.manage` | 204, không body |
+| PUT | `/api/v1/roles/:id/permissions` | session, CSRF, Origin, `roles.manage` | 200 `{"data": <role>}` |
+| GET | `/api/v1/users/:id/roles` | session, `users.roles.read` | 200 `{"data": [<role>]}` |
+| PUT | `/api/v1/users/:id/roles` | session, CSRF, Origin, `users.roles.manage` | 200 `{"data": [<role>]}` |
 
-Không có đăng ký công khai, không có RBAC. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content nằm ở [Content](content.md).
+Không có đăng ký công khai. Route Content và tám route RBAC đều đòi permission: thiếu quyền trả 403 `FORBIDDEN`, lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR`. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content nằm ở [Content](content.md), role và permission nằm ở [RBAC](rbac.md).
 
 Route không tồn tại trả 404 `NOT_FOUND`. Method không hỗ trợ trên route tồn tại trả 405 `METHOD_NOT_ALLOWED`.
 

@@ -285,9 +285,16 @@ func (db *mgmtDB) ReplaceUserRoles(_ context.Context, userID string, roleIDs []s
 
 func (db *mgmtDB) ActiveAdminCount(context.Context) (int, error) {
 	db.record("ActiveAdminCount")
+	// The admin role is the system role named admin, so a test may re-key it.
+	adminID := mgmtAdminRole
+	for id, r := range db.roles {
+		if r.IsSystem && strings.EqualFold(r.Name, "admin") {
+			adminID = id
+		}
+	}
 	n := 0
 	for user, roles := range db.userRoles {
-		if db.users[user] && roles[mgmtAdminRole] {
+		if db.users[user] && roles[adminID] {
 			n++
 		}
 	}
