@@ -1,12 +1,12 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API v1 chỉ có ba thao tác: tạo, xem chi tiết và xem danh sách. Chưa có sửa, xóa, publish workflow, tìm kiếm, phân quyền hay màn hình trong `admin/`. Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm, phân quyền hay màn hình trong `admin/`. Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Package
 
 | Package | Nội dung |
 | --- | --- |
-| `content` | `Content`, `Status`, `ListParams`, `ListResult`, `Repository` (`Create`, `ByID`, `List`), `ErrNotFound`, `ErrSlugExists`, `Service` (kiểm tra và chuẩn hóa input, dịch sentinel sang `*apperror.Error`). Không import Gin, pgx, `net/http` hay identity |
+| `content` | `Content`, `Status`, `ListParams`, `ListResult`, `UpdateParams`, `Repository` (`Create`, `ByID`, `List`, `Update`, `Delete`), `ErrNotFound`, `ErrSlugExists`, `Service` (kiểm tra và chuẩn hóa input, dịch sentinel sang `*apperror.Error`). Không import Gin, pgx, `net/http` hay identity |
 | `content/postgres` | `New(pool)`. SQL tham số hóa, map lỗi pgx sang sentinel |
 | `content/contenthttp` | `New(service, auth, csrf)` và `Register(api)`. `auth` và `csrf` là `gin.HandlerFunc` do `cmd/api` truyền vào từ `Auth()` và `CSRF()`; package không import identity |
 
@@ -14,7 +14,7 @@ Nối dây ở `cmd/api/main.go` (`contentpg.New(pool)` → `content.NewService`
 
 ## Dữ liệu
 
-Bảng `contents` (migration `backend/migrations/20261114000100_content.sql`):
+Bảng `contents` (migration `backend/migrations/20261114000100_content.sql`, cột `deleted_at` thêm bởi `20261117000100_content_soft_delete.sql`):
 
 | Cột | Kiểu | Ràng buộc |
 | --- | --- | --- |
@@ -24,14 +24,19 @@ Bảng `contents` (migration `backend/migrations/20261114000100_content.sql`):
 | `body` | `text` | mặc định `''` |
 | `status` | `text` | `draft` (mặc định) hoặc `published` (CHECK `contents_status_check`) |
 | `created_at`, `updated_at` | `timestamptz` | mặc định `now()` |
+| `deleted_at` | `timestamptz` | NULL; khác NULL nghĩa là đã xóa mềm. Không có trong `Content` và không bao giờ có trong response |
 
-Index `contents_status_created_at_idx (status, created_at DESC, id DESC)` hỗ trợ lọc theo status với sort mặc định. Down chỉ `DROP TABLE contents`; không chạy trên database có dữ liệu.
+Index `contents_status_created_at_idx (status, created_at DESC, id DESC)` hỗ trợ lọc theo status với sort mặc định. Down của migration đầu chỉ `DROP TABLE contents`; không chạy trên database có dữ liệu.
 
-Client không đặt được `id` và timestamp: field đó và mọi field JSON lạ bị bỏ qua. Timestamp trả về dạng RFC 3339 UTC.
+Migration `20261117000100_content_soft_delete.sql`: Up `ALTER TABLE contents ADD COLUMN deleted_at timestamptz NULL`; Down `ALTER TABLE contents DROP COLUMN deleted_at`. Up giữ nguyên mọi dòng hiện có với `deleted_at = NULL`. Không có trigger: `updated_at` do câu `UPDATE` của PATCH đặt. Ràng buộc `contents_slug_key` và index trên giữ nguyên.
+
+**Giới hạn của Down:** xóa cột `deleted_at` làm mất trạng thái xóa mềm, nên mọi bản ghi đã xóa mềm xuất hiện lại như bản ghi bình thường (các cột v1 giữ nguyên). Vì vậy không chạy Down trên database có dữ liệu thật; nếu buộc phải chạy, sao lưu và ghi lại id các bản ghi đã xóa trước.
+
+Client không đặt được `id`, timestamp và `deleted_at`: các field đó và mọi field JSON lạ bị bỏ qua, kể cả trong PATCH. Timestamp trả về dạng RFC 3339 UTC.
 
 ## Route
 
-Tất cả route yêu cầu session. Không có session hoặc session hết hạn trả 401 `UNAUTHORIZED`. POST còn qua `CSRF()`: thiếu hoặc sai `X-CSRF-Token`, hoặc Origin khác `APP_ORIGIN`, trả 403 `FORBIDDEN`. Lỗi theo envelope ở [Hợp đồng HTTP](http.md).
+Tất cả route yêu cầu session. Không có session hoặc session hết hạn trả 401 `UNAUTHORIZED`. POST, PATCH và DELETE còn qua `CSRF()`: thiếu hoặc sai `X-CSRF-Token`, hoặc Origin khác `APP_ORIGIN`, trả 403 `FORBIDDEN`. Lỗi theo envelope ở [Hợp đồng HTTP](http.md).
 
 Mọi response của route Content, kể cả 401 và 403, có header `Cache-Control: no-store`.
 
@@ -39,6 +44,8 @@ Mọi response của route Content, kể cả 401 và 403, có header `Cache-Con
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/contents` | `Auth()` rồi `CSRF()` | 201 `{"data": <content>}` | 400, 401, 403, 409 |
 | GET | `/api/v1/contents/:id` | `Auth()` | 200 `{"data": <content>}` | 400, 401, 404 |
+| PATCH | `/api/v1/contents/:id` | `Auth()` rồi `CSRF()` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409 |
+| DELETE | `/api/v1/contents/:id` | `Auth()` rồi `CSRF()` | 204, không có body | 400, 401, 403, 404 |
 | GET | `/api/v1/contents` | `Auth()` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401 |
 
 Content:
@@ -62,7 +69,59 @@ JSON hỏng hoặc sai kiểu cũng là 400 (sai kiểu có code `type`). Slug �
 
 ### GET `/:id`
 
-`id` phải đúng dạng UUID `8-4-4-4-12` (hoa hay thường đều nhận), nếu không trả 400 với `details[].field = "id"`, code `uuid`. Không có bản ghi trả 404 `NOT_FOUND`.
+`id` phải đúng dạng UUID `8-4-4-4-12` (hoa hay thường đều nhận), nếu không trả 400 với `details[].field = "id"`, code `uuid`. Không có bản ghi, hoặc bản ghi đã xóa mềm, trả 404 `NOT_FOUND`.
+
+### PATCH `/:id`
+
+Cập nhật từng phần. Body là JSON object với bất kỳ field nào trong `title`, `slug`, `body`, `status`, tối đa 1 MiB. Field vắng giữ nguyên giá trị đang lưu. Mỗi field gửi lên theo đúng quy tắc và code lỗi của POST (bảng POST ở trên; `title` được trim trước khi lưu). Khác POST: `status` gửi lên là `""` bị từ chối `oneof` (POST coi `""` là vắng và dùng `draft`).
+
+| Tình huống | Kết quả |
+| --- | --- |
+| Gửi `"body": ""` | 200, body được đặt thành chuỗi rỗng |
+| Field là JSON `null` (`title`, `slug`, `body` hoặc `status`) | 400 `VALIDATION_ERROR`, `details[].field` là tên field, code `required`. Không có nghĩa "xóa giá trị" |
+| Không có field nào cập nhật được (`{}`, hoặc chỉ `id`, `created_at`, `updated_at`, `deleted_at`, field lạ) | 400 `VALIDATION_ERROR`, không có `details` |
+| Field sai kiểu JSON | 400, `details[].field` là tên field, code `type` |
+| JSON hỏng, không phải object, `null` ở gốc, vượt 1 MiB | 400 `VALIDATION_ERROR` |
+| `id` không đúng dạng UUID | 400, field `id`, code `uuid` |
+| `slug` trùng bản ghi khác, kể cả bản ghi đã xóa mềm | 409 `CONFLICT` |
+| `slug` bằng slug hiện tại của chính bản ghi đó | 200, không phải xung đột |
+| Không có bản ghi hoặc bản ghi đã xóa mềm | 404 `NOT_FOUND` |
+
+PATCH hợp lệ luôn đặt `updated_at = now()`, kể cả khi giá trị gửi lên bằng giá trị cũ, và không đổi `id`, `created_at`. PATCH bị từ chối (400, 404, 409) không đổi dòng nào, `updated_at` giữ nguyên. Response 200 là content đã cập nhật, không có `deleted_at`.
+
+Request và response:
+
+```http
+PATCH /api/v1/contents/123e4567-e89b-42d3-a456-426614174000
+X-CSRF-Token: <token>
+Content-Type: application/json
+
+{"title":"  New title  ","body":""}
+```
+
+```json
+{"data":{"id":"123e4567-e89b-42d3-a456-426614174000","title":"New title","slug":"my-first-post","body":"","status":"draft","created_at":"2026-11-14T12:00:00Z","updated_at":"2026-11-17T06:30:00Z"}}
+```
+
+Lỗi `null`:
+
+```json
+{"error":{"code":"VALIDATION_ERROR","message":"Request validation failed","details":[{"field":"title","code":"required"}]},"request_id":"server-generated-id"}
+```
+
+### DELETE `/:id`
+
+Xóa mềm: đặt `deleted_at = now()`, không xóa dòng khỏi bảng và không đổi `updated_at` hay `created_at`. Trả 204 không có body. Không có bản ghi hoặc bản ghi đã xóa mềm (kể cả gọi DELETE lần thứ hai) trả 404 `NOT_FOUND`. `id` sai dạng trả 400 như GET.
+
+```http
+DELETE /api/v1/contents/123e4567-e89b-42d3-a456-426614174000
+X-CSRF-Token: <token>
+```
+
+Sau khi xóa mềm:
+
+- GET `/:id` và PATCH trả 404; GET danh sách không có bản ghi đó, và `total`, `total_pages` chỉ đếm bản ghi chưa xóa (có hoặc không có `status`).
+- Slug vẫn bị giữ: POST hoặc PATCH dùng slug đó trả 409, vì `contents_slug_key` vẫn áp dụng cho dòng đã xóa mềm. Chưa có khôi phục hay xóa vĩnh viễn; muốn dùng lại slug phải xử lý trực tiếp trong database.
 
 ### GET danh sách
 
@@ -88,10 +147,14 @@ Thứ tự luôn thêm `id` cùng chiều với `order` làm tie-breaker, nên d
 
 ## SQL
 
-Mọi giá trị (id, status, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repository.go`, khóa là cặp `(sort, order)` đã qua service; cặp ngoài bảng trả lỗi, không ghép chuỗi của client vào SQL. `COUNT(*)` và truy vấn trang chạy là hai câu riêng với cùng điều kiện lọc, không trong một transaction, nên `total` có thể lệch một chút nếu có ghi đồng thời.
+Mọi giá trị (id, status, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mọi truy vấn đọc và ghi trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
+
+PATCH là một câu: `UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), status = COALESCE($5, status), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING ...`. Field vắng truyền NULL nên giữ giá trị cũ; `body` rỗng là giá trị khác NULL nên được ghi. Không có dòng trả `ErrNotFound`. DELETE là `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`; 0 dòng bị ảnh hưởng trả `ErrNotFound`.
+
+Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repository.go`, khóa là cặp `(sort, order)` đã qua service; cặp ngoài bảng trả lỗi, không ghép chuỗi của client vào SQL. `COUNT(*)` và truy vấn trang chạy là hai câu riêng với cùng điều kiện lọc, không trong một transaction, nên `total` có thể lệch một chút nếu có ghi đồng thời.
 
 ## Test
 
-- `go test ./internal/modules/content/...`: service (repository giả) và `contenthttp` (`httptest`, `Auth()`/`CSRF()` giả). Không cần database.
-- `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory). Phủ: chưa đăng nhập thì GET/POST trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST trả 403 và không tạo gì; POST hợp lệ trả 201, rồi list và GET theo id trả 200. Không cần database.
-- `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Không đặt biến này thì test skip.
+- `go test ./internal/modules/content/...`: service (repository giả, có xóa mềm) và `contenthttp` (`httptest`, `Auth()`/`CSRF()` giả). Phủ cả PATCH (cập nhật từng phần, `body` rỗng, `null`, payload không có field, code lỗi như POST, 404, 409, id sai, body quá 1 MiB) và DELETE (204 không body, DELETE lần hai 404, GET/list không còn bản ghi, slug vẫn bị giữ), cùng `Cache-Control: no-store` trên mọi response. Không cần database.
+- `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory). Phủ: chưa đăng nhập thì GET/POST/PATCH/DELETE trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST, PATCH và DELETE trả 403 và không đổi gì; POST hợp lệ trả 201, rồi list và GET theo id trả 200; PATCH hợp lệ trả 200, DELETE trả 204, sau đó GET theo id và list không còn bản ghi. Không cần database.
+- `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Phần v2: PATCH từng phần (`updated_at` tăng, `created_at` giữ nguyên, `body` rỗng), PATCH 404 trên bản ghi thiếu hoặc đã xóa mềm, PATCH 409 (slug của dòng khác hoặc dòng đã xóa mềm) mà không đổi dòng, slug của chính dòng không xung đột, DELETE đặt `deleted_at` nhưng dòng còn trong bảng và `updated_at`/`created_at` giữ nguyên, DELETE lần hai 404, `ByID`/List/count loại bản ghi đã xóa (có và không có `status`), Create với slug đã xóa mềm trả `ErrSlugExists`, và migration soft delete: áp migration đầu, thêm dữ liệu, Up giữ dữ liệu với `deleted_at = NULL`, xóa mềm một dòng, Down giữ nguyên các cột v1 và dòng đã xóa hiện lại. Không đặt biến này thì test skip.

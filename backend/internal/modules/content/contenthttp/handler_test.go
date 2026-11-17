@@ -31,9 +31,66 @@ var uuidShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 type memoryRepo struct {
 	items    []content.Content
+	deleted  map[string]bool // soft-deleted IDs; their slugs stay reserved
 	lastList content.ListParams
 	listed   bool
 	creates  int
+	updates  int
+	deletes  int
+}
+
+var updatedAt = time.Date(2026, 11, 20, 8, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+
+func (r *memoryRepo) live(id string) int {
+	for i, c := range r.items {
+		if c.ID == id && !r.deleted[id] {
+			return i
+		}
+	}
+	return -1
+}
+
+func (r *memoryRepo) Update(_ context.Context, id string, p content.UpdateParams) (content.Content, error) {
+	r.updates++
+	i := r.live(id)
+	if i < 0 {
+		return content.Content{}, content.ErrNotFound
+	}
+	if p.Slug != nil {
+		for j, other := range r.items {
+			if j != i && other.Slug == *p.Slug {
+				return content.Content{}, content.ErrSlugExists
+			}
+		}
+	}
+	c := r.items[i]
+	if p.Title != nil {
+		c.Title = *p.Title
+	}
+	if p.Slug != nil {
+		c.Slug = *p.Slug
+	}
+	if p.Body != nil {
+		c.Body = *p.Body
+	}
+	if p.Status != nil {
+		c.Status = content.Status(*p.Status)
+	}
+	c.UpdatedAt = updatedAt
+	r.items[i] = c
+	return c, nil
+}
+
+func (r *memoryRepo) Delete(_ context.Context, id string) error {
+	r.deletes++
+	if r.live(id) < 0 {
+		return content.ErrNotFound
+	}
+	if r.deleted == nil {
+		r.deleted = map[string]bool{}
+	}
+	r.deleted[id] = true
+	return nil
 }
 
 func (r *memoryRepo) Create(_ context.Context, c content.Content) (content.Content, error) {
@@ -51,10 +108,8 @@ func (r *memoryRepo) Create(_ context.Context, c content.Content) (content.Conte
 	return c, nil
 }
 func (r *memoryRepo) ByID(_ context.Context, id string) (content.Content, error) {
-	for _, c := range r.items {
-		if c.ID == id {
-			return c, nil
-		}
+	if i := r.live(id); i >= 0 {
+		return r.items[i], nil
 	}
 	return content.Content{}, content.ErrNotFound
 }
@@ -62,7 +117,7 @@ func (r *memoryRepo) List(_ context.Context, p content.ListParams) (content.List
 	r.lastList, r.listed = p, true
 	var matching []content.Content
 	for _, c := range r.items {
-		if p.Status == "" || c.Status == p.Status {
+		if !r.deleted[c.ID] && (p.Status == "" || c.Status == p.Status) {
 			matching = append(matching, c)
 		}
 	}
@@ -150,6 +205,8 @@ func TestRoutesRequireSession(t *testing.T) {
 		{"GET", "/api/v1/contents", ""},
 		{"GET", "/api/v1/contents/" + existingID, ""},
 		{"POST", "/api/v1/contents", `{"title":"t","slug":"new"}`},
+		{"PATCH", "/api/v1/contents/" + existingID, `{"title":"t"}`},
+		{"DELETE", "/api/v1/contents/" + existingID, ""},
 	} {
 		// Without a session even a valid CSRF pair gets 401, not 403.
 		got := do(router, tc.method, tc.path, tc.body, map[string]string{"X-CSRF-Token": csrfToken, "Origin": testOrigin})
@@ -158,7 +215,7 @@ func TestRoutesRequireSession(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, got.status, got.raw)
 		}
 	}
-	if repo.creates != 0 || repo.listed {
+	if repo.creates != 0 || repo.updates != 0 || repo.deletes != 0 || repo.listed {
 		t.Fatal("unauthenticated request reached the repository")
 	}
 }
@@ -468,6 +525,8 @@ func TestCacheControlNoStoreOnAuthRejections(t *testing.T) {
 		{"GET", "/api/v1/contents"},
 		{"GET", "/api/v1/contents/" + existingID},
 		{"POST", "/api/v1/contents"},
+		{"PATCH", "/api/v1/contents/" + existingID},
+		{"DELETE", "/api/v1/contents/" + existingID},
 	} {
 		requireNoStore(t, "401 "+tc.method+" "+tc.path, do(router, tc.method, tc.path, "", nil), http.StatusUnauthorized)
 	}
@@ -475,4 +534,351 @@ func TestCacheControlNoStoreOnAuthRejections(t *testing.T) {
 	requireNoStore(t, "403 missing csrf", do(router, "POST", "/api/v1/contents", `{"title":"t","slug":"s"}`, missing), http.StatusForbidden)
 	wrong := map[string]string{"X-Test-Session": "ok", "Origin": testOrigin, "X-CSRF-Token": "other"}
 	requireNoStore(t, "403 wrong csrf", do(router, "POST", "/api/v1/contents", `{"title":"t","slug":"s"}`, wrong), http.StatusForbidden)
+}
+
+func patch(router *gin.Engine, id, body string) reply {
+	return do(router, http.MethodPatch, "/api/v1/contents/"+id, body, writeHeaders)
+}
+
+func remove(router *gin.Engine, id string) reply {
+	return do(router, http.MethodDelete, "/api/v1/contents/"+id, "", writeHeaders)
+}
+
+const (
+	oldCreated = "2026-01-02T03:04:05Z"
+	oldUpdated = "2026-01-03T03:04:05Z"
+)
+
+// withEntry returns a repository holding one live entry with id existingID.
+func withEntry() *memoryRepo {
+	return &memoryRepo{items: []content.Content{{
+		ID: existingID, Title: "Old title", Slug: "old-slug", Body: "old body", Status: content.StatusDraft,
+		CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 3, 3, 4, 5, 0, time.UTC),
+	}}}
+}
+
+func TestPatchPartialUpdateKeepsAbsentFields(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"title":         {`{"title":"  New title  "}`, `{"data":{"id":"` + existingID + `","title":"New title","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"slug":          {`{"slug":"new-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"new-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"empty body":    {`{"body":""}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"status":        {`{"status":"published"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"published","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"own slug":      {`{"slug":"old-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"all fields":    {`{"title":"T","slug":"s","body":"b","status":"published"}`, `{"data":{"id":"` + existingID + `","title":"T","slug":"s","body":"b","status":"published","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"upper-case id": {`{"title":"T2"}`, `{"data":{"id":"` + existingID + `","title":"T2","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id := existingID
+			if name == "upper-case id" {
+				id = strings.ToUpper(existingID)
+			}
+			got := patch(newRouter(withEntry()), id, tc.body)
+			requireNoStore(t, name, got, http.StatusOK)
+			if got.raw != tc.want {
+				t.Fatalf("got  %s\nwant %s", got.raw, tc.want)
+			}
+			if strings.Contains(got.raw, "deleted_at") {
+				t.Fatal("response exposes deleted_at")
+			}
+		})
+	}
+}
+
+func TestPatchPersistsAndIsVisibleToGet(t *testing.T) {
+	router := newRouter(withEntry())
+	if got := patch(router, existingID, `{"title":"Changed","body":""}`); got.status != 200 {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	got := do(router, "GET", "/api/v1/contents/"+existingID, "", readHeaders)
+	var body struct{ Data map[string]any }
+	got.decode(t, &body)
+	if body.Data["title"] != "Changed" || body.Data["body"] != "" || body.Data["slug"] != "old-slug" || body.Data["created_at"] != oldCreated || body.Data["updated_at"] == oldUpdated {
+		t.Fatalf("%v", body.Data)
+	}
+}
+
+func TestPatchIgnoresClientControlledFields(t *testing.T) {
+	repo := withEntry()
+	got := patch(newRouter(repo), existingID, `{"id":"ffffffff-ffff-4fff-8fff-ffffffffffff","created_at":"2001-01-01T00:00:00Z","updated_at":"2001-01-01T00:00:00Z","deleted_at":"2001-01-01T00:00:00Z","extra":{"x":[1]},"title":"Kept"}`)
+	if got.status != 200 {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	c := repo.items[0]
+	if c.ID != existingID || c.Title != "Kept" || c.CreatedAt.Year() != 2026 || c.UpdatedAt != updatedAt || repo.deleted[existingID] {
+		t.Fatalf("client fields leaked into the entry: %+v deleted=%v", c, repo.deleted)
+	}
+	// Still visible: deleted_at in the payload must not delete the entry.
+	if got := do(newRouter(repo), "GET", "/api/v1/contents/"+existingID, "", readHeaders); got.status != 200 {
+		t.Fatalf("entry disappeared: %d", got.status)
+	}
+}
+
+func TestPatchRejectsNull(t *testing.T) {
+	for _, field := range []string{"title", "slug", "body", "status"} {
+		t.Run(field, func(t *testing.T) {
+			repo := withEntry()
+			got := patch(newRouter(repo), existingID, `{"`+field+`":null}`)
+			code, details := got.errorBody(t)
+			if got.status != 400 || code != "VALIDATION_ERROR" || !reflect.DeepEqual(details, []apperror.FieldError{{Field: field, Code: "required"}}) || repo.updates != 0 {
+				t.Fatalf("%d %s", got.status, got.raw)
+			}
+			requireNoStore(t, field, got, http.StatusBadRequest)
+		})
+	}
+	// A null next to a valid field still rejects the whole request.
+	repo := withEntry()
+	got := patch(newRouter(repo), existingID, `{"title":"fine","slug":null,"status":null}`)
+	_, details := got.errorBody(t)
+	if got.status != 400 || !reflect.DeepEqual(details, []apperror.FieldError{{Field: "slug", Code: "required"}, {Field: "status", Code: "required"}}) || repo.updates != 0 || repo.items[0].Title != "Old title" {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+}
+
+func TestPatchRequiresUpdatableField(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty object":    `{}`,
+		"only id":         `{"id":"ffffffff-ffff-4fff-8fff-ffffffffffff"}`,
+		"only timestamps": `{"created_at":"2001-01-01T00:00:00Z","updated_at":"2001-01-01T00:00:00Z"}`,
+		"only deleted_at": `{"deleted_at":"2001-01-01T00:00:00Z"}`,
+		"only unknown":    `{"extra":{"x":[1]},"foo":"bar"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := withEntry()
+			got := patch(newRouter(repo), existingID, body)
+			code, details := got.errorBody(t)
+			if got.status != 400 || code != "VALIDATION_ERROR" || len(details) != 0 || repo.updates != 0 {
+				t.Fatalf("%d %s", got.status, got.raw)
+			}
+		})
+	}
+}
+
+func TestPatchValidation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body   string
+		fields []apperror.FieldError
+	}{
+		"empty title":       {`{"title":""}`, []apperror.FieldError{{Field: "title", Code: "required"}}},
+		"blank title":       {`{"title":" \t "}`, []apperror.FieldError{{Field: "title", Code: "required"}}},
+		"256 char title":    {`{"title":"` + strings.Repeat("x", 256) + `"}`, []apperror.FieldError{{Field: "title", Code: "max"}}},
+		"NUL in title":      {`{"title":"a\u0000b"}`, []apperror.FieldError{{Field: "title", Code: "format"}}},
+		"empty slug":        {`{"slug":""}`, []apperror.FieldError{{Field: "slug", Code: "required"}}},
+		"slug uppercase":    {`{"slug":"Abc"}`, []apperror.FieldError{{Field: "slug", Code: "format"}}},
+		"slug underscore":   {`{"slug":"a_b"}`, []apperror.FieldError{{Field: "slug", Code: "format"}}},
+		"slug too long":     {`{"slug":"` + strings.Repeat("a", 256) + `"}`, []apperror.FieldError{{Field: "slug", Code: "max"}}},
+		"NUL in body":       {`{"body":"\u0000"}`, []apperror.FieldError{{Field: "body", Code: "format"}}},
+		"bad status":        {`{"status":"archived"}`, []apperror.FieldError{{Field: "status", Code: "oneof"}}},
+		"empty status":      {`{"status":""}`, []apperror.FieldError{{Field: "status", Code: "oneof"}}},
+		"title wrong type":  {`{"title":123}`, []apperror.FieldError{{Field: "title", Code: "type"}}},
+		"slug wrong type":   {`{"slug":true}`, []apperror.FieldError{{Field: "slug", Code: "type"}}},
+		"body wrong type":   {`{"body":["x"]}`, []apperror.FieldError{{Field: "body", Code: "type"}}},
+		"status wrong type": {`{"status":{"a":1}}`, []apperror.FieldError{{Field: "status", Code: "type"}}},
+		"several":           {`{"title":"","slug":"A","status":"x"}`, []apperror.FieldError{{Field: "title", Code: "required"}, {Field: "slug", Code: "format"}, {Field: "status", Code: "oneof"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := withEntry()
+			got := patch(newRouter(repo), existingID, tc.body)
+			code, details := got.errorBody(t)
+			if got.status != 400 || code != "VALIDATION_ERROR" || !reflect.DeepEqual(details, tc.fields) || repo.updates != 0 {
+				t.Fatalf("%d %s", got.status, got.raw)
+			}
+			if strings.Contains(got.raw, "Old title") {
+				t.Fatal("error echoes stored data")
+			}
+		})
+	}
+	for name, body := range map[string]string{"empty body": "", "malformed": `{"title":`, "null": "null", "array": `[]`, "two values": `{"title":"t"}{}`} {
+		repo := withEntry()
+		got := patch(newRouter(repo), existingID, body)
+		if code, _ := got.errorBody(t); got.status != 400 || code != "VALIDATION_ERROR" || repo.updates != 0 {
+			t.Fatalf("%s: %d %s", name, got.status, got.raw)
+		}
+	}
+}
+
+func TestPatchInvalidID(t *testing.T) {
+	for _, id := range []string{"abc", "123", existingID + "0", "not-a-uuid", "title;DROP%20TABLE%20contents"} {
+		repo := withEntry()
+		for name, got := range map[string]reply{"patch": patch(newRouter(repo), id, `{"title":"x"}`), "delete": remove(newRouter(repo), id)} {
+			code, details := got.errorBody(t)
+			if got.status != 400 || code != "VALIDATION_ERROR" || !reflect.DeepEqual(details, []apperror.FieldError{{Field: "id", Code: "uuid"}}) {
+				t.Fatalf("%s %s: %d %s", name, id, got.status, got.raw)
+			}
+		}
+		if repo.updates != 0 || repo.deletes != 0 {
+			t.Fatalf("invalid id %q reached the repository", id)
+		}
+	}
+}
+
+func TestPatchNotFound(t *testing.T) {
+	router := newRouter(withEntry())
+	got := patch(router, "00000000-0000-4000-8000-000000000000", `{"title":"x"}`)
+	if code, _ := got.errorBody(t); got.status != 404 || code != "NOT_FOUND" {
+		t.Fatalf("missing: %d %s", got.status, got.raw)
+	}
+	if got := remove(router, existingID); got.status != 204 {
+		t.Fatalf("delete: %d %s", got.status, got.raw)
+	}
+	got = patch(router, existingID, `{"title":"x"}`)
+	if code, _ := got.errorBody(t); got.status != 404 || code != "NOT_FOUND" {
+		t.Fatalf("soft-deleted: %d %s", got.status, got.raw)
+	}
+}
+
+func TestPatchDuplicateSlug(t *testing.T) {
+	repo := withEntry()
+	repo.items = append(repo.items, content.Content{ID: "00000000-0000-4000-8000-000000000002", Title: "Other", Slug: "taken", Status: content.StatusDraft})
+	router := newRouter(repo)
+	got := patch(router, existingID, `{"slug":"taken"}`)
+	if code, _ := got.errorBody(t); got.status != 409 || code != "CONFLICT" {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	if repo.items[0].Slug != "old-slug" {
+		t.Fatal("conflicting PATCH changed the row")
+	}
+	// The slug of the same row is not a conflict.
+	if got := patch(router, existingID, `{"slug":"old-slug"}`); got.status != 200 {
+		t.Fatalf("own slug: %d %s", got.status, got.raw)
+	}
+}
+
+func TestPatchBodyLimit(t *testing.T) {
+	const limit = 1 << 20
+	prefix, suffix := `{"body":"`, `"}`
+	exact := prefix + strings.Repeat("x", limit-len(prefix)-len(suffix)) + suffix
+	if len(exact) != limit {
+		t.Fatalf("test body is %d bytes", len(exact))
+	}
+	repo := withEntry()
+	if got := patch(newRouter(repo), existingID, exact); got.status != 200 {
+		t.Fatalf("body of exactly 1 MiB: %d %.200s", got.status, got.raw)
+	}
+	repo = withEntry()
+	got := patch(newRouter(repo), existingID, exact[:len(exact)-2]+"x"+suffix)
+	if code, _ := got.errorBody(t); got.status != 400 || code != "VALIDATION_ERROR" || repo.updates != 0 {
+		t.Fatalf("body over 1 MiB: %d %.200s", got.status, got.raw)
+	}
+}
+
+func TestDeleteReturnsNoContent(t *testing.T) {
+	repo := withEntry()
+	router := newRouter(repo)
+	got := remove(router, existingID)
+	requireNoStore(t, "delete 204", got, http.StatusNoContent)
+	if got.raw != "" {
+		t.Fatalf("204 with body %q", got.raw)
+	}
+	// Soft delete keeps the row; only the repository flag changes.
+	if len(repo.items) != 1 || !repo.deleted[existingID] {
+		t.Fatalf("items=%d deleted=%v", len(repo.items), repo.deleted)
+	}
+	if repo.items[0].UpdatedAt.Year() != 2026 || repo.items[0].UpdatedAt != time.Date(2026, 1, 3, 3, 4, 5, 0, time.UTC) {
+		t.Fatalf("delete touched updated_at: %v", repo.items[0].UpdatedAt)
+	}
+}
+
+func TestDeleteTwiceIsNotFound(t *testing.T) {
+	router := newRouter(withEntry())
+	if got := remove(router, existingID); got.status != 204 {
+		t.Fatalf("first: %d %s", got.status, got.raw)
+	}
+	got := remove(router, existingID)
+	requireNoStore(t, "second delete", got, http.StatusNotFound)
+	if code, _ := got.errorBody(t); code != "NOT_FOUND" {
+		t.Fatalf("%s", got.raw)
+	}
+	got = remove(router, "00000000-0000-4000-8000-000000000000")
+	if code, _ := got.errorBody(t); got.status != 404 || code != "NOT_FOUND" {
+		t.Fatalf("missing: %d %s", got.status, got.raw)
+	}
+}
+
+func TestSoftDeletedIsHiddenFromGetAndList(t *testing.T) {
+	repo := seeded(5) // ids ...0001 to ...0005, odd ones draft, even published
+	router := newRouter(repo)
+	deletedID := "00000000-0000-4000-8000-000000000002" // published
+	if got := remove(router, deletedID); got.status != 204 {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	got := do(router, "GET", "/api/v1/contents/"+deletedID, "", readHeaders)
+	if code, _ := got.errorBody(t); got.status != 404 || code != "NOT_FOUND" {
+		t.Fatalf("get deleted: %d %s", got.status, got.raw)
+	}
+	for name, tc := range map[string]struct {
+		query      string
+		items      int
+		total      int
+		totalPages int
+	}{
+		"all":            {"", 4, 4, 1},
+		"per_page 2":     {"?per_page=2", 2, 4, 2},
+		"per_page 3":     {"?per_page=3&page=2", 1, 4, 2},
+		"published only": {"?status=published", 1, 1, 1},
+		"draft only":     {"?status=draft", 3, 3, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := do(router, "GET", "/api/v1/contents"+tc.query, "", readHeaders)
+			var body listBody
+			got.decode(t, &body)
+			if got.status != 200 || len(body.Data.Items) != tc.items || body.Data.Pagination["total"] != tc.total || body.Data.Pagination["total_pages"] != tc.totalPages {
+				t.Fatalf("%d %s", got.status, got.raw)
+			}
+			for _, item := range body.Data.Items {
+				if item["id"] == deletedID {
+					t.Fatal("deleted entry listed")
+				}
+			}
+		})
+	}
+}
+
+func TestCreateWithSoftDeletedSlugConflicts(t *testing.T) {
+	router := newRouter(seeded(1))
+	if got := remove(router, "00000000-0000-4000-8000-000000000001"); got.status != 204 {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	got := post(router, `{"title":"again","slug":"s1"}`)
+	if code, _ := got.errorBody(t); got.status != 409 || code != "CONFLICT" {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+}
+
+func TestPatchAndDeleteRequireCSRFAndOrigin(t *testing.T) {
+	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+		for name, drop := range map[string]func(map[string]string){
+			"missing token": func(h map[string]string) { delete(h, "X-CSRF-Token") },
+			"wrong token":   func(h map[string]string) { h["X-CSRF-Token"] = "other" },
+			"wrong origin":  func(h map[string]string) { h["Origin"] = "http://evil.test" },
+			"no origin":     func(h map[string]string) { delete(h, "Origin") },
+		} {
+			t.Run(method+" "+name, func(t *testing.T) {
+				repo := withEntry()
+				headers := map[string]string{}
+				for k, v := range writeHeaders {
+					headers[k] = v
+				}
+				drop(headers)
+				got := do(newRouter(repo), method, "/api/v1/contents/"+existingID, `{"title":"x"}`, headers)
+				requireNoStore(t, name, got, http.StatusForbidden)
+				if code, _ := got.errorBody(t); code != "FORBIDDEN" || repo.updates != 0 || repo.deletes != 0 || repo.deleted[existingID] {
+					t.Fatalf("%s: %s updates=%d deletes=%d", name, got.raw, repo.updates, repo.deletes)
+				}
+			})
+		}
+	}
+}
+
+func TestCacheControlNoStoreOnPatchAndDelete(t *testing.T) {
+	repo := withEntry()
+	repo.items = append(repo.items, content.Content{ID: "00000000-0000-4000-8000-000000000002", Title: "Other", Slug: "taken"})
+	router := newRouter(repo)
+	requireNoStore(t, "patch 200", patch(router, existingID, `{"title":"x"}`), http.StatusOK)
+	requireNoStore(t, "patch 400 body", patch(router, existingID, `{}`), http.StatusBadRequest)
+	requireNoStore(t, "patch 400 id", patch(router, "nope", `{"title":"x"}`), http.StatusBadRequest)
+	requireNoStore(t, "patch 404", patch(router, "00000000-0000-4000-8000-000000000000", `{"title":"x"}`), http.StatusNotFound)
+	requireNoStore(t, "patch 409", patch(router, existingID, `{"slug":"taken"}`), http.StatusConflict)
+	requireNoStore(t, "delete 204", remove(router, existingID), http.StatusNoContent)
+	requireNoStore(t, "delete 404", remove(router, existingID), http.StatusNotFound)
+	requireNoStore(t, "delete 400", remove(router, "nope"), http.StatusBadRequest)
 }

@@ -64,7 +64,54 @@ func (r *authTestIdentityRepo) DeleteSession(_ context.Context, h [32]byte) erro
 func (r *authTestIdentityRepo) CleanupSessions(context.Context) (int64, error) { return 0, nil }
 
 // authTestContentRepo is a minimal in-memory content.Repository.
-type authTestContentRepo struct{ items []content.Content }
+type authTestContentRepo struct {
+	items   []content.Content
+	deleted map[string]bool
+	writes  int // Update and Delete calls that reached the repository
+}
+
+func (r *authTestContentRepo) live(id string) int {
+	for i, c := range r.items {
+		if c.ID == id && !r.deleted[id] {
+			return i
+		}
+	}
+	return -1
+}
+
+func (r *authTestContentRepo) Update(_ context.Context, id string, p content.UpdateParams) (content.Content, error) {
+	r.writes++
+	i := r.live(id)
+	if i < 0 {
+		return content.Content{}, content.ErrNotFound
+	}
+	if p.Title != nil {
+		r.items[i].Title = *p.Title
+	}
+	if p.Slug != nil {
+		r.items[i].Slug = *p.Slug
+	}
+	if p.Body != nil {
+		r.items[i].Body = *p.Body
+	}
+	if p.Status != nil {
+		r.items[i].Status = content.Status(*p.Status)
+	}
+	r.items[i].UpdatedAt = r.items[i].UpdatedAt.Add(time.Hour)
+	return r.items[i], nil
+}
+
+func (r *authTestContentRepo) Delete(_ context.Context, id string) error {
+	r.writes++
+	if r.live(id) < 0 {
+		return content.ErrNotFound
+	}
+	if r.deleted == nil {
+		r.deleted = map[string]bool{}
+	}
+	r.deleted[id] = true
+	return nil
+}
 
 func (r *authTestContentRepo) Create(_ context.Context, c content.Content) (content.Content, error) {
 	c.ID = fmt.Sprintf("00000000-0000-4000-8000-%012d", len(r.items)+1)
@@ -74,17 +121,21 @@ func (r *authTestContentRepo) Create(_ context.Context, c content.Content) (cont
 	return c, nil
 }
 func (r *authTestContentRepo) ByID(_ context.Context, id string) (content.Content, error) {
-	for _, c := range r.items {
-		if c.ID == id {
-			return c, nil
-		}
+	if i := r.live(id); i >= 0 {
+		return r.items[i], nil
 	}
 	return content.Content{}, content.ErrNotFound
 }
 func (r *authTestContentRepo) List(_ context.Context, p content.ListParams) (content.ListResult, error) {
-	start := min((p.Page-1)*p.PerPage, len(r.items))
-	end := min(start+p.PerPage, len(r.items))
-	return content.ListResult{Items: r.items[start:end], Total: len(r.items)}, nil
+	var live []content.Content
+	for _, c := range r.items {
+		if !r.deleted[c.ID] {
+			live = append(live, c)
+		}
+	}
+	start := min((p.Page-1)*p.PerPage, len(live))
+	end := min(start+p.PerPage, len(live))
+	return content.ListResult{Items: live[start:end], Total: len(live)}, nil
 }
 
 type authTestFixture struct {
@@ -310,6 +361,8 @@ func TestContentNoStoreUnauthenticated(t *testing.T) {
 		{http.MethodGet, "/api/v1/contents"},
 		{http.MethodGet, "/api/v1/contents/00000000-0000-4000-8000-000000000001"},
 		{http.MethodPost, "/api/v1/contents"},
+		{http.MethodPatch, "/api/v1/contents/00000000-0000-4000-8000-000000000001"},
+		{http.MethodDelete, "/api/v1/contents/00000000-0000-4000-8000-000000000001"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			response := f.do(tc.method, tc.path, authTestBody, nil, map[string]string{
@@ -336,5 +389,124 @@ func TestContentNoStoreCSRFRejections(t *testing.T) {
 			requireAuthTestError(t, response, http.StatusForbidden, "FORBIDDEN")
 			requireAuthTestNoStore(t, response)
 		})
+	}
+}
+
+// createOne creates one entry as the logged-in user.
+func (f authTestFixture) createOne(t *testing.T, cookie *http.Cookie, token string) authTestContent {
+	t.Helper()
+	response := f.do(http.MethodPost, "/api/v1/contents", authTestBody, cookie, map[string]string{
+		"Origin": authTestOrigin, "X-CSRF-Token": token, "Content-Type": "application/json",
+	})
+	requireAuthTestStatus(t, response, http.StatusCreated)
+	var created authTestContent
+	decodeAuthTestData(t, response, &created)
+	return created
+}
+
+const authTestPatchBody = `{"title":"Changed"}`
+
+// requireUntouched checks that a rejected PATCH or DELETE changed nothing.
+func requireUntouched(t *testing.T, f authTestFixture, want authTestContent) {
+	t.Helper()
+	if f.repo.writes != 0 || len(f.repo.deleted) != 0 {
+		t.Fatalf("rejected request reached the repository: writes=%d deleted=%v", f.repo.writes, f.repo.deleted)
+	}
+	c := f.repo.items[0]
+	if got := (authTestContent{ID: c.ID, Title: c.Title, Slug: c.Slug, Body: c.Body, Status: string(c.Status)}); got != want {
+		t.Fatalf("content changed: %+v want %+v", got, want)
+	}
+}
+
+func TestContentUnauthenticatedPatchAndDelete(t *testing.T) {
+	f := newAuthTestFixture(t)
+	cookie, token := f.login(t)
+	created := f.createOne(t, cookie, token)
+	for _, tc := range []struct{ method, body string }{
+		{http.MethodPatch, authTestPatchBody},
+		{http.MethodDelete, ""},
+	} {
+		t.Run(tc.method+" without session cookie", func(t *testing.T) {
+			// A valid CSRF token and Origin do not replace the session.
+			response := f.do(tc.method, "/api/v1/contents/"+created.ID, tc.body, nil, map[string]string{
+				"Origin": authTestOrigin, "X-CSRF-Token": token, "Content-Type": "application/json",
+			})
+			requireAuthTestError(t, response, http.StatusUnauthorized, "UNAUTHORIZED")
+			requireAuthTestNoStore(t, response)
+		})
+	}
+	requireUntouched(t, f, created)
+}
+
+func TestContentPatchAndDeleteCSRFRejections(t *testing.T) {
+	f := newAuthTestFixture(t)
+	cookie, token := f.login(t)
+	created := f.createOne(t, cookie, token)
+	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+		for _, tc := range []struct {
+			name    string
+			headers map[string]string
+		}{
+			{"missing X-CSRF-Token", map[string]string{"Origin": authTestOrigin}},
+			{"wrong X-CSRF-Token", map[string]string{"Origin": authTestOrigin, "X-CSRF-Token": "wrong-" + token}},
+			{"foreign Origin", map[string]string{"Origin": "https://evil.example.test", "X-CSRF-Token": token}},
+			{"no Origin and no Referer", map[string]string{"X-CSRF-Token": token}},
+		} {
+			t.Run(method+" "+tc.name, func(t *testing.T) {
+				tc.headers["Content-Type"] = "application/json"
+				body := ""
+				if method == http.MethodPatch {
+					body = authTestPatchBody
+				}
+				response := f.do(method, "/api/v1/contents/"+created.ID, body, cookie, tc.headers)
+				requireAuthTestError(t, response, http.StatusForbidden, "FORBIDDEN")
+				requireAuthTestNoStore(t, response)
+			})
+		}
+	}
+	requireUntouched(t, f, created)
+}
+
+func TestContentPatchAndDeleteAuthenticated(t *testing.T) {
+	f := newAuthTestFixture(t)
+	cookie, token := f.login(t)
+	created := f.createOne(t, cookie, token)
+	headers := map[string]string{"Origin": authTestOrigin, "X-CSRF-Token": token, "Content-Type": "application/json"}
+
+	response := f.do(http.MethodPatch, "/api/v1/contents/"+created.ID, authTestPatchBody, cookie, headers)
+	requireAuthTestStatus(t, response, http.StatusOK)
+	requireAuthTestNoStore(t, response)
+	var patched authTestContent
+	decodeAuthTestData(t, response, &patched)
+	if want := (authTestContent{ID: created.ID, Title: "Changed", Slug: created.Slug, Body: created.Body, Status: created.Status}); patched != want {
+		t.Fatalf("patched=%+v want=%+v", patched, want)
+	}
+
+	response = f.do(http.MethodDelete, "/api/v1/contents/"+created.ID, "", cookie, headers)
+	requireAuthTestStatus(t, response, http.StatusNoContent)
+	requireAuthTestNoStore(t, response)
+	if response.Body.Len() != 0 {
+		t.Fatalf("204 with body %q", response.Body.String())
+	}
+	if len(f.repo.items) != 1 || !f.repo.deleted[created.ID] {
+		t.Fatalf("soft delete expected, items=%d deleted=%v", len(f.repo.items), f.repo.deleted)
+	}
+
+	requireAuthTestError(t, f.do(http.MethodGet, "/api/v1/contents/"+created.ID, "", cookie, nil), http.StatusNotFound, "NOT_FOUND")
+	requireAuthTestError(t, f.do(http.MethodPatch, "/api/v1/contents/"+created.ID, authTestPatchBody, cookie, headers), http.StatusNotFound, "NOT_FOUND")
+	requireAuthTestError(t, f.do(http.MethodDelete, "/api/v1/contents/"+created.ID, "", cookie, headers), http.StatusNotFound, "NOT_FOUND")
+
+	list := f.do(http.MethodGet, "/api/v1/contents", "", cookie, nil)
+	requireAuthTestStatus(t, list, http.StatusOK)
+	var data struct {
+		Items      []authTestContent `json:"items"`
+		Pagination struct {
+			Total      int `json:"total"`
+			TotalPages int `json:"total_pages"`
+		} `json:"pagination"`
+	}
+	decodeAuthTestData(t, list, &data)
+	if len(data.Items) != 0 || data.Pagination.Total != 0 || data.Pagination.TotalPages != 0 {
+		t.Fatalf("deleted content still listed: %+v", data)
 	}
 }
