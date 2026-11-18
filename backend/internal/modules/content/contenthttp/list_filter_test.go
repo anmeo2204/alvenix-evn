@@ -132,14 +132,14 @@ func TestListLinkFiltersOverHTTP(t *testing.T) {
 		}
 	}
 
-	// No new parameter: same params and the same 7-field objects as before.
+	// No new parameter: same params and the 9-field objects.
 	got = do(router, "GET", "/api/v1/contents", "", readHeaders)
 	var body listBody
 	got.decode(t, &body)
 	if want := (content.ListParams{Page: 1, PerPage: 20, Sort: "created_at", Order: "desc"}); repo.lastList != want {
 		t.Fatalf("defaults changed: %+v", repo.lastList)
 	}
-	if len(body.Data.Items) != 3 || len(body.Data.Items[0]) != 7 {
+	if len(body.Data.Items) != 3 || len(body.Data.Items[0]) != 9 {
 		t.Fatalf("list response changed: %s", got.raw)
 	}
 }

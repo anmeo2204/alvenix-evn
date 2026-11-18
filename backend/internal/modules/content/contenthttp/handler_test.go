@@ -42,6 +42,10 @@ type memoryRepo struct {
 	creates  int
 	updates  int
 	deletes  int
+
+	transitions   int         // lifecycle repository calls
+	transitionErr error       // returned by every lifecycle call when set
+	scheduledWith []time.Time // times the repository received in Schedule
 }
 
 var updatedAt = time.Date(2026, 11, 20, 8, 0, 0, 0, time.FixedZone("ICT", 7*3600))
@@ -162,7 +166,7 @@ func grant(perms ...rbac.Permission) *fakeAuthz {
 
 // grantAllContent is the explicit fixture of the router helper newRouter.
 func grantAllContent() *fakeAuthz {
-	return grant(rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete)
+	return grant(rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentPublish)
 }
 
 func (a *fakeAuthz) HasPermission(_ context.Context, userID string, p rbac.Permission) (bool, error) {
@@ -307,16 +311,16 @@ func TestCreateSuccessIgnoresClientFields(t *testing.T) {
 			t.Fatalf("%s = %q (%v)", field, ts, err)
 		}
 	}
-	if len(d) != 7 {
+	if len(d) != 9 || d["scheduled_at"] != nil || d["published_at"] != nil {
 		t.Fatalf("unexpected fields: %v", d)
 	}
 }
 
-func TestCreatePublishedWithBody(t *testing.T) {
-	got := post(newRouter(&memoryRepo{}), `{"title":"t","slug":"s","body":"line1\nline2","status":"published"}`)
+func TestCreateDraftWithBody(t *testing.T) {
+	got := post(newRouter(&memoryRepo{}), `{"title":"t","slug":"s","body":"line1\nline2","status":"draft"}`)
 	var body struct{ Data content.Content }
 	got.decode(t, &body)
-	if got.status != 201 || body.Data.Status != "published" || body.Data.Body != "line1\nline2" {
+	if got.status != 201 || body.Data.Status != "draft" || body.Data.Body != "line1\nline2" {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
 }
@@ -393,7 +397,7 @@ func TestGet(t *testing.T) {
 	}}}
 	router := newRouter(repo)
 	got := do(router, "GET", "/api/v1/contents/"+existingID, "", readHeaders)
-	want := `{"data":{"id":"` + existingID + `","title":"Title","slug":"title","body":"b","status":"published","created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T03:04:05Z"}}`
+	want := `{"data":{"id":"` + existingID + `","title":"Title","slug":"title","body":"b","status":"published","scheduled_at":null,"published_at":null,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T03:04:05Z"}}`
 	if got.status != 200 || got.raw != want {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
@@ -437,7 +441,7 @@ func TestListDefaultsAndEnvelope(t *testing.T) {
 	got := do(newRouter(repo), "GET", "/api/v1/contents", "", readHeaders)
 	var body listBody
 	got.decode(t, &body)
-	if got.status != 200 || len(body.Data.Items) != 20 || len(body.Data.Items[0]) != 7 {
+	if got.status != 200 || len(body.Data.Items) != 20 || len(body.Data.Items[0]) != 9 {
 		t.Fatalf("%d %.300s", got.status, got.raw)
 	}
 	if want := map[string]int{"page": 1, "per_page": 20, "total": 45, "total_pages": 3}; !reflect.DeepEqual(body.Data.Pagination, want) {
@@ -510,7 +514,7 @@ func TestListValidation(t *testing.T) {
 		"order unknown":      {"order=up", []apperror.FieldError{{Field: "order", Code: "oneof"}}},
 		"order empty":        {"order=", []apperror.FieldError{{Field: "order", Code: "oneof"}}},
 		"order injection":    {"order=" + url.QueryEscape("asc;DROP TABLE contents"), []apperror.FieldError{{Field: "order", Code: "oneof"}}},
-		"status unknown":     {"status=archived", []apperror.FieldError{{Field: "status", Code: "oneof"}}},
+		"status unknown":     {"status=deleted", []apperror.FieldError{{Field: "status", Code: "oneof"}}},
 		"status empty":       {"status=", []apperror.FieldError{{Field: "status", Code: "oneof"}}},
 		"status injection":   {"status=" + url.QueryEscape("draft' OR '1'='1"), []apperror.FieldError{{Field: "status", Code: "oneof"}}},
 		"status wrong case":  {"status=Draft", []apperror.FieldError{{Field: "status", Code: "oneof"}}},
@@ -598,13 +602,13 @@ func withEntry() *memoryRepo {
 
 func TestPatchPartialUpdateKeepsAbsentFields(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
-		"title":         {`{"title":"  New title  "}`, `{"data":{"id":"` + existingID + `","title":"New title","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"slug":          {`{"slug":"new-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"new-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"empty body":    {`{"body":""}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"status":        {`{"status":"published"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"published","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"own slug":      {`{"slug":"old-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"all fields":    {`{"title":"T","slug":"s","body":"b","status":"published"}`, `{"data":{"id":"` + existingID + `","title":"T","slug":"s","body":"b","status":"published","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
-		"upper-case id": {`{"title":"T2"}`, `{"data":{"id":"` + existingID + `","title":"T2","slug":"old-slug","body":"old body","status":"draft","created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"title":         {`{"title":"  New title  "}`, `{"data":{"id":"` + existingID + `","title":"New title","slug":"old-slug","body":"old body","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"slug":          {`{"slug":"new-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"new-slug","body":"old body","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"empty body":    {`{"body":""}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"status":        {`{"status":"draft"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"own slug":      {`{"slug":"old-slug"}`, `{"data":{"id":"` + existingID + `","title":"Old title","slug":"old-slug","body":"old body","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"all fields":    {`{"title":"T","slug":"s","body":"b","status":"draft"}`, `{"data":{"id":"` + existingID + `","title":"T","slug":"s","body":"b","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
+		"upper-case id": {`{"title":"T2"}`, `{"data":{"id":"` + existingID + `","title":"T2","slug":"old-slug","body":"old body","status":"draft","scheduled_at":null,"published_at":null,"created_at":"` + oldCreated + `","updated_at":"2026-11-20T01:00:00Z"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			id := existingID

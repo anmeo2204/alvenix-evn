@@ -55,7 +55,7 @@ func TestListPermissionsIsTheSortedCatalog(t *testing.T) {
 	}
 	want := []string{
 		"categories.manage", "categories.read",
-		"content.create", "content.delete", "content.read", "content.update",
+		"content.create", "content.delete", "content.publish", "content.read", "content.update",
 		"roles.manage", "roles.read", "tags.manage", "tags.read",
 		"users.roles.manage", "users.roles.read",
 	}

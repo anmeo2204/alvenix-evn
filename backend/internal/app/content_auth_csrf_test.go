@@ -70,6 +70,8 @@ type authTestContentRepo struct {
 	items   []content.Content
 	deleted map[string]bool
 	writes  int // Update and Delete calls that reached the repository
+
+	transitions int // lifecycle calls that reached the repository
 }
 
 func (r *authTestContentRepo) live(id string) int {
@@ -166,10 +168,14 @@ func authTestSystemRole(t *testing.T, name string) authTestRole {
 type authTestChecker struct {
 	roles []authTestRole
 	calls int
+	err   error // returned by every question when set
 }
 
 func (c *authTestChecker) UserHasPermission(_ context.Context, userID string, name rbac.Permission) (bool, error) {
 	c.calls++
+	if c.err != nil {
+		return false, c.err
+	}
 	if userID != "test-user" {
 		return false, nil
 	}

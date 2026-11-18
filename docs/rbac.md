@@ -23,7 +23,7 @@ Xóa user, role hay permission xóa các dòng junction tương ứng. Xóa dòn
 
 ## Đặt tên permission
 
-Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code (`rbac.Catalog()` trong `permissions.go`), không do API tạo. Catalog v1 có đúng 12 permission:
+Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code (`rbac.Catalog()` trong `permissions.go`), không do API tạo. Catalog v1 có đúng 13 permission:
 
 | Permission | Mô tả | Dùng ở |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `content.create` | Create content | POST `/contents` |
 | `content.update` | Update content | PATCH `/contents/:id` |
 | `content.delete` | Delete content | DELETE `/contents/:id` |
+| `content.publish` | Publish, schedule, unpublish, archive and restore content | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` |
 | `roles.read` | Read roles and their permissions | GET `/permissions`, GET `/roles` |
 | `roles.manage` | Create, update and delete custom roles | POST, PATCH, DELETE `/roles`, PUT `/roles/:id/permissions` |
 | `users.roles.read` | Read the roles assigned to users | GET `/users/:id/roles` |
@@ -54,6 +55,7 @@ Ba system role (`is_system = true`) có mapping cố định trong code (`rbac.S
 | `content.create` | có | có | không |
 | `content.update` | có | có | không |
 | `content.delete` | có | không | không |
+| `content.publish` | có | có | không |
 | `roles.read` | có | không | không |
 | `roles.manage` | có | không | không |
 | `users.roles.read` | có | không | không |
@@ -140,7 +142,7 @@ Thành công bọc trong `{"data": ...}`.
 
 **Role** luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL trong database thành `""`), `is_system`, `permissions` (`string[]`), `created_at`, `updated_at` (RFC 3339, UTC, đuôi `Z`). `permissions` sắp xếp theo thứ tự byte (collation `C`), là `[]` khi rỗng và không bao giờ `null`.
 
-**Permission item**: đúng hai field `name` và `description`. `GET /permissions` trả đúng 12 permission của catalog, sắp xếp `name` tăng dần, đọc từ code chứ không từ database.
+**Permission item**: đúng hai field `name` và `description`. `GET /permissions` trả đúng 13 permission của catalog, sắp xếp `name` tăng dần, đọc từ code chứ không từ database.
 
 **Sắp xếp.** `GET /roles` sắp `name` rồi `id` tăng dần, collation `C` (thứ tự byte: `Billing` < `admin` < `alpha`). `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng một dạng, mảng role object sắp `name`, `id`. User không có role thì `[]`.
 
@@ -198,7 +200,7 @@ go run ./cmd/rbac-bootstrap -admin-email you@example.com
 
 Thứ tự khi nâng cấp một môi trường: `up`, rồi bootstrap. API không tự chạy migration hay bootstrap.
 
-**Bootstrap là bước bắt buộc**, theo đúng thứ tự `goose up` rồi `go run ./cmd/rbac-bootstrap`, sau khi deploy thay đổi nâng catalog lên 12 permission (thêm bốn permission `categories.*` và `tags.*`, cùng migration taxonomy `20261118000100_taxonomy.sql`). Chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission mới và đưa mapping `admin`, `editor`, `viewer` về ma trận mới. Trước bước này `GET /permissions` đã trả 12 item (đọc từ code), nhưng `PUT /roles/:id/permissions` với permission mới trả 500 và system role chưa có các quyền đó. Không chạy bootstrap trên database dev hoặc production khi chưa được phê duyệt.
+**Bootstrap là bước bắt buộc**, theo đúng thứ tự `goose up` rồi `go run ./cmd/rbac-bootstrap`, sau mỗi lần deploy làm đổi catalog hoặc ma trận. Catalog hiện có 13 permission. Hai thay đổi gần nhất cần bước này: Taxonomy thêm bốn permission `categories.*` và `tags.*` (cùng migration `20261118000100_taxonomy.sql`), và API publishing thêm `content.publish` cho `admin` và `editor` (không có migration mới). Chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission mới và đưa mapping `admin`, `editor`, `viewer` về ma trận mới. Trước bước này `GET /permissions` đã trả 13 item (đọc từ code), nhưng `PUT /roles/:id/permissions` với permission mới trả 500, system role chưa có các quyền đó, và sáu route chuyển trạng thái của Content (`content.publish`) trả 403 cho mọi user, kể cả `admin`. Bản deploy không tự chạy bootstrap: người vận hành phải chạy lệnh có chủ đích. Không chạy bootstrap trên database dev hoặc production khi chưa được phê duyệt.
 
 Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permission và phép gán. Không chạy Down trên database dev hay database có dữ liệu. Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`, rồi test drop schema đó. Các package làm việc này: Content (`content/postgres`), RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`). Test identity, test E2E ở `internal/app` và smoke chỉ chạy Up.
 
@@ -206,7 +208,7 @@ Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permissio
 
 1. Thêm hằng `Permission` và dòng mô tả vào `catalog` trong `internal/modules/rbac/permissions.go`. Tên dạng `resource.action`, tối đa 150 ký tự.
 2. Quyết định system role nào nhận permission đó và sửa `systemRoles`. Đừng đưa permission quản trị vào `editor` hay `viewer`.
-3. Cập nhật test ghim catalog và ma trận (`permissions_test.go` ghim đúng 12 permission và từng ô của ma trận) và `TestManagementListPermissions`.
+3. Cập nhật test ghim catalog và ma trận (`permissions_test.go` ghim đúng 13 permission và từng ô của ma trận) và `TestManagementListPermissions`.
 4. Gắn `rbachttp.RequirePermission(authz, rbac.<Quyền>)` cho từng route lúc `Register`. Thứ tự: đọc `Auth()` → `RequirePermission`; ghi `Auth()` → `CSRF()` → `RequirePermission`. Module nhận `authz` qua constructor như `contenthttp.New`.
 5. Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission và đưa mapping system role về ma trận mới. Trước bước này `GET /permissions` đã liệt kê permission mới (đọc từ code) nhưng `PUT /roles/:id/permissions` có permission đó trả 500, và system role chưa có nó.
 6. Thêm test: route đòi đúng permission, user thiếu quyền nhận 403 và dữ liệu không đổi, không session 401, CSRF/Origin sai 403 trước khi hỏi quyền (mẫu: `internal/app/content_authz_test.go`).
@@ -219,7 +221,7 @@ Không cần database (`unset IDENTITY_TEST_DATABASE_URL && go test ./...` từ 
 - `internal/modules/rbac/management`: quy tắc quản lý trên repository giả.
 - `internal/modules/rbac/rbachttp`: `RequirePermission` (401, 403, fail closed không lộ chi tiết, panic khi dựng route, thứ tự middleware).
 - `internal/app/management_authz_test.go` và `management_security_test.go`: router thật (`NewRouter`) với `Auth()`/`CSRF()` thật của Identity, `AuthorizationService` thật, service quản lý thật, repository trong memory. Phủ contract (body, role object bảy field, sắp xếp, status), leo thang quyền, thứ tự Auth/CSRF/Origin/quyền, route không tồn tại, fail closed và không rò rỉ trong response lẫn log.
-- `internal/app/content_authz_test.go`, `content_auth_csrf_test.go`: Content với quyền.
+- `internal/app/content_authz_test.go`, `content_auth_csrf_test.go`, `content_publish_authz_test.go`: Content với quyền, gồm sáu route chuyển trạng thái đòi `content.publish` (admin và editor được; viewer, user không role và custom role chỉ có `content.update` nhận 403; lỗi authorizer trả 500).
 - `cmd/rbac-bootstrap`: parse flag.
 
 Cần database: test tự skip khi thiếu `IDENTITY_TEST_DATABASE_URL`. Biến này trỏ tới database local riêng tên `golang_core_test`, nhập bằng prompt ẩn như README. Role test cần quyền CREATE schema. Mỗi test tạo schema ngẫu nhiên, chạy Up và drop đúng schema đó. Không tự tạo database.

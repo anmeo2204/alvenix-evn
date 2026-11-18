@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func TestCatalogHasExactlyTheTwelveV1Permissions(t *testing.T) {
+func TestCatalogHasExactlyTheThirteenV1Permissions(t *testing.T) {
 	want := []Permission{
-		"content.read", "content.create", "content.update", "content.delete",
+		"content.read", "content.create", "content.update", "content.delete", "content.publish",
 		"roles.read", "roles.manage", "users.roles.read", "users.roles.manage",
 		"categories.read", "categories.manage", "tags.read", "tags.manage",
 	}
@@ -41,6 +41,7 @@ func TestSystemRoleMatrix(t *testing.T) {
 		"content.create":     {true, true, false},
 		"content.update":     {true, true, false},
 		"content.delete":     {true, false, false},
+		"content.publish":    {true, true, false},
 		"roles.read":         {true, false, false},
 		"roles.manage":       {true, false, false},
 		"users.roles.read":   {true, false, false},
