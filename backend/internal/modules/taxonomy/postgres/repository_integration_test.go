@@ -88,6 +88,10 @@ func TestIntegrationCategoryCreateGetUpdateDelete(t *testing.T) {
 	if err != nil || moved.ParentID == nil || *moved.ParentID != other.ID || moved.Name != "Renamed" {
 		t.Fatalf("move = %+v, %v", moved, err)
 	}
+	if !moved.UpdatedAt.After(touched.UpdatedAt) || !moved.CreatedAt.Equal(child.CreatedAt) {
+		t.Fatalf("timestamps after move: created %v updated %v (was %v)", moved.CreatedAt, moved.UpdatedAt, touched.UpdatedAt)
+	}
+	requireUTC(t, moved.CreatedAt, moved.UpdatedAt)
 	// ID is ignored while Set is false.
 	same, err := repo.UpdateCategory(ctx, child.ID, taxonomy.CategoryUpdate{Name: str("Same"), Parent: taxonomy.ParentChange{ID: &root.ID}})
 	if err != nil || same.ParentID == nil || *same.ParentID != other.ID {
@@ -97,6 +101,10 @@ func TestIntegrationCategoryCreateGetUpdateDelete(t *testing.T) {
 	if err != nil || rooted.ParentID != nil || rooted.Name != "Same" {
 		t.Fatalf("set NULL = %+v, %v", rooted, err)
 	}
+	if !rooted.UpdatedAt.After(same.UpdatedAt) || !rooted.CreatedAt.Equal(child.CreatedAt) {
+		t.Fatalf("timestamps after set NULL: created %v updated %v (was %v)", rooted.CreatedAt, rooted.UpdatedAt, same.UpdatedAt)
+	}
+	requireUTC(t, rooted.CreatedAt, rooted.UpdatedAt)
 	if got, err = repo.CategoryByID(ctx, child.ID); err != nil || got.ParentID != nil {
 		t.Fatalf("stored parent after NULL = %+v, %v", got, err)
 	}

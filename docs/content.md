@@ -87,6 +87,8 @@ Cập nhật từng phần. Body là JSON object với bất kỳ field nào tro
 | `slug` bằng slug hiện tại của chính bản ghi đó | 200, không phải xung đột |
 | Không có bản ghi hoặc bản ghi đã xóa mềm | 404 `NOT_FOUND` |
 
+**Thứ tự kiểm tra của PATCH**: quyền (403) → ở handler: JSON hỏng, sai kiểu và field là `null` (code `required`) → `id` sai dạng (400, code `uuid`) → không có field cập nhật được (400, không có `details`) → luật của field (400, gom mọi field lỗi trong một response) → database: không có bản ghi (404), `slug` trùng (409). Khi cả `id` và body đều không hợp lệ, lỗi body được báo trước; status luôn là 400.
+
 PATCH hợp lệ luôn đặt `updated_at = now()`, kể cả khi giá trị gửi lên bằng giá trị cũ, và không đổi `id`, `created_at`. PATCH bị từ chối (400, 404, 409) không đổi dòng nào, `updated_at` giữ nguyên. Response 200 là content đã cập nhật, không có `deleted_at`.
 
 Request và response:
