@@ -498,7 +498,7 @@ func TestIntegrationSyncCreatesCatalogAndRolesWithoutAssigningUsers(t *testing.T
 	if err := service.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 12, "roles": 3, "role_permissions": 12 + 7 + 3, "user_roles": 0, "users": 3})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 13, "roles": 3, "role_permissions": 13 + 8 + 3, "user_roles": 0, "users": 3})
 	requireMatrix(t, ctx, pool)
 	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM roles WHERE is_system AND name IN ('admin', 'editor', 'viewer')`); n != "3" {
 		t.Fatalf("system roles = %s, want 3", n)
@@ -518,7 +518,7 @@ func TestIntegrationSyncCreatesCatalogAndRolesWithoutAssigningUsers(t *testing.T
 		t.Fatal(err)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), first)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 12, "roles": 3, "role_permissions": 22, "user_roles": 0})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 13, "roles": 3, "role_permissions": 24, "user_roles": 0})
 }
 
 func TestIntegrationSyncLeavesCustomDataAlone(t *testing.T) {
@@ -553,8 +553,8 @@ func TestIntegrationSyncLeavesCustomDataAlone(t *testing.T) {
 			t.Errorf("%s changed:\n before %q\n after  %q", k, before[k], after[k])
 		}
 	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 13, "roles": 4, "role_permissions": 22 + 2})
-	if got := rolePermissions(t, ctx, pool)["admin"]; slices.Contains(got, "reports.view") || len(got) != 12 {
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 14, "roles": 4, "role_permissions": 24 + 2})
+	if got := rolePermissions(t, ctx, pool)["admin"]; slices.Contains(got, "reports.view") || len(got) != 13 {
 		t.Errorf("admin mappings = %v", got)
 	}
 }
@@ -573,7 +573,7 @@ func TestIntegrationSyncHealsDriftInSystemRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireMatrix(t, ctx, pool)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 12, "roles": 3, "role_permissions": 22})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 13, "roles": 3, "role_permissions": 24})
 }
 
 func TestIntegrationSyncKeepsExistingSystemRoleNameAndTouchesRowOnlyOnChange(t *testing.T) {
@@ -663,7 +663,7 @@ func TestIntegrationGrantAdminToTheNamedUserOnly(t *testing.T) {
 	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM user_roles WHERE user_id = $1`, other); n != "0" {
 		t.Fatalf("other user has %s roles", n)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"user_roles": 1, "roles": 3, "permissions": 12, "role_permissions": 22})
+	requireCounts(t, ctx, pool, map[string]int{"user_roles": 1, "roles": 3, "permissions": 13, "role_permissions": 24})
 }
 
 func TestIntegrationUnknownOrInactiveAdminEmailCommitsNothing(t *testing.T) {

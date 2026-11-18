@@ -1,6 +1,7 @@
 package contenthttp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -45,8 +46,10 @@ func noStore(c *gin.Context) {
 // Register mounts /contents. Reads run noStore, auth, RequirePermission, then
 // the handler. POST, PATCH and DELETE run noStore, auth, csrf, RequirePermission,
 // then the handler, so CSRF and Origin are checked before the authorizer is
-// consulted and authorization runs before ID validation. Each RequirePermission
-// is built here, so a permission outside the catalog panics at startup.
+// consulted and authorization runs before ID validation. The six lifecycle
+// transitions (POST /:id/publish and so on) follow the same order and all need
+// content.publish. Each RequirePermission is built here, so a permission
+// outside the catalog panics at startup.
 func (h *Handler) Register(api *gin.RouterGroup) {
 	contents := api.Group("/contents", noStore, h.auth)
 	contents.GET("", h.require(rbac.ContentRead), h.list)
@@ -54,6 +57,12 @@ func (h *Handler) Register(api *gin.RouterGroup) {
 	contents.POST("", h.csrf, h.require(rbac.ContentCreate), h.create)
 	contents.PATCH("/:id", h.csrf, h.require(rbac.ContentUpdate), h.update)
 	contents.DELETE("/:id", h.csrf, h.require(rbac.ContentDelete), h.delete)
+	contents.POST("/:id/publish", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.Publish))
+	contents.POST("/:id/schedule", h.csrf, h.require(rbac.ContentPublish), h.schedule)
+	contents.POST("/:id/cancel-schedule", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.CancelSchedule))
+	contents.POST("/:id/unpublish", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.Unpublish))
+	contents.POST("/:id/archive", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.Archive))
+	contents.POST("/:id/restore", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.Restore))
 }
 
 func (h *Handler) require(p rbac.Permission) gin.HandlerFunc {
@@ -79,14 +88,18 @@ type updateRequest struct {
 	Status json.RawMessage `json:"status"`
 }
 
+// contentResponse is the 9-field content object of every Content response.
+// scheduled_at and published_at are null or an RFC 3339 UTC time.
 type contentResponse struct {
-	ID        string         `json:"id"`
-	Title     string         `json:"title"`
-	Slug      string         `json:"slug"`
-	Body      string         `json:"body"`
-	Status    content.Status `json:"status"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Slug        string         `json:"slug"`
+	Body        string         `json:"body"`
+	Status      content.Status `json:"status"`
+	ScheduledAt *time.Time     `json:"scheduled_at"`
+	PublishedAt *time.Time     `json:"published_at"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 type pagination struct {
@@ -104,8 +117,17 @@ type listResponse struct {
 func present(c content.Content) contentResponse {
 	return contentResponse{
 		ID: c.ID, Title: c.Title, Slug: c.Slug, Body: c.Body, Status: c.Status,
+		ScheduledAt: utcOrNil(c.ScheduledAt), PublishedAt: utcOrNil(c.PublishedAt),
 		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(),
 	}
+}
+
+func utcOrNil(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
 }
 
 func (h *Handler) create(c *gin.Context) {
@@ -160,6 +182,77 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	httpapi.Success(c, http.StatusNoContent, nil)
+}
+
+// transition serves the five lifecycle routes that take no body: the request
+// body is ignored, the service validates :id and applies the transition.
+func (h *Handler) transition(apply func(context.Context, string) (content.Content, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		changed, err := apply(c.Request.Context(), c.Param("id"))
+		if err != nil {
+			httpapi.Fail(c, err)
+			return
+		}
+		httpapi.Success(c, http.StatusOK, present(changed))
+	}
+}
+
+// scheduleRequest keeps scheduled_at raw so an absent key, JSON null, a
+// non-string and a string stay distinguishable.
+type scheduleRequest struct {
+	ScheduledAt json.RawMessage `json:"scheduled_at"`
+}
+
+// schedule checks :id before the body, so an invalid id is reported alone. The
+// body errors name only scheduled_at and never echo the client value; a time
+// that is not in the future is rejected by the service (min).
+func (h *Handler) schedule(c *gin.Context) {
+	id := c.Param("id")
+	if !uuidPattern.MatchString(id) {
+		httpapi.Fail(c, validation(apperror.FieldError{Field: "id", Code: "uuid"}))
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	var input scheduleRequest
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	at, code := parseScheduledAt(input.ScheduledAt)
+	if code != "" {
+		httpapi.Fail(c, validation(apperror.FieldError{Field: "scheduled_at", Code: code}))
+		return
+	}
+	scheduled, err := h.service.Schedule(c.Request.Context(), id, at)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusOK, present(scheduled))
+}
+
+// parseScheduledAt returns the RFC 3339 time (with a zone) or an error code:
+// required for an absent key or null, type for a non-string, format for a
+// string that is not RFC 3339.
+func parseScheduledAt(raw json.RawMessage) (time.Time, string) {
+	if raw == nil || string(raw) == "null" {
+		return time.Time{}, "required"
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return time.Time{}, "type"
+	}
+	at, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return time.Time{}, "format"
+	}
+	return at, ""
+}
+
+func validation(fields ...apperror.FieldError) *apperror.Error {
+	err := apperror.New(apperror.Validation, "", nil)
+	err.Fields = fields
+	return err
 }
 
 // optionalString returns nil for an absent key and the decoded string

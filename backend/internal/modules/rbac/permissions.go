@@ -12,6 +12,7 @@ const (
 	ContentCreate    Permission = "content.create"
 	ContentUpdate    Permission = "content.update"
 	ContentDelete    Permission = "content.delete"
+	ContentPublish   Permission = "content.publish"
 	RolesRead        Permission = "roles.read"
 	RolesManage      Permission = "roles.manage"
 	UsersRolesRead   Permission = "users.roles.read"
@@ -47,6 +48,7 @@ var catalog = []PermissionDef{
 	{ContentCreate, "Create content"},
 	{ContentUpdate, "Update content"},
 	{ContentDelete, "Delete content"},
+	{ContentPublish, "Publish, schedule, unpublish, archive and restore content"},
 	{RolesRead, "Read roles and their permissions"},
 	{RolesManage, "Create, update and delete custom roles"},
 	{UsersRolesRead, "Read the roles assigned to users"},
@@ -59,12 +61,12 @@ var catalog = []PermissionDef{
 
 var systemRoles = []SystemRole{
 	{RoleAdmin, "Full access to content, roles and user roles", []Permission{
-		ContentRead, ContentCreate, ContentUpdate, ContentDelete,
+		ContentRead, ContentCreate, ContentUpdate, ContentDelete, ContentPublish,
 		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage,
 		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
 	}},
 	{RoleEditor, "Read, create and update content", []Permission{
-		ContentRead, ContentCreate, ContentUpdate,
+		ContentRead, ContentCreate, ContentUpdate, ContentPublish,
 		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
 	}},
 	{RoleViewer, "Read content", []Permission{ContentRead, CategoriesRead, TagsRead}},

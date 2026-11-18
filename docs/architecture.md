@@ -31,7 +31,7 @@ backend/
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 12 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
+      rbac/                   catalog 13 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
         management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
         postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc

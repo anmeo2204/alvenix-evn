@@ -11,7 +11,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
 | [RBAC](rbac.md) | Mô hình dữ liệu, permission và system role, bootstrap admin, middleware phân quyền, tám route quản lý, lỗi, migration, cách thêm permission, test và giới hạn bảo mật |
-| [Content](content.md) | Module content: bảng `contents`, năm route (tạo, chi tiết, danh sách, sửa, xóa mềm), phân trang, sort, bộ lọc `category_id`/`tag_id`, lỗi |
+| [Content](content.md) | Module content: bảng `contents`, mười một route (tạo, chi tiết, danh sách, sửa, xóa mềm và sáu route chuyển trạng thái `publish`/`schedule`/`cancel-schedule`/`unpublish`/`archive`/`restore`), phân trang, sort, bộ lọc `category_id`/`tag_id`, lỗi |
 | [Taxonomy](taxonomy.md) | Module taxonomy: bốn bảng (category có cây, tag, liên kết với content), mười lăm route, body và code lỗi, thứ tự kiểm tra, tree, chiến lược đồng thời, ngoại lệ X1, bước bootstrap sau deploy, test |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
 | [Implementation plan](GOLANG_CORE_IMPLEMENTATION_PLAN.md) | Lộ trình API-only P00–P15: ranh giới module, identity, vận hành, thứ tự làm |

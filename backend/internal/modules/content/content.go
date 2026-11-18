@@ -17,8 +17,9 @@ var ErrInvalidState = errors.New("content status does not allow this transition"
 
 type Status string
 
-// POST, PATCH and the List filter accept only draft and published
-// (validStatus). Scheduled and archived are reached through transitions only.
+// The List filter and a PATCH status check accept all four statuses
+// (validStatus). POST creates drafts only; every other status is reached
+// through the lifecycle transitions.
 const (
 	StatusDraft     Status = "draft"
 	StatusScheduled Status = "scheduled"
@@ -74,8 +75,8 @@ const (
 )
 
 // Content is one entry. ScheduledAt is set exactly when Status is scheduled
-// and PublishedAt exactly when it is published (UTC). Neither is part of the
-// HTTP response in this version.
+// and PublishedAt exactly when it is published (UTC). The Admin API exposes
+// both through contenthttp, not through the JSON tags below.
 type Content struct {
 	ID          string     `json:"id"`
 	Title       string     `json:"title"`
@@ -113,7 +114,9 @@ type ListResult struct {
 }
 
 // UpdateParams are validated and normalized by Service.Update. A nil field is
-// not sent and keeps its stored value.
+// not sent and keeps its stored value. Service.Update never sets Status: it
+// only compares a sent status with the stored one, so the lifecycle columns
+// change through the transitions only.
 type UpdateParams struct {
 	Title  *string
 	Slug   *string
