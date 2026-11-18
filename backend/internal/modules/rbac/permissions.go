@@ -21,6 +21,13 @@ const (
 	CategoriesManage Permission = "categories.manage"
 	TagsRead         Permission = "tags.read"
 	TagsManage       Permission = "tags.manage"
+	MediaRead        Permission = "media.read"
+	MediaUpload      Permission = "media.upload"
+	MediaUpdate      Permission = "media.update"
+	MediaDelete      Permission = "media.delete"
+	MediaRestore     Permission = "media.restore"
+	MediaPublish     Permission = "media.publish"
+	MediaManage      Permission = "media.manage"
 )
 
 // System role names. Bootstrap owns these roles and their mappings.
@@ -63,6 +70,13 @@ var catalog = []PermissionDef{
 	{CategoriesManage, "Create, update and delete categories"},
 	{TagsRead, "Read tags"},
 	{TagsManage, "Create, update and delete tags"},
+	{MediaRead, "Read media"},
+	{MediaUpload, "Upload media"},
+	{MediaUpdate, "Update media"},
+	{MediaDelete, "Delete media"},
+	{MediaRestore, "Restore media"},
+	{MediaPublish, "Publish media"},
+	{MediaManage, "Manage media"},
 }
 
 var systemRoles = []SystemRole{
@@ -70,12 +84,14 @@ var systemRoles = []SystemRole{
 		ContentRead, ContentCreate, ContentUpdate, ContentDelete, ContentPublish,
 		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage,
 		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
+		MediaRead, MediaUpload, MediaUpdate, MediaDelete, MediaRestore, MediaPublish, MediaManage,
 	}},
 	{RoleEditor, "Read, create and update content", []Permission{
 		ContentRead, ContentCreate, ContentUpdate, ContentPublish,
 		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
+		MediaRead, MediaUpload, MediaUpdate,
 	}},
-	{RoleViewer, "Read content", []Permission{ContentRead, CategoriesRead, TagsRead}},
+	{RoleViewer, "Read content", []Permission{ContentRead, CategoriesRead, TagsRead, MediaRead}},
 }
 
 // Catalog returns the v1 permission catalog in a stable order.

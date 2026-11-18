@@ -365,7 +365,7 @@ func TestIntegrationContentLifecycleAcceptance(t *testing.T) {
 	updaterUser := env.newUser(t, "lc-updater@example.test")
 	noRoleUser := env.newUser(t, "lc-norole@example.test")
 
-	// The product bootstrap seeds the 13-permission catalog and the system roles
+	// The product bootstrap seeds the 20-permission catalog and the system roles
 	// and grants admin to the first user. Every other assignment, and the custom
 	// role that holds content.update only, go through the management API.
 	env.bootstrapAdmin(t, adminUser.email)
