@@ -44,13 +44,14 @@ const (
 	e2eUnknownID = "99999999-9999-4999-8999-999999999999"
 )
 
-// e2eMigrations lists the five migrations in apply order.
+// e2eMigrations lists the six migrations in apply order.
 var e2eMigrations = []string{
 	"../../migrations/20261109000100_identity.sql",
 	"../../migrations/20261114000100_content.sql",
 	"../../migrations/20261117000100_content_soft_delete.sql",
 	"../../migrations/20261117100100_rbac.sql",
 	"../../migrations/20261118000100_taxonomy.sql",
+	"../../migrations/20261119000100_content_lifecycle.sql",
 }
 
 // e2eNewSchemaPool skips unless a dedicated local golang_core_test database is
@@ -124,7 +125,7 @@ func e2eMigrationUp(t *testing.T, path string) string {
 	return strings.Replace(up, "-- +goose Up", "", 1)
 }
 
-// e2eEnv is the router of cmd/api wired over a schema with all five migrations
+// e2eEnv is the router of cmd/api wired over a schema with all six migrations
 // applied and the RBAC catalog bootstrapped by the product code.
 type e2eEnv struct {
 	ctx      context.Context

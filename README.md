@@ -126,15 +126,22 @@ tạo users/sessions. Migration `20261117100100_rbac.sql` tạo bốn bảng RBA
 `roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed
 dữ liệu). Migration `20261118000100_taxonomy.sql` tạo bốn bảng `categories`, `tags`,
 `content_categories`, `content_tags` cho module Taxonomy (mục Taxonomy bên dưới,
-chi tiết ở [docs/taxonomy.md](docs/taxonomy.md)). Có năm migration, áp theo thứ tự
-tên file. Goose quản lý bảng version riêng. Không chạy Down trên database dev
+chi tiết ở [docs/taxonomy.md](docs/taxonomy.md)). Migration
+`20261119000100_content_lifecycle.sql` đưa `contents` lên vòng đời bốn trạng thái
+`draft`, `scheduled`, `published`, `archived` với hai cột `scheduled_at`,
+`published_at` và CHECK nhất quán `contents_lifecycle_check`; luật chuyển trạng thái
+nằm ở gói `internal/modules/content` và repository PostgreSQL (mỗi transition là một
+`UPDATE` có điều kiện), chưa có route hay worker. POST/PATCH cũ vẫn chỉ nhận `draft`
+và `published`, đặt và xóa `published_at` theo status. **Down của migration này làm mất
+thông tin vòng đời** (lịch hẹn, trạng thái lưu trữ, `published_at`). Có sáu migration, áp
+theo thứ tự tên file. Goose quản lý bảng version riêng. Không chạy Down trên database dev
 hoặc database có dữ liệu; API không tự chạy migration.
 
 Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test
 tạo bên trong `golang_core_test` đã được cấp phép; test drop schema đó khi xong và
 không tạo hay drop database. Các package làm việc này: Content
-(`internal/modules/content/postgres`: Down của `20261114000100_content.sql` và
-`20261117000100_content_soft_delete.sql`), RBAC (`internal/modules/rbac/postgres`:
+(`internal/modules/content/postgres`: Down của `20261114000100_content.sql`,
+`20261117000100_content_soft_delete.sql` và `20261119000100_content_lifecycle.sql`), RBAC (`internal/modules/rbac/postgres`:
 `20261117100100_rbac.sql`) và Taxonomy (`internal/modules/taxonomy/postgres`:
 `20261118000100_taxonomy.sql`), mỗi test rồi Up lại. Test identity, test E2E ở
 `internal/app` và smoke chỉ chạy Up.
@@ -687,7 +694,7 @@ Test: `go test ./...` chạy unit và HTTP test của Taxonomy không cần data
 `internal/modules/taxonomy/postgres` và E2E nghiệm thu ở `internal/app`
 (`TestIntegrationTaxonomyAcceptance`, `TestIntegrationTaxonomyConcurrentReparent`) tự skip khi thiếu
 `IDENTITY_TEST_DATABASE_URL`; lệnh chạy ở mục Tests identity phía trên. E2E đăng nhập thật qua
-`/api/v1/auth/login`, chỉ chạy Up của năm migration và drop đúng schema của nó.
+`/api/v1/auth/login`, chỉ chạy Up của sáu migration và drop đúng schema của nó.
 
 ## CI và smoke test PostgreSQL
 
@@ -714,7 +721,7 @@ hoặc `::1`; URL chỉ cho phép query `sslmode` và `connect_timeout`. Có th�
 Không dùng URL dev/production hoặc database test chung có dữ liệu quan trọng.
 
 Mỗi lượt chạy tạo schema ngẫu nhiên, dùng Goose thật để chạy Up hai lần nhằm
-kiểm tra migration tracking (lần đầu áp đủ năm migration, lần hai không áp thêm gì), rồi build binary vào thư mục tạm. Script tạo password
+kiểm tra migration tracking (lần đầu áp đủ sáu migration, lần hai không áp thêm gì), rồi build binary vào thư mục tạm. Script tạo password
 ngẫu nhiên trong memory và nhập qua pseudo-terminal vào CLI `create-user`;
 không đưa password vào command argument, history hoặc log.
 Sau đó khởi động API trên port loopback tạm và kiểm tra:
