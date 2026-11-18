@@ -199,6 +199,7 @@ go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
 go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
+go build -o "$out_dir/db-seed" ./cmd/db-seed
 rm -rf "$out_dir"
 ```
 
@@ -346,6 +347,14 @@ export GOOSE_MIGRATION_DIR=./migrations
 ./bin/goose -env=none status
 ./bin/goose -env=none up
 ./bin/goose -env=none status
+go run ./cmd/db-seed
+```
+
+`goose up` chỉ đổi schema, tương đương `php artisan migrate`. `go run ./cmd/db-seed` đổ dữ liệu, tương đương `php artisan db:seed`, và không ghi vào bảng version của Goose. `DatabaseSeeder` chạy `UserSeeder` (user `admin@alvenix.vn`) rồi `RoleSeeder` (role `developer` toàn quyền không cần permission, gán cho user đó, cùng `Administrator` và `User` chưa gán permission). Password của user seed nằm trong `backend/seeders/user.go`, không ghi vào tài liệu này. Chạy một class: `go run ./cmd/db-seed -class UserSeeder` hoặc `-class RoleSeeder`. Chạy lại không tạo trùng.
+
+User khác vẫn tạo bằng CLI. Lệnh hỏi password ẩn hai lần trong Terminal tương tác:
+
+```sh
 go run ./cmd/create-user -email you@example.com
 ```
 
@@ -465,6 +474,7 @@ go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
 go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
+go build -o "$out_dir/db-seed" ./cmd/db-seed
 rm -rf "$out_dir"
 ```
 
@@ -729,8 +739,8 @@ Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạ
 Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm riêng với
 database `golang_core_test`, không cần secrets hoặc database bên ngoài.
 Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
-với integration test được bật, rồi build cả bốn binary (`api`, `create-user`, `cleanup-sessions`,
-`rbac-bootstrap`) và chạy smoke test.
+với integration test được bật, rồi build cả năm binary (`api`, `create-user`, `cleanup-sessions`,
+`rbac-bootstrap`, `db-seed`) và chạy smoke test.
 Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
 [PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
 

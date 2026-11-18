@@ -326,8 +326,13 @@ func checkDescription(description string) string {
 	return ""
 }
 
-// reservedName reports whether the name is a system role name in any letter case.
+// reservedName reports whether the name is a system role name, or the
+// developer role, in any letter case. The API cannot create or rename a role
+// to that name; RoleSeeder inserts developer directly.
 func reservedName(name string) bool {
+	if strings.EqualFold(name, rbac.RoleDeveloper) {
+		return true
+	}
 	for _, r := range rbac.SystemRoles() {
 		if strings.EqualFold(name, r.Name) {
 			return true

@@ -30,6 +30,12 @@ const (
 	RoleViewer = "viewer"
 )
 
+// RoleDeveloper is seeded and is not part of the system-role matrix.
+// A user who holds this role is allowed every catalog permission without a
+// row in role_permissions. The check is case-insensitive and lives in the
+// PostgreSQL permission query.
+const RoleDeveloper = "developer"
+
 // PermissionDef is one catalog entry.
 type PermissionDef struct {
 	Name        Permission

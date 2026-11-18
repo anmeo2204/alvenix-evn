@@ -27,8 +27,24 @@ func HashPassword(password string) (string, error) {
 	if !ValidPassword(password) {
 		return "", errors.New("password must contain at least 15 characters and at most 128 UTF-8 bytes")
 	}
+	return hashPassword(password)
+}
+
+// HashSeedPassword hashes a local seeder password. It does not apply the
+// 15-character minimum that CreateUser and the create-user CLI enforce.
+// Login still verifies the stored hash.
+func HashSeedPassword(password string) (string, error) {
+	if password == "" || len(password) > 128 || !utf8.ValidString(password) {
+		return "", errors.New("seed password must be 1 to 128 UTF-8 bytes")
+	}
+	return hashPassword(password)
+}
+
+func hashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
-	rand.Read(salt)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
 	key := argon2.IDKey([]byte(password), salt, passwordTime, passwordMemory, passwordThreads, 32)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", passwordMemory, passwordTime, passwordThreads, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }

@@ -241,17 +241,11 @@ func (t *managementTx) LockRoles(ctx context.Context, ids []string) (int, error)
 	return n, nil
 }
 
-// HasPermission uses the same join as Repository.UserHasPermission, inside the
-// management transaction.
+// HasPermission uses the same query as Repository.UserHasPermission, inside the
+// management transaction, including the developer-role bypass.
 func (t *managementTx) HasPermission(ctx context.Context, userID string, p rbac.Permission) (bool, error) {
 	var ok bool
-	err := t.tx.QueryRow(ctx,
-		`SELECT EXISTS (
-		   SELECT 1 FROM user_roles ur
-		   JOIN role_permissions rp ON rp.role_id = ur.role_id
-		   JOIN permissions p ON p.id = rp.permission_id
-		   WHERE ur.user_id = $1::uuid AND p.name = $2)`,
-		userID, string(p)).Scan(&ok)
+	err := t.tx.QueryRow(ctx, userHasPermissionSQL, userID, string(p), rbac.RoleDeveloper).Scan(&ok)
 	if err != nil {
 		return false, fmt.Errorf("query user permission: %w", err)
 	}

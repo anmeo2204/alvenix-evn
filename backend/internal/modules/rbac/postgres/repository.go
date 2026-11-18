@@ -109,17 +109,23 @@ func (t *txOps) GrantRole(ctx context.Context, userID, roleID string) error {
 	return err
 }
 
+// userHasPermissionSQL is the live permission check. $3 is the developer role
+// name: holding it allows the permission with no role_permissions row.
+const userHasPermissionSQL = `SELECT EXISTS (
+		   SELECT 1 FROM user_roles ur
+		   JOIN roles r ON r.id = ur.role_id
+		   WHERE ur.user_id = $1::uuid AND lower(r.name) = lower($3)
+		) OR EXISTS (
+		   SELECT 1 FROM user_roles ur
+		   JOIN role_permissions rp ON rp.role_id = ur.role_id
+		   JOIN permissions p ON p.id = rp.permission_id
+		   WHERE ur.user_id = $1::uuid AND p.name = $2)`
+
 // UserHasPermission runs one query over the live tables on every call. A
 // malformed user id is a database error (22P02) and is returned, not hidden.
 func (r *Repository) UserHasPermission(ctx context.Context, userID string, name rbac.Permission) (bool, error) {
 	var ok bool
-	err := r.pool.QueryRow(ctx,
-		`SELECT EXISTS (
-		   SELECT 1 FROM user_roles ur
-		   JOIN role_permissions rp ON rp.role_id = ur.role_id
-		   JOIN permissions p ON p.id = rp.permission_id
-		   WHERE ur.user_id = $1::uuid AND p.name = $2)`,
-		userID, string(name)).Scan(&ok)
+	err := r.pool.QueryRow(ctx, userHasPermissionSQL, userID, string(name), rbac.RoleDeveloper).Scan(&ok)
 	if err != nil {
 		return false, fmt.Errorf("query user permission: %w", err)
 	}

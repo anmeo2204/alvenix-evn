@@ -142,7 +142,7 @@ func TestCreateRoleDuplicateAndReservedNamesConflict(t *testing.T) {
 	db := newFakeDB()
 	db.addRole("Support")
 	svc := NewService(db)
-	for _, name := range []string{"Support", "support", "  SUPPORT ", "admin", "Admin", "EDITOR", " viewer "} {
+	for _, name := range []string{"Support", "support", "  SUPPORT ", "admin", "Admin", "EDITOR", " viewer ", "developer", "Developer"} {
 		_, err := svc.CreateRole(ctx, RoleInput{Name: str(name)})
 		requireKind(t, err, apperror.Conflict)
 	}
@@ -191,6 +191,7 @@ func TestUpdateRoleErrors(t *testing.T) {
 		{"unknown role", uid(999), RoleInput{Name: str("x")}, apperror.NotFound},
 		{"duplicate name", id, RoleInput{Name: str("billing")}, apperror.Conflict},
 		{"reserved name", id, RoleInput{Name: str("Admin")}, apperror.Conflict},
+		{"developer reserved", id, RoleInput{Name: str("Developer")}, apperror.Conflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := db.snapshot()

@@ -10,7 +10,7 @@ Mốc này gồm identity, phân quyền động [RBAC](rbac.md) và module nghi
 | `admin/` | Shell giao diện Vite + React, gốc từ template CMS. Có trang chủ starter, menu Home, màn đăng nhập và Sign out ở header. Chưa có trang nghiệp vụ, kể cả cho content |
 | `docs/` | Hợp đồng và cách mở rộng. Sổ tay lệnh nằm ở README gốc |
 
-`admin/` không phải module nghiệp vụ và không phải lớp phân quyền. Quyền nằm ở backend ([RBAC](rbac.md)): user mới tạo bằng `create-user` chưa có role nào, cho tới khi operator chạy `rbac-bootstrap -admin-email` và admin gán role.
+`admin/` không phải module nghiệp vụ và không phải lớp phân quyền. Quyền nằm ở backend ([RBAC](rbac.md)): user tạo bằng `create-user` chưa có role nào, cho tới khi operator chạy `rbac-bootstrap -admin-email` và admin gán role. User seed `admin@alvenix.vn` nhận role `developer` từ `go run ./cmd/db-seed`, không qua bootstrap.
 
 ## Hợp đồng giữ nguyên khi thêm module
 

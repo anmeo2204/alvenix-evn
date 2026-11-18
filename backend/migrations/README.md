@@ -24,3 +24,11 @@ goose -env=none status
 
 `GOOSE_MIGRATION_DIR=./migrations`. Goose quản lý bảng version riêng khi
 chạy migration. API không tự chạy Goose. Không ghi credential trong SQL.
+
+Seeder không nằm trong thư mục này và không ghi vào `goose_db_version`. `goose up` không đổ dữ liệu. Sau khi migration đã chạy, từ `backend/`:
+
+```sh
+go run ./cmd/db-seed
+```
+
+Lệnh đó tương đương `php artisan db:seed`: `DatabaseSeeder` gọi `UserSeeder` rồi `RoleSeeder`. `-class UserSeeder` hoặc `-class RoleSeeder` chạy một class. Chạy lại không tạo trùng email hay tên role.

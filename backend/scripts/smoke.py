@@ -153,7 +153,7 @@ def smoke():
         print("PASS six migrations on Up and nothing applied on repeated Up", flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
-            for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap"):
+            for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap", "db-seed"):
                 run(["go", "build", "-o", str(binaries / name), "./cmd/" + name],
                     env, "Build " + name)
             password = secrets.token_urlsafe(24)

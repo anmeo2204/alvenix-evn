@@ -105,6 +105,28 @@ func TestIntegrationHasPermissionNoRoleNameBypass(t *testing.T) {
 	}
 }
 
+func TestIntegrationDeveloperRoleGrantsCatalogWithoutMappings(t *testing.T) {
+	ctx, pool := newDB(t)
+	seedCatalog(t, ctx, pool)
+	svc := newAuthz(pool)
+
+	user := insertUser(t, ctx, pool, "developer@example.com", true)
+	other := insertUser(t, ctx, pool, "plain@example.com", true)
+	role := insertRole(t, ctx, pool, "Developer", false)
+	plain := insertRole(t, ctx, pool, "Administrator", false)
+	grantRole(t, ctx, pool, user, role)
+	grantRole(t, ctx, pool, other, plain)
+
+	for _, def := range rbac.Catalog() {
+		requireHas(t, ctx, svc, user, def.Name, true)
+		requireHas(t, ctx, svc, other, def.Name, false)
+	}
+	exec(t, ctx, pool, `DELETE FROM user_roles WHERE user_id = $1::uuid`, user)
+	for _, def := range rbac.Catalog() {
+		requireHas(t, ctx, svc, user, def.Name, false)
+	}
+}
+
 func TestIntegrationHasPermissionWithBootstrappedMatrixAndNoDefault(t *testing.T) {
 	ctx, pool := newDB(t)
 	repo := New(pool)

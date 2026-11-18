@@ -5,16 +5,18 @@ import (
 	"fmt"
 )
 
-// PermissionChecker reads the live role and permission tables on every call and
-// must not special-case any role name.
+// PermissionChecker reads the live role and permission tables on every call.
+// The only role-name exception is RoleDeveloper, applied inside the PostgreSQL
+// checker: holding that role allows every catalog permission with no mapping.
 type PermissionChecker interface {
 	// UserHasPermission reports whether any role assigned to the user maps to
-	// the named permission.
+	// the named permission, or the user holds the developer role.
 	UserHasPermission(ctx context.Context, userID string, name Permission) (bool, error)
 }
 
-// AuthorizationService answers permission questions. Permissions are granted
-// only through role mappings; there is no default and no role-name bypass.
+// AuthorizationService answers permission questions. Catalog permissions come
+// from role mappings, except the developer role, which the checker allows
+// without a mapping. There is no other role-name bypass.
 type AuthorizationService struct{ checker PermissionChecker }
 
 func NewAuthorizationService(checker PermissionChecker) *AuthorizationService {

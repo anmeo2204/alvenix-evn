@@ -1,6 +1,6 @@
 # Identity
 
-Module `internal/modules/identity` cung cấp login, phiên hiện tại và logout. User mới được tạo bằng CLI `cmd/create-user`, active, không có role. Không có đăng ký công khai. Quyền của user do module `rbac` quyết định, xem [RBAC](rbac.md); Identity chỉ xác thực và đưa `Principal` vào context. Thư mục `admin/` ở gốc repo là shell giao diện, không phải quyền của user.
+Module `internal/modules/identity` cung cấp login, phiên hiện tại và logout. User mới được tạo bằng CLI `cmd/create-user`, active, không có role. User local `admin@alvenix.vn` do `cmd/db-seed` (`UserSeeder`) tạo và nhận role `developer` từ `RoleSeeder`. Không có đăng ký công khai. Quyền của user do module `rbac` quyết định, xem [RBAC](rbac.md); Identity chỉ xác thực và đưa `Principal` vào context. Thư mục `admin/` ở gốc repo là shell giao diện, không phải quyền của user.
 
 PostgreSQL nằm ở `postgres/`. HTTP, cookie, CSRF và rate limit nằm ở `identityhttp/`.
 

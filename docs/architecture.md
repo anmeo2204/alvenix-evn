@@ -18,6 +18,7 @@ backend/
     create-user/              CLI tạo user qua terminal tương tác
     cleanup-sessions/         CLI xóa session hết hạn, chạy tay
     rbac-bootstrap/           CLI đồng bộ permission catalog và system roles, tùy chọn cấp admin; chạy tay, API không gọi
+    db-seed/                  CLI đổ dữ liệu local (UserSeeder, RoleSeeder); không chạy trong goose up
   internal/
     app/                      NewRouter: middleware chung, health/ready, gọi Register của từng module
     config/                   Load: đọc và kiểm tra biến môi trường
