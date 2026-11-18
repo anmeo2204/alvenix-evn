@@ -178,7 +178,19 @@ func TestCreateAndGet(t *testing.T) {
 	if err != nil || got != created {
 		t.Fatalf("get: %+v %v (want %+v)", got, err, created)
 	}
-	published, err := service.Create(ctx, content.CreateInput{Title: "ü", Slug: "second", Body: "multi\nline ✓", Status: "published"})
+	// POST creates drafts only: any other status is rejected and nothing is
+	// stored. A published row is made through the repository here.
+	for _, status := range []string{"published", "scheduled", "archived", "foo"} {
+		_, err := service.Create(ctx, content.CreateInput{Title: "x", Slug: "rejected-" + status, Status: status})
+		var rejected *apperror.Error
+		if !errors.As(err, &rejected) || rejected.Kind != apperror.Validation || len(rejected.Fields) != 1 || rejected.Fields[0] != (apperror.FieldError{Field: "status", Code: "oneof"}) {
+			t.Fatalf("service.Create status %q: %v, want status/oneof", status, err)
+		}
+	}
+	if res, err := repo.List(ctx, content.ListParams{Page: 1, PerPage: 10, Sort: content.SortTitle, Order: content.OrderAsc}); err != nil || res.Total != 1 {
+		t.Fatalf("rows after rejected creates: %+v %v", res, err)
+	}
+	published, err := repo.Create(ctx, content.Content{Title: "ü", Slug: "second", Body: "multi\nline ✓", Status: content.StatusPublished})
 	if err != nil || published.Status != content.StatusPublished || published.Body != "multi\nline ✓" || published.Title != "ü" {
 		t.Fatalf("published: %+v %v", published, err)
 	}
@@ -489,8 +501,8 @@ func TestUpdatePartialAndTimestamps(t *testing.T) {
 		"slug":       {content.UpdateInput{Slug: str("new-slug")}, func(c *content.Content) { c.Slug = "new-slug" }},
 		"body":       {content.UpdateInput{Body: str("new\nbody ✓")}, func(c *content.Content) { c.Body = "new\nbody ✓" }},
 		"empty body": {content.UpdateInput{Body: str("")}, func(c *content.Content) { c.Body = "" }},
-		"status":     {content.UpdateInput{Status: str("published")}, func(c *content.Content) { c.Status = content.StatusPublished }},
-		"all":        {content.UpdateInput{Title: str("T"), Slug: str("s"), Body: str("b"), Status: str("published")}, func(c *content.Content) { c.Title, c.Slug, c.Body, c.Status = "T", "s", "b", content.StatusPublished }},
+		"status":     {content.UpdateInput{Status: str("draft")}, func(c *content.Content) {}},
+		"all":        {content.UpdateInput{Title: str("T"), Slug: str("s"), Body: str("b"), Status: str("draft")}, func(c *content.Content) { c.Title, c.Slug, c.Body = "T", "s", "b" }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := seedPast(t, ctx, pool, repo, "p-"+strings.ReplaceAll(name, " ", "-"), content.StatusDraft)

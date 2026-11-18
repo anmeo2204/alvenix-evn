@@ -261,7 +261,7 @@ func TestConstructionPanicsOnlyForNonCatalogPermission(t *testing.T) {
 			}
 		}()
 	}
-	for _, bad := range []rbac.Permission{"", "content.publish", "Content.Read", "*", "content.read "} {
+	for _, bad := range []rbac.Permission{"", "content.archive", "Content.Read", "*", "content.read "} {
 		func() {
 			defer func() {
 				r := recover()

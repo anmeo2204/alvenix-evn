@@ -22,7 +22,9 @@ var (
 	uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
-// CreateInput is the client-controlled part of a new entry. Status "" means draft.
+// CreateInput is the client-controlled part of a new entry. Status "" and
+// "draft" both create a draft; every other value is rejected, because the other
+// statuses are reached through the lifecycle transitions only.
 type CreateInput struct {
 	Title  string
 	Slug   string
@@ -52,24 +54,25 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Content, error) {
 	fields = appendField(fields, "title", code)
 	fields = appendField(fields, "slug", checkSlug(in.Slug))
 	fields = appendField(fields, "body", checkBody(in.Body))
-	status := Status(in.Status)
-	if in.Status == "" {
-		status = StatusDraft
-	} else {
-		fields = appendField(fields, "status", checkStatus(in.Status))
+	if in.Status != "" && Status(in.Status) != StatusDraft {
+		fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
 	}
 	if len(fields) > 0 {
 		return Content{}, invalid(fields)
 	}
-	created, err := s.repo.Create(ctx, Content{Title: title, Slug: in.Slug, Body: in.Body, Status: status})
+	created, err := s.repo.Create(ctx, Content{Title: title, Slug: in.Slug, Body: in.Body, Status: StatusDraft})
 	if err != nil {
 		return Content{}, translate("create content", err)
 	}
 	return created, nil
 }
 
-// Update applies the sent fields with the same rules and codes as Create. At
-// least one field must be sent.
+// Update applies the sent title, slug and body with the same rules and codes as
+// Create. At least one field must be sent. A sent status is only checked, never
+// written: it must equal the current status of the entry (400 status/oneof
+// otherwise), so a PATCH can neither move an entry between statuses nor change
+// scheduled_at or published_at. Order: id, field validation, then the lookup
+// (not found wins), then the status comparison.
 func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Content, error) {
 	if !uuidPattern.MatchString(id) {
 		return Content{}, invalid([]apperror.FieldError{{Field: "id", Code: "uuid"}})
@@ -94,10 +97,18 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Conten
 	}
 	if in.Status != nil {
 		fields = appendField(fields, "status", checkStatus(*in.Status))
-		params.Status = in.Status
 	}
 	if len(fields) > 0 {
 		return Content{}, invalid(fields)
+	}
+	if in.Status != nil {
+		current, err := s.repo.ByID(ctx, strings.ToLower(id))
+		if err != nil {
+			return Content{}, translate("update content", err)
+		}
+		if current.Status != Status(*in.Status) {
+			return Content{}, invalid([]apperror.FieldError{{Field: "status", Code: "oneof"}})
+		}
 	}
 	updated, err := s.repo.Update(ctx, strings.ToLower(id), params)
 	if err != nil {
@@ -286,7 +297,9 @@ func (s *Service) List(ctx context.Context, p ListParams) (ListResult, error) {
 	return result, nil
 }
 
-func validStatus(s Status) bool { return s == StatusDraft || s == StatusPublished }
+func validStatus(s Status) bool {
+	return s == StatusDraft || s == StatusScheduled || s == StatusPublished || s == StatusArchived
+}
 
 func invalid(fields []apperror.FieldError) *apperror.Error {
 	err := apperror.New(apperror.Validation, "", nil)

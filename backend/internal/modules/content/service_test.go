@@ -138,8 +138,8 @@ func TestCreateNormalizesAndDefaults(t *testing.T) {
 	if got.Title != "Hello" || got.Status != StatusDraft || got.Body != "" || got.ID != testID || got.CreatedAt.IsZero() {
 		t.Fatalf("unexpected content: %+v", got)
 	}
-	got, err = NewService(repo).Create(context.Background(), CreateInput{Title: strings.Repeat("é", 255), Slug: strings.Repeat("a", 255), Body: " keep ", Status: "published"})
-	if err != nil || got.Status != StatusPublished || got.Body != " keep " {
+	got, err = NewService(repo).Create(context.Background(), CreateInput{Title: strings.Repeat("é", 255), Slug: strings.Repeat("a", 255), Body: " keep ", Status: "draft"})
+	if err != nil || got.Status != StatusDraft || got.Body != " keep " {
 		t.Fatalf("boundary create failed: %+v %v", got, err)
 	}
 }
@@ -249,7 +249,7 @@ func TestListValidation(t *testing.T) {
 		"sort uppercase":   {func(p *ListParams) { p.Sort = "TITLE" }, apperror.FieldError{Field: "sort", Code: "oneof"}},
 		"order unknown":    {func(p *ListParams) { p.Order = "up" }, apperror.FieldError{Field: "order", Code: "oneof"}},
 		"order injection":  {func(p *ListParams) { p.Order = "asc; DELETE FROM contents" }, apperror.FieldError{Field: "order", Code: "oneof"}},
-		"status unknown":   {func(p *ListParams) { p.Status = "archived" }, apperror.FieldError{Field: "status", Code: "oneof"}},
+		"status unknown":   {func(p *ListParams) { p.Status = "deleted" }, apperror.FieldError{Field: "status", Code: "oneof"}},
 		"status injection": {func(p *ListParams) { p.Status = "draft' OR '1'='1" }, apperror.FieldError{Field: "status", Code: "oneof"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -304,9 +304,9 @@ func TestUpdatePartialKeepsAbsentFields(t *testing.T) {
 		"slug only":   {UpdateInput{Slug: ptr("new-slug")}, func(c *Content) { c.Slug = "new-slug" }},
 		"body only":   {UpdateInput{Body: ptr("new body")}, func(c *Content) { c.Body = "new body" }},
 		"empty body":  {UpdateInput{Body: ptr("")}, func(c *Content) { c.Body = "" }},
-		"status only": {UpdateInput{Status: ptr("published")}, func(c *Content) { c.Status = StatusPublished }},
-		"all fields": {UpdateInput{Title: ptr("T"), Slug: ptr("s"), Body: ptr("b"), Status: ptr("published")},
-			func(c *Content) { c.Title, c.Slug, c.Body, c.Status = "T", "s", "b", StatusPublished }},
+		"status only": {UpdateInput{Status: ptr("draft")}, func(c *Content) {}},
+		"all fields": {UpdateInput{Title: ptr("T"), Slug: ptr("s"), Body: ptr("b"), Status: ptr("draft")},
+			func(c *Content) { c.Title, c.Slug, c.Body = "T", "s", "b" }},
 		"own slug": {UpdateInput{Slug: ptr("old-slug")}, func(c *Content) {}},
 	} {
 		t.Run(name, func(t *testing.T) {

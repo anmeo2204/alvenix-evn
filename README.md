@@ -131,8 +131,11 @@ chi tiết ở [docs/taxonomy.md](docs/taxonomy.md)). Migration
 `draft`, `scheduled`, `published`, `archived` với hai cột `scheduled_at`,
 `published_at` và CHECK nhất quán `contents_lifecycle_check`; luật chuyển trạng thái
 nằm ở gói `internal/modules/content` và repository PostgreSQL (mỗi transition là một
-`UPDATE` có điều kiện), chưa có route hay worker. POST/PATCH cũ vẫn chỉ nhận `draft`
-và `published`, đặt và xóa `published_at` theo status. **Down của migration này làm mất
+`UPDATE` có điều kiện). Sáu route chuyển trạng thái của Admin API (`POST /api/v1/contents/:id/publish`,
+`/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore`, quyền `content.publish`,
+chi tiết ở [docs/content.md](docs/content.md)) dùng các phép đó; chưa có worker. POST chỉ tạo
+`draft`, PATCH không đổi `status`, `scheduled_at`, `published_at` (gửi `status` khác trạng thái hiện
+tại trả 400), và mọi response Content có đúng chín field. **Down của migration này làm mất
 thông tin vòng đời** (lịch hẹn, trạng thái lưu trữ, `published_at`). Có sáu migration, áp
 theo thứ tự tên file. Goose quản lý bảng version riêng. Không chạy Down trên database dev
 hoặc database có dữ liệu; API không tự chạy migration.
@@ -475,7 +478,7 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 
 ## RBAC bootstrap (`cmd/rbac-bootstrap`)
 
-Migration RBAC chỉ tạo schema. Permission catalog v1 (12 permission) và ba system role
+Migration RBAC chỉ tạo schema. Permission catalog v1 (13 permission) và ba system role
 `admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
 CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
 tự chạy bootstrap khi khởi động và không có HTTP endpoint bootstrap. Kiểm tra quyền xem
@@ -508,7 +511,7 @@ in usage và trả mã 1.
 
 **Route dùng đầu tiên là Content**: `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
 nhận `authz = rbac.NewAuthorizationService(rbacpg.New(pool))` từ `cmd/api/main.go` và gắn
-`RequirePermission` cho cả năm route `/api/v1/contents`, xem mục "Content authorization" bên dưới.
+`RequirePermission` cho cả mười một route `/api/v1/contents` (năm route CRUD và sáu route chuyển trạng thái), xem mục "Content authorization" bên dưới.
 Management API (tám route role/permission/user-role) dùng cùng `authz`, xem mục "RBAC management API".
 
 - `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
@@ -548,6 +551,7 @@ Mỗi route Content đòi đúng một permission, gắn bằng `rbachttp.Requir
 | POST `/api/v1/contents` | `content.create` |
 | PATCH `/api/v1/contents/:id` | `content.update` |
 | DELETE `/api/v1/contents/:id` | `content.delete` |
+| POST `/api/v1/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` | `content.publish` |
 
 Thứ tự middleware: đọc `noStore` → `Auth()` → `RequirePermission` → handler; ghi
 `noStore` → `Auth()` → `CSRF()` → `RequirePermission` → handler. Vì vậy CSRF/Origin sai trả
@@ -556,8 +560,8 @@ quyền nhận 403 kể cả với id sai dạng hoặc id không tồn tại (k
 trả 401, có session nhưng thiếu quyền trả 403 `FORBIDDEN`, lỗi service/database trả 500.
 Mọi response đều `Cache-Control: no-store`.
 
-Với ma trận system role: `admin` có cả bốn quyền Content, `editor` có read/create/update (không
-delete), `viewer` chỉ có read. Quyền là hợp của mọi role của user; code Content không kiểm tra
+Với ma trận system role: `admin` có cả năm quyền Content, `editor` có read/create/update/publish
+(không delete), `viewer` chỉ có read. Quyền là hợp của mọi role của user; code Content không kiểm tra
 tên role.
 
 **Sau khi deploy**: user chưa có role nào nhận 403 trên mọi route Content, kể cả user đã tồn tại
@@ -573,11 +577,13 @@ Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó 
 admin gán role cho user khác qua management API (mục "RBAC management API").
 
 **Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận**, theo đúng thứ
-tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 12 permission (thêm `categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận
-ở [docs/rbac.md](docs/rbac.md)). Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
+tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 13 permission (thêm `content.publish` cho `admin` và `editor`; trước đó thêm
+`categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận ở [docs/rbac.md](docs/rbac.md)).
+Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
 permission mới và đưa mapping `admin`/`editor`/`viewer` về ma trận mới. API không tự bootstrap.
-Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission mới trả 500 và system role
-chưa có các quyền đó. Chạy lệnh trên production cần được phê duyệt trước.
+Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission mới trả 500, system role
+chưa có các quyền đó, và sáu route chuyển trạng thái trả 403 cho mọi user (kể cả `admin`). Chạy
+lệnh trên production cần được phê duyệt trước.
 
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
 (`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và
@@ -611,7 +617,7 @@ Thứ tự middleware giống Content: đọc `Auth()` → `RequirePermission`; 
 Role object luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL thành `""`), `is_system`,
 `permissions` (`string[]` sắp xếp theo byte, `[]` khi rỗng, không bao giờ `null`), `created_at`,
 `updated_at` (UTC). `GET /roles` sắp xếp `name` rồi `id` theo collation `C`, một query gom permission
-cho mọi role. `GET /permissions` trả đúng 12 permission của catalog, mỗi item `name` và `description`,
+cho mọi role. `GET /permissions` trả đúng 13 permission của catalog, mỗi item `name` và `description`,
 sắp xếp `name` tăng dần, không đọc database. `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng
 một dạng: mảng role object sắp xếp `name`, `id`; user không có role thì `[]`.
 
@@ -686,7 +692,7 @@ Route, body, code lỗi, thứ tự kiểm tra, chiến lược đồng thời v
 
 **Sau khi deploy bản có Taxonomy, thứ tự bắt buộc là `goose up` rồi `go run ./cmd/rbac-bootstrap`**
 (từ `backend/`, như mục RBAC bootstrap). Bootstrap tạo bốn permission mới và đưa mapping
-`admin`/`editor`/`viewer` về ma trận 12 permission; chưa chạy thì không user nào (kể cả admin) dùng
+`admin`/`editor`/`viewer` về ma trận 13 permission; chưa chạy thì không user nào (kể cả admin) dùng
 được route category và tag. API không tự chạy cả hai bước. Chạy chúng trên production cần được phê
 duyệt trước; test và smoke chỉ chạy trong schema ngẫu nhiên của `golang_core_test`.
 
@@ -732,7 +738,7 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Hành trình RBAC: GET `/api/v1/roles` khi chưa đăng nhập trả 401. Sau khi chạy binary
   `rbac-bootstrap -admin-email` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
   `data` là mảng chứa ba system role.
-- Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả 12 item; POST một
+- Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả 13 item; POST một
   category, một tag và một content; PUT liên kết category và tag; rồi
   GET `/api/v1/contents?category_id=...&tag_id=...` trả đúng content đó.
 - SIGTERM shutdown thành công với exit code 0.

@@ -235,8 +235,8 @@ def smoke():
             # Taxonomy journey with the admin session of the step above. The
             # cookie jar holds the current session; mutations need its CSRF token.
             permissions = request("permissions")["data"]
-            require(isinstance(permissions, list) and len(permissions) == 12,
-                    "GET permissions did not return the 12 catalog permissions")
+            require(isinstance(permissions, list) and len(permissions) == 13,
+                    "GET permissions did not return the 13 catalog permissions")
             write = {"Origin": origin, "Content-Type": "application/json",
                      "X-CSRF-Token": request("auth/me")["data"]["csrf_token"]}
             category = request("categories", "POST",
@@ -259,7 +259,7 @@ def smoke():
                              )["data"]["items"]
             require([item["id"] for item in listed] == [entry["id"]],
                     "Content filter did not return exactly the linked content")
-            print("PASS taxonomy: 12 permissions, category/tag/content create, links and filter",
+            print("PASS taxonomy: 13 permissions, category/tag/content create, links and filter",
                   flush=True)
             api.terminate()
             require(api.wait(timeout=15) == 0, "API graceful shutdown failed")

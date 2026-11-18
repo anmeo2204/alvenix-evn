@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/shared/apperror"
 )
 
 // These tests need a dedicated local golang_core_test (see newSchemaPool) and
@@ -110,6 +111,14 @@ func lcConsistent(t *testing.T, c content.Content) {
 			t.Fatalf("time %v is not UTC", v)
 		}
 	}
+}
+
+// lcIsStatusOneOf reports whether err is the validation error that rejects a
+// PATCH status differing from the stored one: exactly status/oneof.
+func lcIsStatusOneOf(err error) bool {
+	var appErr *apperror.Error
+	return errors.As(err, &appErr) && appErr.Kind == apperror.Validation &&
+		len(appErr.Fields) == 1 && appErr.Fields[0] == apperror.FieldError{Field: "status", Code: "oneof"}
 }
 
 // lcApply runs one transition through the repository.
@@ -699,8 +708,11 @@ func TestLifecycleConcurrentTransitions(t *testing.T) {
 		publishFirst, archiveFirst, cancelFirst, publishWonCancel)
 }
 
-// TestLifecycleLegacyWritePaths checks C9: POST/PATCH (Create/Update) keep the
-// lifecycle fields consistent and never violate the CHECK.
+// TestLifecycleLegacyWritePaths checks that POST/PATCH (Create/Update) keep the
+// lifecycle fields consistent and never violate the CHECK. Since P08.2 Update
+// never changes the status: content becomes published, and returns to draft,
+// through the transitions, and a PATCH status that differs from the stored one
+// is rejected with status/oneof.
 func TestLifecycleLegacyWritePaths(t *testing.T) {
 	ctx, pool, repo := newRepo(t)
 	service := content.NewService(repo)
@@ -719,13 +731,13 @@ func TestLifecycleLegacyWritePaths(t *testing.T) {
 	}
 
 	// Draft -> published sets published_at.
-	published, err := service.Update(ctx, draft.ID, content.UpdateInput{Status: str("published")})
+	published, err := service.Publish(ctx, draft.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lcConsistent(t, published)
 	if published.PublishedAt == nil || !published.PublishedAt.Equal(published.UpdatedAt) {
-		t.Fatalf("PATCH to published: published_at %s, updated_at %v", lcTimeStr(published.PublishedAt), published.UpdatedAt)
+		t.Fatalf("publish: published_at %s, updated_at %v", lcTimeStr(published.PublishedAt), published.UpdatedAt)
 	}
 
 	// Title-only and repeated status keep the stored published_at value.
@@ -752,16 +764,25 @@ func TestLifecycleLegacyWritePaths(t *testing.T) {
 		}
 	}
 
+	// PATCH cannot move it back to draft: the row stays published.
+	beforeReject := lcSnapshot(t, ctx, pool, published.ID)
+	if _, err := service.Update(ctx, published.ID, content.UpdateInput{Status: str("draft")}); !lcIsStatusOneOf(err) {
+		t.Fatalf("PATCH published to draft: %v, want 400 status/oneof", err)
+	}
+	if lcSnapshot(t, ctx, pool, published.ID) != beforeReject {
+		t.Fatal("rejected PATCH changed the row")
+	}
+
 	// Back to draft clears it; publishing again sets a new value.
-	back, err := service.Update(ctx, published.ID, content.UpdateInput{Status: str("draft")})
+	back, err := service.Unpublish(ctx, published.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lcConsistent(t, back)
 	if back.Status != content.StatusDraft || back.PublishedAt != nil || back.ScheduledAt != nil {
-		t.Fatalf("PATCH to draft: %+v", back)
+		t.Fatalf("unpublish: %+v", back)
 	}
-	again, err := service.Update(ctx, published.ID, content.UpdateInput{Status: str("published")})
+	again, err := service.Publish(ctx, published.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -770,21 +791,36 @@ func TestLifecycleLegacyWritePaths(t *testing.T) {
 		t.Fatalf("second publish: published_at %s not newer than %v", lcTimeStr(again.PublishedAt), known)
 	}
 
-	// Rows already scheduled or archived stay valid under legacy writes.
+	// Rows already scheduled or archived stay valid under legacy writes. A
+	// PATCH status that differs from the stored one is rejected (400
+	// status/oneof) and leaves the row byte for byte unchanged.
 	for _, tc := range []struct {
 		name   string
 		from   content.Status
 		in     content.UpdateInput
 		status content.Status
+		reject bool
 	}{
-		{"scheduled title only", content.StatusScheduled, content.UpdateInput{Title: str("t")}, content.StatusScheduled},
-		{"scheduled to published", content.StatusScheduled, content.UpdateInput{Status: str("published")}, content.StatusPublished},
-		{"scheduled to draft", content.StatusScheduled, content.UpdateInput{Status: str("draft")}, content.StatusDraft},
-		{"archived title only", content.StatusArchived, content.UpdateInput{Body: str("b")}, content.StatusArchived},
-		{"archived to draft", content.StatusArchived, content.UpdateInput{Status: str("draft")}, content.StatusDraft},
-		{"archived to published", content.StatusArchived, content.UpdateInput{Status: str("published")}, content.StatusPublished},
+		{"scheduled title only", content.StatusScheduled, content.UpdateInput{Title: str("t")}, content.StatusScheduled, false},
+		{"scheduled same status", content.StatusScheduled, content.UpdateInput{Status: str("scheduled")}, content.StatusScheduled, false},
+		{"scheduled to published", content.StatusScheduled, content.UpdateInput{Status: str("published")}, content.StatusScheduled, true},
+		{"scheduled to draft", content.StatusScheduled, content.UpdateInput{Status: str("draft")}, content.StatusScheduled, true},
+		{"archived title only", content.StatusArchived, content.UpdateInput{Body: str("b")}, content.StatusArchived, false},
+		{"archived same status", content.StatusArchived, content.UpdateInput{Status: str("archived")}, content.StatusArchived, false},
+		{"archived to draft", content.StatusArchived, content.UpdateInput{Status: str("draft")}, content.StatusArchived, true},
+		{"archived to published", content.StatusArchived, content.UpdateInput{Status: str("published")}, content.StatusArchived, true},
 	} {
 		id := lcInsert(t, ctx, pool, slugOf(tc.name), tc.from)
+		if tc.reject {
+			before := lcSnapshot(t, ctx, pool, id)
+			if _, err := service.Update(ctx, id, tc.in); !lcIsStatusOneOf(err) {
+				t.Fatalf("%s: %v, want 400 status/oneof", tc.name, err)
+			}
+			if lcSnapshot(t, ctx, pool, id) != before {
+				t.Fatalf("%s: rejected PATCH changed the row", tc.name)
+			}
+			continue
+		}
 		got, err := service.Update(ctx, id, tc.in)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)

@@ -146,7 +146,7 @@ func TestSyncCreatesCatalogAndSystemRolesWithoutTouchingUsers(t *testing.T) {
 	if err := NewService(repo).Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(repo.state.permissions) != 12 || len(repo.state.roles) != 3 {
+	if len(repo.state.permissions) != 13 || len(repo.state.roles) != 3 {
 		t.Fatalf("permissions=%d roles=%d", len(repo.state.permissions), len(repo.state.roles))
 	}
 	for _, role := range SystemRoles() {
@@ -174,7 +174,7 @@ func TestSyncIsIdempotentAndHealsDrift(t *testing.T) {
 	if err := service.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(repo.state.roles) != 3 || len(repo.state.permissions) != 12 || repo.state.roles["admin"] != before.roles["admin"] {
+	if len(repo.state.roles) != 3 || len(repo.state.permissions) != 13 || repo.state.roles["admin"] != before.roles["admin"] {
 		t.Fatal("second Sync changed the catalog or created duplicates")
 	}
 	admin, editor := repo.state.roles["admin"].id, repo.state.roles["editor"].id
@@ -183,7 +183,7 @@ func TestSyncIsIdempotentAndHealsDrift(t *testing.T) {
 	if err := service.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(repo.state.rolePerms[admin]) != 12 || len(repo.state.rolePerms[editor]) != 7 || repo.state.rolePerms[editor]["roles.manage"] {
+	if len(repo.state.rolePerms[admin]) != 13 || len(repo.state.rolePerms[editor]) != 8 || repo.state.rolePerms[editor]["roles.manage"] {
 		t.Fatalf("drift not healed: admin=%v editor=%v", repo.state.rolePerms[admin], repo.state.rolePerms[editor])
 	}
 }
@@ -266,8 +266,8 @@ func TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone(t *testing.T) {
 			if err := run(NewService(repo)); err != nil {
 				t.Fatal(err)
 			}
-			if !repo.state.permissions["x.custom"] || len(repo.state.permissions) != 13 {
-				t.Fatalf("permissions = %v, want the 12 catalog names and x.custom", repo.state.permissions)
+			if !repo.state.permissions["x.custom"] || len(repo.state.permissions) != 14 {
+				t.Fatalf("permissions = %v, want the 13 catalog names and x.custom", repo.state.permissions)
 			}
 			if repo.state.roles["support"] != custom || len(repo.state.roles) != 4 {
 				t.Fatalf("roles = %+v", repo.state.roles)
