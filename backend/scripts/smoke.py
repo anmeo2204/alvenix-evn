@@ -167,12 +167,15 @@ def smoke():
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                         urllib.request.HTTPCookieProcessor(jar))
 
-            def request(path, method="GET", body=None, headers=None, status=200):
+            # A second opener without cookies stands for an anonymous visitor.
+            anonymous = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+            def request(path, method="GET", body=None, headers=None, status=200, opener=None):
                 req = urllib.request.Request(origin + "/api/v1/" + path,
                     data=None if body is None else json.dumps(body).encode(),
                     headers=headers or {}, method=method)
                 try:
-                    response = client.open(req, timeout=3)
+                    response = (opener or client).open(req, timeout=3)
                 except urllib.error.HTTPError as error:
                     response = error
                 with response:
@@ -260,6 +263,37 @@ def smoke():
             require([item["id"] for item in listed] == [entry["id"]],
                     "Content filter did not return exactly the linked content")
             print("PASS taxonomy: 13 permissions, category/tag/content create, links and filter",
+                  flush=True)
+
+            # Content lifecycle journey with the same admin session: create a
+            # draft, publish it (CSRF and Origin as for every mutation), read it
+            # through the public route without a cookie, unpublish it and read
+            # the same URL again.
+            nine = ["body", "created_at", "id", "published_at", "scheduled_at",
+                    "slug", "status", "title", "updated_at"]
+            five = ["body", "id", "published_at", "slug", "title"]
+            lifecycle = request("contents", "POST",
+                                {"title": "Smoke lifecycle", "slug": "smoke-lifecycle", "body": "lifecycle"},
+                                write, 201)["data"]
+            require(sorted(lifecycle) == nine and lifecycle["status"] == "draft",
+                    "New content is not a draft with the nine fields")
+            public_path = "public/contents/" + lifecycle["slug"]
+            request(public_path, opener=anonymous, status=404)
+            published = request("contents/" + lifecycle["id"] + "/publish", "POST",
+                                headers=write)["data"]
+            require(sorted(published) == nine and published["status"] == "published"
+                    and published["published_at"] and published["scheduled_at"] is None,
+                    "Publish did not return a published content")
+            visible = request(public_path, opener=anonymous)["data"]
+            require(sorted(visible) == five and visible["id"] == lifecycle["id"]
+                    and visible["published_at"] == published["published_at"],
+                    "Public route did not return the published content")
+            unpublished = request("contents/" + lifecycle["id"] + "/unpublish", "POST",
+                                  headers=write)["data"]
+            require(unpublished["status"] == "draft" and unpublished["published_at"] is None,
+                    "Unpublish did not return a draft")
+            request(public_path, opener=anonymous, status=404)
+            print("PASS lifecycle: draft, publish, public 200 without cookie, unpublish, public 404",
                   flush=True)
             api.terminate()
             require(api.wait(timeout=15) == 0, "API graceful shutdown failed")
