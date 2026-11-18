@@ -1,6 +1,6 @@
 # SQL migrations
 
-Sáu migration hiện có:
+Bảy migration hiện có:
 
 - `20261109000100_identity.sql`: bảng `users`/`sessions` cho opaque-session identity.
 - `20261114000100_content.sql`: bảng `contents` (Content v1).
@@ -8,6 +8,12 @@ Sáu migration hiện có:
 - `20261117100100_rbac.sql`: bốn bảng RBAC `roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed). Seed do CLI `cmd/rbac-bootstrap` làm, xem README gốc. Down xóa bốn bảng theo thứ tự phụ thuộc và làm mất mọi role, permission và phép gán.
 - `20261118000100_taxonomy.sql`: bốn bảng `categories`, `tags`, `content_categories`, `content_tags` (Taxonomy, chỉ schema; hợp đồng route nằm ở [docs/taxonomy.md](../../docs/taxonomy.md)). Down xóa bốn bảng theo thứ tự phụ thuộc, không đụng `contents`. Thứ tự khi deploy là bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap` (catalog 13 permission từ API publishing, gồm `content.publish`), xem README gốc; chạy trên production cần được phê duyệt trước.
 - `20261119000100_content_lifecycle.sql`: vòng đời 4 trạng thái cho Content (`draft`, `scheduled`, `published`, `archived`). Up mở rộng `contents_status_check` lên bốn giá trị, thêm hai cột `scheduled_at` và `published_at` (`timestamptz NULL`), backfill `published_at = updated_at` cho dòng `published`, thêm `contents_lifecycle_check` (`scheduled_at` khác NULL khi và chỉ khi `status = 'scheduled'`, `published_at` khác NULL khi và chỉ khi `status = 'published'`) và partial index `contents_scheduled_at_idx (scheduled_at, id) WHERE status = 'scheduled' AND deleted_at IS NULL` cho worker. Sáu route chuyển trạng thái của Admin API và worker đăng theo lịch trong process API (`FOR UPDATE SKIP LOCKED`, dùng index này) dùng schema này; hai route đọc công khai dùng `contents_slug_key` sẵn có, không có migration nào khác trong P08 ([docs/content.md](../../docs/content.md)). **Down làm mất thông tin vòng đời**: dòng `scheduled` và `archived` thành `draft`, mất lịch hẹn, trạng thái lưu trữ và thời điểm publish (`published_at`), rồi bỏ hai cột và khôi phục CHECK hai giá trị. Chỉ chạy Down trong schema ngẫu nhiên của test.
+
+- `20261120000100_media.sql`: năm bảng metadata `media_folders`, `media`, `media_variants`, `media_jobs`, `content_media`. UUID độc lập với `(storage_backend, original_key)`; Media mặc định `private`, trạng thái `uploading`. FK tham chiếu dùng RESTRICT; variant duy nhất theo Media/key, một featured/content và một job queued/running theo Media/type. Index hỗ trợ Media chưa xóa, job đến hạn và tra cứu tham chiếu ngược. `safe_error_code` tối đa 64 ký tự, `safe_error_message` tối đa 500: bên ghi chỉ được đưa nội dung đã lọc, không credential, stack trace hay exception payload thô. Không có API/storage/worker trong migration này. Down xóa toàn bộ metadata Media; không chạy trên database có dữ liệu.
+
+Thứ tự P09.1: áp dụng Up P00–P08 trước Media Up, rồi chủ động chạy `go run ./cmd/rbac-bootstrap` để đồng bộ catalog 20 quyền. Bảy quyền Media là `media.read/upload/update/delete/restore/publish/manage`: admin có cả bảy, editor có read/upload/update, viewer chỉ read; developer chỉ được bypass với quyền thuộc catalog. API không tự bootstrap. Production cần phê duyệt vận hành như README gốc.
+
+QA: `TestIntegrationMediaSchema` trong `internal/modules/rbac/postgres` dùng guard local `golang_core_test`, schema ngẫu nhiên và chỉ Up; so sánh dữ liệu cũ trước/sau Media, kiểm tra CHECK/UNIQUE/FK và bootstrap. Chạy `go test -v ./... -run TestIntegrationMediaSchema` với `IDENTITY_TEST_DATABASE_URL` do QA cấp; không chạy Down. Feature checks để biến này unset.
 
 API không tự chạy migration. Không chạy Down trên database dev hoặc database có dữ liệu.
 
