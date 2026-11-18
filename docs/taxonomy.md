@@ -147,7 +147,7 @@ Vì vậy **404 của content đứng trước 400 `exists`**: PUT vào content 
 
 PUT là thay toàn bộ: danh sách gửi lên trở thành đúng tập liên kết của content, `[]` xóa hết liên kết. Danh sách trả về (cả PUT và GET) sắp xếp theo `name`, `id`, không theo thứ tự gửi lên. Một PUT bị từ chối (400 hoặc 404) không đổi dòng nào, vì mọi thay đổi nằm trong một transaction. PUT không bao giờ ghi bảng `contents`: `updated_at` của content giữ nguyên.
 
-**Route category và tag** có id: quyền → (với PATCH) lỗi JSON và kiểu field của body → `:id` sai dạng (400) → với PATCH, không có field nào để cập nhật (400, không có `details`) → luật của field (400, gom mọi field lỗi trong một response) → database: không tồn tại (404), `parent_id` không tồn tại (400 `exists`), cycle (409), slug trùng (409).
+**Route category và tag** có id: quyền → (với PATCH, ở handler) lỗi JSON, field sai kiểu và `name`/`slug` là `null` (code `required`) → `:id` sai dạng (400) → với PATCH, không có field nào để cập nhật (400, không có `details`) → luật của field (400, gom mọi field lỗi trong một response) → database: không tồn tại (404), `parent_id` không tồn tại (400 `exists`), cycle (409), slug trùng (409).
 
 ## PATCH category
 
@@ -183,7 +183,7 @@ PATCH hợp lệ luôn đặt `updated_at = now()`, kể cả khi giá trị g�
 
 ## Chiến lược đồng thời
 
-Toàn bộ khóa do PostgreSQL giữ. Không có mutex hay trạng thái trong Go, nên chạy đúng khi có nhiều request song song hoặc nhiều instance. Mức cô lập mặc định là READ COMMITTED, trừ các transaction đọc chỉ-đọc nói ở trên.
+Toàn bộ khóa do PostgreSQL giữ. Không có mutex hay trạng thái trong Go, nên chạy đúng khi có nhiều request song song hoặc nhiều instance. Mức cô lập mặc định là READ COMMITTED, trừ các transaction `REPEATABLE READ` chỉ đọc: phân trang `GET /categories` và `GET /tags` (nói ở trên), và `GET /contents/:id/categories` và `GET /contents/:id/tags`.
 
 - **Reparent (PATCH có `parent_id` khác `null`).** Transaction mở đầu bằng `pg_advisory_xact_lock` với một khóa cố định của module, nên mọi reparent tuần tự hóa với nhau. Sau đó khóa dòng category bằng `FOR NO KEY UPDATE`, khóa category cha mới bằng `FOR KEY SHARE`, rồi một truy vấn đệ quy (`WITH RECURSIVE`) kiểm tra cha mới có phải chính nó hoặc hậu duệ của nó không. Hai PATCH song song đổi A dưới B và B dưới A: đúng một request thắng (200), request còn lại chạy sau, thấy thay đổi đã commit và nhận 409. PATCH không đổi cha (hoặc đặt `parent_id` là `null`) không thể tạo cycle nên không lấy advisory lock.
 - **Tạo category có cha.** Khóa cha bằng `FOR KEY SHARE` trong cùng transaction với `INSERT`, nên cha không bị xóa cho tới khi commit. Cha đã bị xóa trước đó trả 400 `exists`; FK là chốt chặn cuối cho cùng tình huống.

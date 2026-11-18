@@ -135,7 +135,7 @@ Sau khi xóa mềm:
 | `category_id` | UUID của một category; vắng thì không lọc | không lọc |
 | `tag_id` | UUID của một tag; vắng thì không lọc | không lọc |
 
-Giá trị sai trả 400 với `details[].field` là tên tham số (code `type` cho số không hợp lệ, `min`/`max` ngoài khoảng, `oneof` cho tập giá trị). Không tự kẹp giá trị. Giá trị rỗng như `status=` là sai. Tham số lạ bị bỏ qua. Nếu `page` hoặc `per_page` không phải số, lỗi trả cùng lúc với `status` rỗng nhưng chưa kiểm tra `sort`/`order`/`status` còn lại.
+Giá trị sai trả 400 với `details[].field` là tên tham số (code `type` cho số không hợp lệ, `min`/`max` ngoài khoảng, `oneof` cho tập giá trị). Không tự kẹp giá trị. Giá trị rỗng như `status=` là sai. Tham số lạ bị bỏ qua. Ở bước đầu, handler gom cùng một response các lỗi `page`/`per_page` không phải số (`type`), `status` rỗng (`oneof`) và `category_id`/`tag_id` sai dạng UUID (`uuid`); nếu có lỗi nào ở đây thì chưa kiểm tra khoảng của `page`/`per_page` và giá trị `sort`/`order`/`status` còn lại.
 
 Response:
 
