@@ -170,7 +170,7 @@ Readiness Ping với request context và `DB_HEALTH_TIMEOUT`: HTTP 200
 `{"status":"ready"}` hoặc HTTP 503 `{"status":"not ready"}`; không trả chi tiết lỗi.
 Readiness chỉ xác nhận kết nối, không kiểm tra schema/migration.
 
-SIGINT/SIGTERM dừng nhận kết nối mới, chờ request tối đa 10 giây, sau đó đóng pool.
+SIGINT/SIGTERM dừng nhận kết nối mới và ngừng lượt worker mới, chờ request và lô worker đang chạy trong cùng một giới hạn tối đa 10 giây, sau đó đóng pool.
 Shutdown thành công trả code 0; lỗi startup/server/shutdown trả code 1.
 Để thử signal trực tiếp, build và chạy binary thay vì gửi signal cho `go run`:
 
@@ -457,7 +457,7 @@ và chỉ trong schema ngẫu nhiên đó (mục Goose CLI). Không tự tạo d
 go test -v ./internal/modules/identity/postgres -run TestPostgresIntegration
 go test -count=1 -v ./internal/modules/rbac/postgres -run Integration
 go test -count=1 -v ./internal/modules/taxonomy/postgres -run Integration
-# E2E nghiệm thu Taxonomy qua HTTP (router thật, PostgreSQL thật, chỉ chạy Up):
+# E2E nghiệm thu Taxonomy và vòng đời Content qua HTTP (router thật, PostgreSQL thật, chỉ chạy Up):
 go test -race -count=1 -v ./internal/app -run Integration
 go test -race -count=10 -v ./internal/app -run TestIntegrationTaxonomyConcurrentReparent
 out_dir=$(mktemp -d)
@@ -680,6 +680,23 @@ role admin của nhau, và gán so với xóa cùng một role tùy chỉnh) t�
 go test -count=1 -race -v ./internal/modules/rbac/postgres -run TestIntegrationManagement
 ```
 
+## Content lifecycle
+
+Content có bốn trạng thái `draft`, `scheduled`, `published`, `archived` (bảng chuyển, code lỗi và thứ tự kiểm tra ở [docs/content.md](docs/content.md)).
+
+- Sáu route `POST /api/v1/contents/:id/{publish,schedule,cancel-schedule,unpublish,archive,restore}` đòi `content.publish`. POST chỉ tạo `draft`, PATCH không đổi `status` (gửi `status` khác trạng thái hiện tại trả 400 `oneof`), và content object luôn có đúng chín field. Chuyển từ trạng thái nguồn không hợp lệ trả 409, content đã xóa mềm trả 404.
+- **Migration:** `20261119000100_content_lifecycle.sql` là migration duy nhất của vòng đời (không có migration nào khác trong P08). Down làm mất lịch hẹn, trạng thái lưu trữ và `published_at`; không chạy Down trên database dev hoặc có dữ liệu.
+- **Worker trong process API:** `go run ./cmd/api` tự chạy worker đăng `scheduled` đến hạn, không có binary, route hay biến môi trường riêng. Chu kỳ 30 giây, lô tối đa 50 dòng, `FOR UPDATE SKIP LOCKED` nên nhiều instance API an toàn, và shutdown chờ worker trong cùng giới hạn 10 giây với HTTP. Độ trễ đăng là kỳ vọng cỡ một chu kỳ khi worker và database hoạt động bình thường, không phải cam kết tối đa.
+- **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, chưa có rate limit (mục Public Content Read API bên dưới).
+- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap`** (từ `backend/`; thêm `-admin-email <email>` để cấp `admin` lần đầu). Catalog có 13 permission; chưa chạy bootstrap thì `admin` và `editor` chưa có `content.publish` và cả sáu route chuyển trạng thái trả 403 cho mọi user. API không tự chạy migration hay bootstrap. **Chạy `goose up` và bootstrap trên production cần được phê duyệt trước.**
+- **Test và smoke** (cần `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mục Tests identity):
+
+```sh
+go test -race -count=1 -v ./internal/app -run TestIntegrationContentLifecycle
+go test -race -count=10 -v ./internal/app -run TestIntegrationContentLifecycleCancelScheduleRacesWorker
+python3 scripts/smoke.py
+```
+
 ## Public Content Read API
 
 Hai route đọc không cần session hay CSRF, tách khỏi Admin API: `GET /api/v1/public/contents` (phân trang `page`/`per_page`, thứ tự cố định `published_at DESC, id DESC`) và `GET /api/v1/public/contents/:slug`. Chỉ trả content `published` chưa xóa mềm, mỗi item đúng năm field `id`, `title`, `slug`, `body`, `published_at`. Hiển thị chỉ theo `status`, không theo `scheduled_at`: content `scheduled` chỉ xuất hiện sau khi worker đăng. Slug của content không công khai, sai dạng hoặc không tồn tại đều trả cùng một 404. Mọi response (kể cả 400/404/405) có `Cache-Control: no-store`; không thêm migration. Chi tiết ở [docs/content.md](docs/content.md).
@@ -745,6 +762,7 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả 13 item; POST một
   category, một tag và một content; PUT liên kết category và tag; rồi
   GET `/api/v1/contents?category_id=...&tag_id=...` trả đúng content đó.
+- Hành trình vòng đời Content với cùng session admin: POST một content (`draft`, chín field), publish với CSRF và Origin, `GET /api/v1/public/contents/<slug>` không cookie trả 200 với đúng năm field, unpublish, rồi cùng request trả 404.
 - SIGTERM shutdown thành công với exit code 0.
 
 Script tự dừng API và drop đúng schema của lượt chạy trong bước cleanup, kể cả

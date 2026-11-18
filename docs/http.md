@@ -16,6 +16,9 @@ Prefix hiện tại: `/api/v1`.
 | GET | `/api/v1/contents` | session cookie | 200 `{"data":{"items","pagination"}}` |
 | PATCH | `/api/v1/contents/:id` | session, CSRF, Origin | 200 `{"data": <content>}` |
 | DELETE | `/api/v1/contents/:id` | session, CSRF, Origin | 204, không body |
+| POST | `/api/v1/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` | session, CSRF, Origin, `content.publish` | 200 `{"data": <content>}`; 409 `CONFLICT` khi trạng thái hiện tại không phải nguồn của route |
+| GET | `/api/v1/public/contents` | không | 200 `{"data":{"items","pagination"}}`, mỗi item năm field |
+| GET | `/api/v1/public/contents/:slug` | không | 200 `{"data": <public content>}` hoặc 404 `NOT_FOUND` |
 | GET | `/api/v1/permissions`, `/api/v1/roles` | session, `roles.read` | 200 `{"data": [...]}` |
 | POST | `/api/v1/roles` | session, CSRF, Origin, `roles.manage` | 201 `{"data": <role>}` |
 | PATCH | `/api/v1/roles/:id` | session, CSRF, Origin, `roles.manage` | 200 `{"data": <role>}` |
@@ -24,7 +27,7 @@ Prefix hiện tại: `/api/v1`.
 | GET | `/api/v1/users/:id/roles` | session, `users.roles.read` | 200 `{"data": [<role>]}` |
 | PUT | `/api/v1/users/:id/roles` | session, CSRF, Origin, `users.roles.manage` | 200 `{"data": [<role>]}` |
 
-Không có đăng ký công khai. Route Content và tám route RBAC đều đòi permission: thiếu quyền trả 403 `FORBIDDEN`, lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR`. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content nằm ở [Content](content.md), role và permission nằm ở [RBAC](rbac.md).
+Không có đăng ký tài khoản công khai. Hai route `/api/v1/public/contents` đọc không cần session, CSRF hay permission; chỉ trả nội dung `published` chưa xóa mềm, và mọi response của chúng (kể cả 400, 404, 405) có `Cache-Control: no-store`. Các route Content còn lại và tám route RBAC đều đòi permission: thiếu quyền trả 403 `FORBIDDEN`, lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR`. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content, route chuyển trạng thái và route công khai nằm ở [Content](content.md), role và permission nằm ở [RBAC](rbac.md).
 
 Route không tồn tại trả 404 `NOT_FOUND`. Method không hỗ trợ trên route tồn tại trả 405 `METHOD_NOT_ALLOWED`.
 

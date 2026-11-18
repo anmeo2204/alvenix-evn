@@ -6,7 +6,7 @@ Mốc này gồm identity, phân quyền động [RBAC](rbac.md) và module nghi
 
 | Phần | Trạng thái |
 | --- | --- |
-| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), module content (tạo, chi tiết, danh sách, sửa, xóa mềm), RBAC (tám route quản lý role và phép gán role, kiểm tra quyền trên mọi route Content), CLI tạo user, dọn session và bootstrap RBAC |
+| `backend/` | API Go đang chạy: health, readiness, identity (login, me, logout), module content (tạo, chi tiết, danh sách, sửa, xóa mềm, vòng đời `draft`/`scheduled`/`published`/`archived` qua sáu route chuyển trạng thái và worker đăng theo lịch trong process API, hai route đọc công khai `/api/v1/public/contents`), taxonomy, RBAC (tám route quản lý role và phép gán role, kiểm tra quyền trên mọi route Content), CLI tạo user, dọn session và bootstrap RBAC |
 | `admin/` | Shell giao diện Vite + React, gốc từ template CMS. Có trang chủ starter, menu Home, màn đăng nhập và Sign out ở header. Chưa có trang nghiệp vụ, kể cả cho content |
 | `docs/` | Hợp đồng và cách mở rộng. Sổ tay lệnh nằm ở README gốc |
 
