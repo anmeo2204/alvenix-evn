@@ -62,6 +62,7 @@ func run() int {
 	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 	contentRepo := contentpg.New(pool)
 	contentService := content.NewService(contentRepo)
+	publicContentAPI := contenthttp.NewPublic(content.NewPublicService(contentRepo))
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
@@ -87,7 +88,7 @@ func run() int {
 		}
 	}()
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
