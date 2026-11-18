@@ -434,14 +434,31 @@ func rawRow(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string) st
 	t.Helper()
 	var r stored
 	var status string
-	err := pool.QueryRow(ctx, `SELECT id::text, title, slug, body, status, created_at, updated_at, deleted_at FROM contents WHERE id = $1`, id).
-		Scan(&r.ID, &r.Title, &r.Slug, &r.Body, &status, &r.CreatedAt, &r.UpdatedAt, &r.deletedAt)
+	err := pool.QueryRow(ctx, `SELECT id::text, title, slug, body, status, created_at, updated_at, scheduled_at, published_at, deleted_at FROM contents WHERE id = $1`, id).
+		Scan(&r.ID, &r.Title, &r.Slug, &r.Body, &status, &r.CreatedAt, &r.UpdatedAt, &r.ScheduledAt, &r.PublishedAt, &r.deletedAt)
 	if err != nil {
 		t.Fatalf("row %s: %v", id, err)
 	}
 	r.Status = content.Status(status)
 	r.CreatedAt, r.UpdatedAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC()
+	for _, at := range []**time.Time{&r.ScheduledAt, &r.PublishedAt} {
+		if *at != nil {
+			utc := (**at).UTC()
+			*at = &utc
+		}
+	}
 	return r
+}
+
+// sameContent reports whether two entries are identical in every field. The
+// lifecycle fields are pointers, so they are compared by value; the other
+// fields are compared exactly as the struct comparison did before.
+func sameContent(a, b content.Content) bool {
+	if !lcTimeEq(a.ScheduledAt, b.ScheduledAt) || !lcTimeEq(a.PublishedAt, b.PublishedAt) {
+		return false
+	}
+	a.ScheduledAt, a.PublishedAt, b.ScheduledAt, b.PublishedAt = nil, nil, nil, nil
+	return a == b
 }
 
 // seedPast creates an entry and backdates both timestamps, so that a later
@@ -493,7 +510,7 @@ func TestUpdatePartialAndTimestamps(t *testing.T) {
 				t.Fatalf("updated_at not advanced to now: %v -> %v", before.UpdatedAt, got.UpdatedAt)
 			}
 			row := rawRow(t, ctx, pool, before.ID)
-			if row.Content != got || row.deletedAt != nil {
+			if !sameContent(row.Content, got) || row.deletedAt != nil {
 				t.Fatalf("stored %+v (deleted_at %v), returned %+v", row.Content, row.deletedAt, got)
 			}
 		})
@@ -540,7 +557,7 @@ func TestUpdateSlugConflict(t *testing.T) {
 			t.Fatalf("slug of %s: %v", name, err)
 		}
 		// A rejected PATCH leaves the whole row untouched, updated_at included.
-		if row := rawRow(t, ctx, pool, a.ID); row.Content != a {
+		if row := rawRow(t, ctx, pool, a.ID); !sameContent(row.Content, a) {
 			t.Fatalf("rejected PATCH changed the row: %+v want %+v", row.Content, a)
 		}
 	}
@@ -564,7 +581,7 @@ func TestDeleteIsSoft(t *testing.T) {
 	if row.deletedAt == nil || row.deletedAt.Before(before) || row.deletedAt.After(time.Now().Add(time.Minute)) {
 		t.Fatalf("deleted_at = %v", row.deletedAt)
 	}
-	if row.Content != c {
+	if !sameContent(row.Content, c) {
 		t.Fatalf("delete changed more than deleted_at: %+v want %+v", row.Content, c)
 	}
 	if !row.CreatedAt.Equal(c.CreatedAt) || !row.UpdatedAt.Equal(c.UpdatedAt) {
@@ -574,7 +591,7 @@ func TestDeleteIsSoft(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents`).Scan(&total); err != nil || total != 2 {
 		t.Fatalf("physical rows = %d (%v)", total, err)
 	}
-	if o := rawRow(t, ctx, pool, other.ID); o.deletedAt != nil || o.Content != other {
+	if o := rawRow(t, ctx, pool, other.ID); o.deletedAt != nil || !sameContent(o.Content, other) {
 		t.Fatalf("other row touched: %+v", o)
 	}
 	// Second delete and unknown id.
@@ -750,8 +767,11 @@ func TestSoftDeleteMigrationUpDown(t *testing.T) {
 	if err := repo.Delete(ctx, v1[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.ByID(ctx, v1[0].ID); !errors.Is(err, content.ErrNotFound) {
-		t.Fatalf("deleted row visible: %v", err)
+	// This schema has no lifecycle columns yet, so the repository's ByID cannot
+	// be used here. Read the live-row visibility with plain SQL instead.
+	var visible int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents WHERE id = $1 AND deleted_at IS NULL`, v1[0].ID).Scan(&visible); err != nil || visible != 0 {
+		t.Fatalf("deleted row visible: %d (%v)", visible, err)
 	}
 
 	if _, err := pool.Exec(ctx, migrationSQL(t, softDeleteMigrationPath, "down")); err != nil {
