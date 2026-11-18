@@ -156,7 +156,7 @@ func TestIntegrationManagementRolesCreateListPatch(t *testing.T) {
 		}
 	}
 	adminRole := roles[3]
-	if adminRole.Name != "admin" || !adminRole.IsSystem || len(adminRole.Permissions) != 13 {
+	if adminRole.Name != "admin" || !adminRole.IsSystem || len(adminRole.Permissions) != 20 {
 		t.Fatalf("admin = %#v", adminRole)
 	}
 

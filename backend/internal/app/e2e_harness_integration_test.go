@@ -178,7 +178,7 @@ func (e *e2eEnv) newUser(t *testing.T, email string) e2eUser {
 }
 
 // bootstrapAdmin runs the code path of cmd/rbac-bootstrap -admin-email: it
-// seeds the 13-permission catalog and the system roles and grants admin.
+// seeds the 20-permission catalog and the system roles and grants admin.
 func (e *e2eEnv) bootstrapAdmin(t *testing.T, email string) {
 	t.Helper()
 	if err := rbac.NewService(e.rbacRepo).SyncAndGrantAdmin(e.ctx, email); err != nil {
