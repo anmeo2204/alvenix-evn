@@ -11,12 +11,49 @@ import (
 var ErrNotFound = errors.New("content not found")
 var ErrSlugExists = errors.New("content slug already exists")
 
+// ErrInvalidState is returned by a lifecycle transition when the live entry
+// exists but its current status is not a valid source for that transition.
+var ErrInvalidState = errors.New("content status does not allow this transition")
+
 type Status string
 
+// POST, PATCH and the List filter accept only draft and published
+// (validStatus). Scheduled and archived are reached through transitions only.
 const (
 	StatusDraft     Status = "draft"
+	StatusScheduled Status = "scheduled"
 	StatusPublished Status = "published"
+	StatusArchived  Status = "archived"
 )
+
+// Transition is one lifecycle action on an existing entry.
+type Transition string
+
+const (
+	TransitionPublish        Transition = "publish"
+	TransitionSchedule       Transition = "schedule"
+	TransitionCancelSchedule Transition = "cancel-schedule"
+	TransitionUnpublish      Transition = "unpublish"
+	TransitionArchive        Transition = "archive"
+	TransitionRestore        Transition = "restore"
+)
+
+// transitionSources is the only definition of which statuses each transition
+// may start from. Service and repositories both read it through Sources.
+var transitionSources = map[Transition][]Status{
+	TransitionPublish:        {StatusDraft, StatusScheduled},
+	TransitionSchedule:       {StatusDraft, StatusScheduled},
+	TransitionCancelSchedule: {StatusScheduled},
+	TransitionUnpublish:      {StatusPublished},
+	TransitionArchive:        {StatusDraft, StatusScheduled, StatusPublished},
+	TransitionRestore:        {StatusArchived},
+}
+
+// Sources returns the statuses the transition may start from, or nil for an
+// unknown transition. The slice is a copy.
+func (t Transition) Sources() []Status {
+	return append([]Status(nil), transitionSources[t]...)
+}
 
 // Sort fields and orders accepted by List. Repositories must map them to fixed
 // SQL fragments and reject anything else.
@@ -36,14 +73,19 @@ const (
 	MaxPerPage     = 100
 )
 
+// Content is one entry. ScheduledAt is set exactly when Status is scheduled
+// and PublishedAt exactly when it is published (UTC). Neither is part of the
+// HTTP response in this version.
 type Content struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Slug      string    `json:"slug"`
-	Body      string    `json:"body"`
-	Status    Status    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Slug        string     `json:"slug"`
+	Body        string     `json:"body"`
+	Status      Status     `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	ScheduledAt *time.Time `json:"-"`
+	PublishedAt *time.Time `json:"-"`
 }
 
 // ListParams are validated by Service.List. Status "" means no filter. A
@@ -99,4 +141,21 @@ type Repository interface {
 	// Delete soft-deletes the live row without touching updated_at. Returns
 	// ErrNotFound when no live row matches.
 	Delete(ctx context.Context, id string) error
+
+	// Lifecycle transitions. Each is one conditional write on the live row and
+	// returns the stored row after the change with a new updated_at. The source
+	// statuses and metadata changes follow the lifecycle transition table:
+	// Publish (draft, scheduled -> published), CancelSchedule (scheduled ->
+	// draft), Unpublish (published -> draft), Archive (draft, scheduled,
+	// published -> archived), Restore (archived -> draft), Schedule (draft,
+	// scheduled -> scheduled at the given time). Every method returns
+	// ErrNotFound when no live row matches, even if the status would also be
+	// wrong, and ErrInvalidState when the live row's status is not a source
+	// for the transition; in both cases the row is unchanged.
+	Publish(ctx context.Context, id string) (Content, error)
+	Schedule(ctx context.Context, id string, at time.Time) (Content, error)
+	CancelSchedule(ctx context.Context, id string) (Content, error)
+	Unpublish(ctx context.Context, id string) (Content, error)
+	Archive(ctx context.Context, id string) (Content, error)
+	Restore(ctx context.Context, id string) (Content, error)
 }

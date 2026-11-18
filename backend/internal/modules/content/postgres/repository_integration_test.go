@@ -97,7 +97,7 @@ func migrationSQL(t *testing.T, path, section string) string {
 func newRepo(t *testing.T) (context.Context, *pgxpool.Pool, *Repository) {
 	t.Helper()
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{migrationPath, softDeleteMigrationPath} {
+	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatal("migration Up failed (details hidden)")
 		}
@@ -215,7 +215,7 @@ func TestDuplicateSlug(t *testing.T) {
 func TestDatabaseConstraints(t *testing.T) {
 	ctx, pool, _ := newRepo(t)
 	for name, sql := range map[string]string{
-		"status":      `INSERT INTO contents (title, slug, status) VALUES ('t', 'a', 'archived')`,
+		"status":      `INSERT INTO contents (title, slug, status) VALUES ('t', 'a', 'bogus')`,
 		"blank title": `INSERT INTO contents (title, slug) VALUES ('   ', 'b')`,
 		"long title":  `INSERT INTO contents (title, slug) VALUES (repeat('x', 256), 'c')`,
 		"bad slug":    `INSERT INTO contents (title, slug) VALUES ('t', 'Bad Slug')`,

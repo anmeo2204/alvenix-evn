@@ -1,16 +1,17 @@
 # SQL migrations
 
-Năm migration hiện có:
+Sáu migration hiện có:
 
 - `20261109000100_identity.sql`: bảng `users`/`sessions` cho opaque-session identity.
 - `20261114000100_content.sql`: bảng `contents` (Content v1).
 - `20261117000100_content_soft_delete.sql`: cột `deleted_at` cho soft delete (Content v2). Down bỏ cột và làm mất trạng thái xóa mềm. Hợp đồng route nằm ở [docs/content.md](../../docs/content.md).
 - `20261117100100_rbac.sql`: bốn bảng RBAC `roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed). Seed do CLI `cmd/rbac-bootstrap` làm, xem README gốc. Down xóa bốn bảng theo thứ tự phụ thuộc và làm mất mọi role, permission và phép gán.
 - `20261118000100_taxonomy.sql`: bốn bảng `categories`, `tags`, `content_categories`, `content_tags` (Taxonomy, chỉ schema; hợp đồng route nằm ở [docs/taxonomy.md](../../docs/taxonomy.md)). Down xóa bốn bảng theo thứ tự phụ thuộc, không đụng `contents`. Thứ tự khi deploy là bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap` (catalog 12 permission), xem README gốc; chạy trên production cần được phê duyệt trước.
+- `20261119000100_content_lifecycle.sql`: vòng đời 4 trạng thái cho Content (`draft`, `scheduled`, `published`, `archived`). Up mở rộng `contents_status_check` lên bốn giá trị, thêm hai cột `scheduled_at` và `published_at` (`timestamptz NULL`), backfill `published_at = updated_at` cho dòng `published`, thêm `contents_lifecycle_check` (`scheduled_at` khác NULL khi và chỉ khi `status = 'scheduled'`, `published_at` khác NULL khi và chỉ khi `status = 'published'`) và partial index `contents_scheduled_at_idx (scheduled_at, id) WHERE status = 'scheduled' AND deleted_at IS NULL` cho worker. Card này chỉ có schema, luật chuyển trạng thái, service và repository; chưa có route hay worker. **Down làm mất thông tin vòng đời**: dòng `scheduled` và `archived` thành `draft`, mất lịch hẹn, trạng thái lưu trữ và thời điểm publish (`published_at`), rồi bỏ hai cột và khôi phục CHECK hai giá trị. Chỉ chạy Down trong schema ngẫu nhiên của test.
 
 API không tự chạy migration. Không chạy Down trên database dev hoặc database có dữ liệu.
 
-Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test` đã được cấp phép; test drop schema đó khi xong và không tạo hay drop database. Các package làm việc này: Content (`internal/modules/content/postgres`: Down của `20261114000100_content.sql` và `20261117000100_content_soft_delete.sql`), RBAC (`internal/modules/rbac/postgres`: `20261117100100_rbac.sql`) và Taxonomy (`internal/modules/taxonomy/postgres`: `20261118000100_taxonomy.sql`), mỗi test rồi Up lại. Test identity, test E2E ở `internal/app` và smoke chỉ chạy Up.
+Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test` đã được cấp phép; test drop schema đó khi xong và không tạo hay drop database. Các package làm việc này: Content (`internal/modules/content/postgres`: Down của `20261114000100_content.sql`, `20261117000100_content_soft_delete.sql` và `20261119000100_content_lifecycle.sql`), RBAC (`internal/modules/rbac/postgres`: `20261117100100_rbac.sql`) và Taxonomy (`internal/modules/taxonomy/postgres`: `20261118000100_taxonomy.sql`), mỗi test rồi Up lại. Test identity, test E2E ở `internal/app` và smoke chỉ chạy Up.
 
 Từ `backend/`, sau khi export environment theo README gốc:
 

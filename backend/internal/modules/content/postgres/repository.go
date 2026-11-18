@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -17,7 +18,7 @@ type Repository struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id::text, title, slug, body, status, created_at, updated_at`
+const columns = `id::text, title, slug, body, status, created_at, updated_at, scheduled_at, published_at`
 
 // orderBy is the only source of ORDER BY text. Keys come from validated
 // params; client strings are never concatenated into SQL.
@@ -31,24 +32,99 @@ var orderBy = map[[2]string]string{
 }
 
 func (r *Repository) Create(ctx context.Context, c content.Content) (content.Content, error) {
+	// A row created as published gets its publish time here; the lifecycle
+	// CHECK requires published_at exactly when the status is published.
 	row := r.pool.QueryRow(ctx,
-		`INSERT INTO contents (title, slug, body, status) VALUES ($1, $2, $3, $4) RETURNING `+columns,
+		`INSERT INTO contents (title, slug, body, status, published_at) VALUES ($1, $2, $3, $4::text, `+
+			`CASE WHEN $4::text = 'published' THEN now() ELSE NULL END) RETURNING `+columns,
 		c.Title, c.Slug, c.Body, string(c.Status))
-	return scan(row)
+	return scanLifecycle(row)
 }
 
 func (r *Repository) ByID(ctx context.Context, id string) (content.Content, error) {
-	return scan(r.pool.QueryRow(ctx, `SELECT `+columns+` FROM contents WHERE id = $1 AND deleted_at IS NULL`, id))
+	return scanLifecycle(r.pool.QueryRow(ctx, `SELECT `+columns+` FROM contents WHERE id = $1 AND deleted_at IS NULL`, id))
 }
 
 // Update is one statement: COALESCE keeps every field the caller did not send,
 // and updated_at is set explicitly (there is no trigger). A slug equal to the
-// row's own slug is not a unique violation.
+// row's own slug is not a unique violation. The lifecycle columns follow the
+// resulting status so the lifecycle CHECK always holds: published keeps an
+// existing published_at (title-only or repeated published keeps the value, a
+// move into published sets now()), scheduled keeps scheduled_at, and every
+// other status clears the column that does not belong to it. The right-hand
+// sides read the row as it was before the update.
 func (r *Repository) Update(ctx context.Context, id string, p content.UpdateParams) (content.Content, error) {
-	return scan(r.pool.QueryRow(ctx,
+	return scanLifecycle(r.pool.QueryRow(ctx,
 		`UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), `+
-			`status = COALESCE($5, status), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING `+columns,
+			`status = COALESCE($5::text, status), `+
+			`published_at = CASE WHEN COALESCE($5::text, status) = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, `+
+			`scheduled_at = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN scheduled_at ELSE NULL END, `+
+			`updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING `+columns,
 		id, p.Title, p.Slug, p.Body, p.Status))
+}
+
+// setClauses holds the SET list of each transition; updated_at is appended by
+// transition. Only these fixed fragments become SQL text; ids, sources and the
+// schedule time are bound parameters.
+var setClauses = map[content.Transition]string{
+	content.TransitionPublish:        `status = 'published', published_at = now(), scheduled_at = NULL`,
+	content.TransitionSchedule:       `status = 'scheduled', scheduled_at = $3::timestamptz, published_at = NULL`,
+	content.TransitionCancelSchedule: `status = 'draft', scheduled_at = NULL`,
+	content.TransitionUnpublish:      `status = 'draft', published_at = NULL`,
+	content.TransitionArchive:        `status = 'archived', scheduled_at = NULL, published_at = NULL`,
+	content.TransitionRestore:        `status = 'draft'`,
+}
+
+func (r *Repository) Publish(ctx context.Context, id string) (content.Content, error) {
+	return r.transition(ctx, content.TransitionPublish, id)
+}
+
+func (r *Repository) Schedule(ctx context.Context, id string, at time.Time) (content.Content, error) {
+	return r.transition(ctx, content.TransitionSchedule, id, at)
+}
+
+func (r *Repository) CancelSchedule(ctx context.Context, id string) (content.Content, error) {
+	return r.transition(ctx, content.TransitionCancelSchedule, id)
+}
+
+func (r *Repository) Unpublish(ctx context.Context, id string) (content.Content, error) {
+	return r.transition(ctx, content.TransitionUnpublish, id)
+}
+
+func (r *Repository) Archive(ctx context.Context, id string) (content.Content, error) {
+	return r.transition(ctx, content.TransitionArchive, id)
+}
+
+func (r *Repository) Restore(ctx context.Context, id string) (content.Content, error) {
+	return r.transition(ctx, content.TransitionRestore, id)
+}
+
+// transition is one conditional UPDATE without an explicit transaction: the
+// row lock taken by the UPDATE serializes concurrent transitions, and a loser
+// re-evaluates the status condition against the committed row and gets no row.
+// Only then a second query tells a missing or soft-deleted entry (ErrNotFound,
+// which wins over a wrong status) from a live entry in the wrong status
+// (ErrInvalidState). extra holds the schedule time for Schedule.
+func (r *Repository) transition(ctx context.Context, t content.Transition, id string, extra ...any) (content.Content, error) {
+	sources := t.Sources()
+	names := make([]string, len(sources))
+	for i, s := range sources {
+		names[i] = string(s)
+	}
+	args := append([]any{id, names}, extra...)
+	changed, err := scanLifecycle(r.pool.QueryRow(ctx,
+		`UPDATE contents SET `+setClauses[t]+`, updated_at = now() `+
+			`WHERE id = $1 AND deleted_at IS NULL AND status = ANY($2::text[]) RETURNING `+columns,
+		args...))
+	if err == nil || !errors.Is(err, content.ErrNotFound) {
+		return changed, err
+	}
+	var live int
+	err = r.pool.QueryRow(ctx, `SELECT 1 FROM contents WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&live)
+	if err != nil {
+		return content.Content{}, mapError(err)
+	}
+	return content.Content{}, content.ErrInvalidState
 }
 
 // Delete only sets deleted_at; updated_at stays as it was.
@@ -104,7 +180,7 @@ func (r *Repository) List(ctx context.Context, p content.ListParams) (content.Li
 	defer rows.Close()
 	result.Items = []content.Content{}
 	for rows.Next() {
-		c, err := scan(rows)
+		c, err := scanLifecycle(rows)
 		if err != nil {
 			return content.ListResult{}, err
 		}
@@ -116,6 +192,8 @@ func (r *Repository) List(ctx context.Context, p content.ListParams) (content.Li
 	return result, nil
 }
 
+// scan reads the seven base columns (id through updated_at). Lifecycle fields
+// stay nil. Every repository query selects `columns` and uses scanLifecycle.
 func scan(row pgx.Row) (content.Content, error) {
 	var c content.Content
 	var status string
@@ -125,6 +203,26 @@ func scan(row pgx.Row) (content.Content, error) {
 	}
 	c.Status = content.Status(status)
 	c.CreatedAt, c.UpdatedAt = c.CreatedAt.UTC(), c.UpdatedAt.UTC()
+	return c, nil
+}
+
+// scanLifecycle reads `columns`: the base columns plus scheduled_at and
+// published_at, converted to UTC when not NULL.
+func scanLifecycle(row pgx.Row) (content.Content, error) {
+	var c content.Content
+	var status string
+	err := row.Scan(&c.ID, &c.Title, &c.Slug, &c.Body, &status, &c.CreatedAt, &c.UpdatedAt, &c.ScheduledAt, &c.PublishedAt)
+	if err != nil {
+		return content.Content{}, mapError(err)
+	}
+	c.Status = content.Status(status)
+	c.CreatedAt, c.UpdatedAt = c.CreatedAt.UTC(), c.UpdatedAt.UTC()
+	for _, at := range []**time.Time{&c.ScheduledAt, &c.PublishedAt} {
+		if *at != nil {
+			utc := (**at).UTC()
+			*at = &utc
+		}
+	}
 	return c, nil
 }
 
