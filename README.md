@@ -125,15 +125,19 @@ SQL đặt trong `backend/migrations/`. Migration `20261109000100_identity.sql`
 tạo users/sessions. Migration `20261117100100_rbac.sql` tạo bốn bảng RBAC
 `roles`, `permissions`, `user_roles`, `role_permissions` (chỉ schema, không seed
 dữ liệu). Migration `20261118000100_taxonomy.sql` tạo bốn bảng `categories`, `tags`,
-`content_categories`, `content_tags` cho module Taxonomy (mới có schema và repository,
-chưa có route). Goose quản lý bảng version riêng. Không chạy Down trên database dev
+`content_categories`, `content_tags` cho module Taxonomy (mục Taxonomy bên dưới,
+chi tiết ở [docs/taxonomy.md](docs/taxonomy.md)). Có năm migration, áp theo thứ tự
+tên file. Goose quản lý bảng version riêng. Không chạy Down trên database dev
 hoặc database có dữ liệu; API không tự chạy migration.
 
-Ngoại lệ duy nhất cho Down: test integration RBAC
-(`internal/modules/rbac/postgres`) và Taxonomy (`internal/modules/taxonomy/postgres`)
-chạy Down của `20261117100100_rbac.sql` và `20261118000100_taxonomy.sql` rồi Up
-lại, chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`
-đã được cấp phép, và drop schema đó khi xong. Test không tạo hay drop database.
+Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test
+tạo bên trong `golang_core_test` đã được cấp phép; test drop schema đó khi xong và
+không tạo hay drop database. Các package làm việc này: Content
+(`internal/modules/content/postgres`: Down của `20261114000100_content.sql` và
+`20261117000100_content_soft_delete.sql`), RBAC (`internal/modules/rbac/postgres`:
+`20261117100100_rbac.sql`) và Taxonomy (`internal/modules/taxonomy/postgres`:
+`20261118000100_taxonomy.sql`), mỗi test rồi Up lại. Test identity, test E2E ở
+`internal/app` và smoke chỉ chạy Up.
 
 ## Chạy API, health và shutdown
 
@@ -436,12 +440,16 @@ chỉ chạy khi export `IDENTITY_TEST_DATABASE_URL` tới database local riêng
 `golang_core_test` (không trỏ tới dev). Dùng prompt ẩn như DATABASE_URL; test URL
 không đưa vào command argument. Role test cần quyền CREATE schema trong database
 này. Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema test của nó;
-không reset public schema. Chỉ test RBAC và Taxonomy chạy migration Down, và chỉ trong schema
-ngẫu nhiên đó (mục Goose CLI). Không tự tạo database test.
+không reset public schema. Migration Down chỉ chạy trong test của Content, RBAC và Taxonomy,
+và chỉ trong schema ngẫu nhiên đó (mục Goose CLI). Không tự tạo database test.
 
 ```sh
 go test -v ./internal/modules/identity/postgres -run TestPostgresIntegration
 go test -count=1 -v ./internal/modules/rbac/postgres -run Integration
+go test -count=1 -v ./internal/modules/taxonomy/postgres -run Integration
+# E2E nghiệm thu Taxonomy qua HTTP (router thật, PostgreSQL thật, chỉ chạy Up):
+go test -race -count=1 -v ./internal/app -run Integration
+go test -race -count=10 -v ./internal/app -run TestIntegrationTaxonomyConcurrentReparent
 out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
@@ -557,12 +565,12 @@ go run ./cmd/rbac-bootstrap -admin-email <email>
 Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Sau đó
 admin gán role cho user khác qua management API (mục "RBAC management API").
 
-**Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận.** Catalog nay có
-12 permission (thêm `categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận
+**Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận**, theo đúng thứ
+tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 12 permission (thêm `categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận
 ở [docs/rbac.md](docs/rbac.md)). Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
 permission mới và đưa mapping `admin`/`editor`/`viewer` về ma trận mới. API không tự bootstrap.
 Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission mới trả 500 và system role
-chưa có các quyền đó.
+chưa có các quyền đó. Chạy lệnh trên production cần được phê duyệt trước.
 
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
 (`internal/modules/rbac/postgres`, tên `TestIntegrationHasPermission*` và
@@ -659,6 +667,28 @@ role admin của nhau, và gán so với xóa cùng một role tùy chỉnh) t�
 go test -count=1 -race -v ./internal/modules/rbac/postgres -run TestIntegrationManagement
 ```
 
+## Taxonomy
+
+Module `internal/modules/taxonomy` quản lý category (cây cha-con), tag và liên kết giữa chúng
+với content: mười lăm route dưới `/api/v1` (`/categories` và `/categories/tree`, `/tags`,
+`/contents/:id/categories` và `/contents/:id/tags`), bốn bảng ở migration
+`20261118000100_taxonomy.sql`, và bộ lọc `category_id`/`tag_id` của `GET /contents`. Mỗi route đòi một
+permission (`categories.read|manage`, `tags.read|manage`, và `content.read|update` cho liên kết).
+Route, body, code lỗi, thứ tự kiểm tra, chiến lược đồng thời và ngoại lệ kiến trúc X1 nằm ở
+[docs/taxonomy.md](docs/taxonomy.md).
+
+**Sau khi deploy bản có Taxonomy, thứ tự bắt buộc là `goose up` rồi `go run ./cmd/rbac-bootstrap`**
+(từ `backend/`, như mục RBAC bootstrap). Bootstrap tạo bốn permission mới và đưa mapping
+`admin`/`editor`/`viewer` về ma trận 12 permission; chưa chạy thì không user nào (kể cả admin) dùng
+được route category và tag. API không tự chạy cả hai bước. Chạy chúng trên production cần được phê
+duyệt trước; test và smoke chỉ chạy trong schema ngẫu nhiên của `golang_core_test`.
+
+Test: `go test ./...` chạy unit và HTTP test của Taxonomy không cần database. Test PostgreSQL ở
+`internal/modules/taxonomy/postgres` và E2E nghiệm thu ở `internal/app`
+(`TestIntegrationTaxonomyAcceptance`, `TestIntegrationTaxonomyConcurrentReparent`) tự skip khi thiếu
+`IDENTITY_TEST_DATABASE_URL`; lệnh chạy ở mục Tests identity phía trên. E2E đăng nhập thật qua
+`/api/v1/auth/login`, chỉ chạy Up của năm migration và drop đúng schema của nó.
+
 ## CI và smoke test PostgreSQL
 
 Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạy tay.
@@ -684,7 +714,7 @@ hoặc `::1`; URL chỉ cho phép query `sslmode` và `connect_timeout`. Có th�
 Không dùng URL dev/production hoặc database test chung có dữ liệu quan trọng.
 
 Mỗi lượt chạy tạo schema ngẫu nhiên, dùng Goose thật để chạy Up hai lần nhằm
-kiểm tra migration tracking, rồi build binary vào thư mục tạm. Script tạo password
+kiểm tra migration tracking (lần đầu áp đủ năm migration, lần hai không áp thêm gì), rồi build binary vào thư mục tạm. Script tạo password
 ngẫu nhiên trong memory và nhập qua pseudo-terminal vào CLI `create-user`;
 không đưa password vào command argument, history hoặc log.
 Sau đó khởi động API trên port loopback tạm và kiểm tra:
@@ -695,6 +725,9 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Hành trình RBAC: GET `/api/v1/roles` khi chưa đăng nhập trả 401. Sau khi chạy binary
   `rbac-bootstrap -admin-email` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
   `data` là mảng chứa ba system role.
+- Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả 12 item; POST một
+  category, một tag và một content; PUT liên kết category và tag; rồi
+  GET `/api/v1/contents?category_id=...&tag_id=...` trả đúng content đó.
 - SIGTERM shutdown thành công với exit code 0.
 
 Script tự dừng API và drop đúng schema của lượt chạy trong bước cleanup, kể cả

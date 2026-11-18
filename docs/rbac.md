@@ -35,10 +35,12 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `roles.manage` | Create, update and delete custom roles | POST, PATCH, DELETE `/roles`, PUT `/roles/:id/permissions` |
 | `users.roles.read` | Read the roles assigned to users | GET `/users/:id/roles` |
 | `users.roles.manage` | Assign and revoke user roles | PUT `/users/:id/roles` |
-| `categories.read` | Read categories | Chưa có route (module Taxonomy mới có schema và repository) |
-| `categories.manage` | Create, update and delete categories | Chưa có route |
-| `tags.read` | Read tags | Chưa có route |
-| `tags.manage` | Create, update and delete tags | Chưa có route |
+| `categories.read` | Read categories | GET `/categories`, GET `/categories/tree`, GET `/categories/:id` |
+| `categories.manage` | Create, update and delete categories | POST `/categories`, PATCH và DELETE `/categories/:id` |
+| `tags.read` | Read tags | GET `/tags`, GET `/tags/:id` |
+| `tags.manage` | Create, update and delete tags | POST `/tags`, PATCH và DELETE `/tags/:id` |
+
+Route liên kết của Taxonomy dùng permission của Content, không có permission riêng: GET `/contents/:id/categories` và `/contents/:id/tags` đòi `content.read`; PUT hai route đó đòi `content.update`. Chi tiết ở [Taxonomy](taxonomy.md).
 
 Permission ngoài catalog không bao giờ được cấp: `HasPermission` trả `false` mà không gọi database, kể cả khi tên đó có trong bảng `permissions`.
 
@@ -196,9 +198,9 @@ go run ./cmd/rbac-bootstrap -admin-email you@example.com
 
 Thứ tự khi nâng cấp một môi trường: `up`, rồi bootstrap. API không tự chạy migration hay bootstrap.
 
-**Bootstrap là bước bắt buộc** sau khi deploy thay đổi nâng catalog lên 12 permission (thêm bốn permission `categories.*` và `tags.*`, cùng migration taxonomy `20261118000100_taxonomy.sql`). Chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission mới và đưa mapping `admin`, `editor`, `viewer` về ma trận mới. Trước bước này `GET /permissions` đã trả 12 item (đọc từ code), nhưng `PUT /roles/:id/permissions` với permission mới trả 500 và system role chưa có các quyền đó. Không chạy bootstrap trên database dev hoặc production khi chưa được phê duyệt.
+**Bootstrap là bước bắt buộc**, theo đúng thứ tự `goose up` rồi `go run ./cmd/rbac-bootstrap`, sau khi deploy thay đổi nâng catalog lên 12 permission (thêm bốn permission `categories.*` và `tags.*`, cùng migration taxonomy `20261118000100_taxonomy.sql`). Chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission mới và đưa mapping `admin`, `editor`, `viewer` về ma trận mới. Trước bước này `GET /permissions` đã trả 12 item (đọc từ code), nhưng `PUT /roles/:id/permissions` với permission mới trả 500 và system role chưa có các quyền đó. Không chạy bootstrap trên database dev hoặc production khi chưa được phê duyệt.
 
-Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permission và phép gán. Không chạy Down trên database dev hay database có dữ liệu. Ngoại lệ duy nhất là test integration RBAC và Taxonomy, chạy Down rồi Up lại trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test` rồi drop schema đó.
+Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permission và phép gán. Không chạy Down trên database dev hay database có dữ liệu. Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`, rồi test drop schema đó. Các package làm việc này: Content (`content/postgres`), RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`). Test identity, test E2E ở `internal/app` và smoke chỉ chạy Up.
 
 ## Thêm permission cho module mới
 
@@ -230,7 +232,7 @@ go test -count=1 -race -v ./internal/modules/rbac/postgres
 - `repository_integration_test.go`: cấu trúc schema, `gen_random_uuid()`, unique `lower(name)`, FK cascade, Down rồi Up, bootstrap (đồng bộ, idempotent, tự chữa drift, custom role, tên reserved, cấp admin, email không tồn tại hay inactive).
 - `authorization_integration_test.go`: hợp qua nhiều role, không đặc cách tên `admin`, permission ngoài catalog, đổi quyền có hiệu lực ngay, lỗi database là lỗi chứ không phải `false`.
 - `management_integration_test.go`: tạo, sửa, xóa role, system role bất biến, thay permission atomic, last-admin tuần tự và đồng thời (hai admin gỡ role của nhau, gán so với xóa cùng một role), role mình giữ, gán `admin`.
-- `python3 scripts/smoke.py` (cần `goose`, `psql`, cùng biến trên): build cả bốn binary, chạy `rbac-bootstrap -admin-email`, kiểm tra GET `/roles` trả 200 với user đó và 401 khi chưa đăng nhập.
+- `python3 scripts/smoke.py` (cần `goose`, `psql`, cùng biến trên): build cả bốn binary, chạy `rbac-bootstrap -admin-email`, kiểm tra GET `/roles` trả 200 với user đó và 401 khi chưa đăng nhập, rồi chạy hành trình Taxonomy ([Taxonomy](taxonomy.md)).
 
 Mô tả CI và smoke nằm ở [README](../README.md), mục CI và smoke test PostgreSQL.
 
@@ -242,4 +244,4 @@ Mô tả CI và smoke nằm ở [README](../README.md), mục CI và smoke test 
 - Gán role không phải `admin` chỉ đòi `users.roles.manage`; không so quyền của role đó với quyền của actor. Giữ `users.roles.manage` đồng nghĩa với cấp được mọi custom role đã tồn tại.
 - Rate limit login nằm trong memory của một instance, reset khi restart, và qua proxy hiện tại mọi client chung quota IP của proxy ([Identity](identity.md)). Không phải cơ chế chống brute force cho nhiều instance.
 - Last-admin đếm user **active** giữ `admin` tại thời điểm đổi `user_roles`. Không có API vô hiệu hóa user; nếu admin cuối bị đặt inactive bằng SQL thì kiểm tra này không chạy lại lúc đó.
-- HTTP test dùng repository giả, còn test database gọi service quản lý trực tiếp, không qua HTTP. Chỉ smoke (`scripts/smoke.py`) đi qua HTTP trên database thật, và chỉ cho GET `/roles`.
+- HTTP test dùng repository giả, còn test database của RBAC gọi service quản lý trực tiếp, không qua HTTP. Đi qua HTTP trên database thật có hai chỗ: smoke (`scripts/smoke.py`: GET `/roles`, GET `/permissions` và hành trình Taxonomy) và E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go`, nơi admin gán role cho editor, viewer và hai role tùy chỉnh qua `PUT /users/:id/roles` và `/roles` thật rồi kiểm tra quyền trên các route Taxonomy.
