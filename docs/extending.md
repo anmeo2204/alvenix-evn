@@ -57,7 +57,7 @@ Viết SQL cho `-- +goose Up` và `-- +goose Down` trước khi `goose -env=none
 - **Query và path param.** Handler chỉ parse kiểu và điền mặc định (`parseListQuery` dùng `strconv.Atoi`, sai kiểu trả `{Field: name, Code: "type"}`). Khoảng giá trị và tập giá trị cho phép (`page`, `per_page`, `sort`, `order`, `status`) do `Service.List` kiểm.
 - **Service.** `content/service.go` (`Service.Create`, `Service.Get`, `Service.List`) trim đầu vào, gom lỗi mọi field vào một slice `[]apperror.FieldError`, rồi trả một lần bằng helper `invalid(fields)` (`apperror.New(apperror.Validation, "", nil)` gán `Fields`). Client nhận 400 `VALIDATION_ERROR` với `details` gồm `field` và `code`, không có giá trị bị từ chối.
 - **Code lỗi** dùng tên validator tag: `required`, `max`, `min`, `format`, `oneof`, `uuid`, `type`. `BindJSON` sinh `type` (sai kiểu JSON) và tên tag của validator; service dùng cùng bộ tên.
-- **Database** giữ thêm `CHECK` khớp luật của service làm lớp phòng thủ cuối (`contents_title_check`, `contents_slug_check`, `contents_status_check`). Service vẫn kiểm trước để trả 400 thay vì 500.
+- **Database** giữ thêm `CHECK` khớp luật của service làm lớp phòng thủ cuối (`contents_title_check`, `contents_slug_check`, `contents_status_check`, `contents_lifecycle_check`). Service vẫn kiểm trước để trả 400 thay vì 500.
 
 Trích từ `Service.Create` (`content/service.go`):
 
@@ -72,10 +72,8 @@ case strings.ContainsRune(title, 0):
 	fields = append(fields, apperror.FieldError{Field: "title", Code: "format"})
 }
 // ... các field khác ...
-status := Status(in.Status)
-if in.Status == "" {
-	status = StatusDraft
-} else if !validStatus(status) {
+// POST creates drafts only; the other statuses come from the lifecycle routes.
+if in.Status != "" && Status(in.Status) != StatusDraft {
 	fields = append(fields, apperror.FieldError{Field: "status", Code: "oneof"})
 }
 if len(fields) > 0 {
