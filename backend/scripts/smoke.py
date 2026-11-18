@@ -127,9 +127,26 @@ def smoke():
         require(sql("SELECT count(*) FROM goose_db_version "
                     "WHERE version_id=20261109000100 AND is_applied") == "1",
                 "Migration version missing")
-        # Reapplying must be harmless through Goose's migration tracking.
+        # Five migrations: identity, content, content soft delete, rbac and
+        # taxonomy. Goose also keeps a bookkeeping row with version 0.
+        require(sql("SELECT count(*) FROM goose_db_version "
+                    "WHERE version_id > 0 AND is_applied") == "5",
+                "Expected five applied migrations after Up")
+        require(sql("SELECT count(*) FROM goose_db_version "
+                    "WHERE version_id=20261118000100 AND is_applied") == "1",
+                "Taxonomy migration missing")
+        require(sql("SELECT count(*) FROM pg_tables WHERE schemaname = current_schema() "
+                    "AND tablename IN ('categories', 'tags', 'content_categories', 'content_tags')")
+                == "4", "Taxonomy tables missing")
+        versions_after_up = sql("SELECT count(*) FROM goose_db_version")
+        # Reapplying must be harmless through Goose's migration tracking: the
+        # second Up applies nothing, so no version row is added.
         run(["goose", "-env=none", "up"], env, "Repeated migration Up")
-        print("PASS migration Up and repeated Up", flush=True)
+        require(sql("SELECT count(*) FROM goose_db_version") == versions_after_up
+                and sql("SELECT count(*) FROM goose_db_version "
+                        "WHERE version_id > 0 AND is_applied") == "5",
+                "Repeated Up applied something")
+        print("PASS five migrations on Up and nothing applied on repeated Up", flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
             for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap"):
@@ -210,6 +227,36 @@ def smoke():
                     and {"admin", "editor", "viewer"} <= {role.get("name") for role in roles},
                     "GET roles did not return the system roles")
             print("PASS rbac-bootstrap and GET /roles as admin, 401 without a session", flush=True)
+
+            # Taxonomy journey with the admin session of the step above. The
+            # cookie jar holds the current session; mutations need its CSRF token.
+            permissions = request("permissions")["data"]
+            require(isinstance(permissions, list) and len(permissions) == 12,
+                    "GET permissions did not return the 12 catalog permissions")
+            write = {"Origin": origin, "Content-Type": "application/json",
+                     "X-CSRF-Token": request("auth/me")["data"]["csrf_token"]}
+            category = request("categories", "POST",
+                               {"name": "Smoke category", "slug": "smoke-category"},
+                               write, 201)["data"]
+            tag = request("tags", "POST", {"name": "Smoke tag", "slug": "smoke-tag"},
+                          write, 201)["data"]
+            entry = request("contents", "POST",
+                            {"title": "Smoke content", "slug": "smoke-content", "body": "smoke"},
+                            write, 201)["data"]
+            linked = request("contents/" + entry["id"] + "/categories", "PUT",
+                             {"categories": [category["id"]]}, write)["data"]
+            require([item["id"] for item in linked] == [category["id"]],
+                    "PUT content categories did not return the linked category")
+            linked = request("contents/" + entry["id"] + "/tags", "PUT",
+                             {"tags": [tag["id"]]}, write)["data"]
+            require([item["id"] for item in linked] == [tag["id"]],
+                    "PUT content tags did not return the linked tag")
+            listed = request("contents?category_id=" + category["id"] + "&tag_id=" + tag["id"]
+                             )["data"]["items"]
+            require([item["id"] for item in listed] == [entry["id"]],
+                    "Content filter did not return exactly the linked content")
+            print("PASS taxonomy: 12 permissions, category/tag/content create, links and filter",
+                  flush=True)
             api.terminate()
             require(api.wait(timeout=15) == 0, "API graceful shutdown failed")
             print("PASS SIGTERM graceful shutdown", flush=True)

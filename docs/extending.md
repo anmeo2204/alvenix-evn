@@ -18,7 +18,7 @@ Nối dây chỉ nằm ở `cmd/api/main.go` (tạo repository từ pool, tạo 
 
 ## Quy tắc phụ thuộc giữa module
 
-1. **Chỉ qua gói gốc.** Module A chỉ import gói gốc của module B để dùng hợp đồng: kiểu, interface, sentinel, hàm như `identity.PrincipalFromContext`. Không import `B/postgres` hay `B/<B>http`. Không đọc hay ghi bảng của module khác; cần dữ liệu đó thì gọi service của module sở hữu qua interface do A khai báo.
+1. **Chỉ qua gói gốc.** Module A chỉ import gói gốc của module B để dùng hợp đồng: kiểu, interface, sentinel, hàm như `identity.PrincipalFromContext`. Không import `B/postgres` hay `B/<B>http`. Không đọc hay ghi bảng của module khác; cần dữ liệu đó thì gọi service của module sở hữu qua interface do A khai báo. Ngoại lệ duy nhất đang có là **X1**, mô tả ở mục Ngoại lệ X1 bên dưới.
 2. **Dependency qua constructor.** Service nhận repository (và service khác, nếu cần) làm tham số. Không biến toàn cục, không `init()`, không registry. `cmd/api` là nơi duy nhất biết concrete type.
 3. **Middleware xác thực là `gin.HandlerFunc`.** Adapter HTTP của module nghiệp vụ nhận hai tham số `auth, csrf gin.HandlerFunc`; `cmd/api` truyền `auth.Auth()` và `auth.CSRF()`. Adapter không import `identityhttp`. Nhờ vậy module không dính vào kiểu `*identityhttp.Handler`, và test chỉ cần truyền hàm giả.
 
@@ -37,7 +37,7 @@ Cả hai là method của `*identityhttp.Handler` và trả `gin.HandlerFunc`.
 
 ## Migration theo module
 
-File ở `backend/migrations/`, tên `<timestamp>_<module>.sql` theo mẫu `20261109000100_identity.sql`. Thay đổi sau của cùng module thêm hậu tố mô tả: `<timestamp>_<module>_<thay đổi>.sql`. Một migration thuộc một module. Bảng của module không có khóa ngoại sang bảng module khác trừ khi card ghi rõ và chủ module kia đồng ý.
+File ở `backend/migrations/`, tên `<timestamp>_<module>.sql` theo mẫu `20261109000100_identity.sql`. Thay đổi sau của cùng module thêm hậu tố mô tả: `<timestamp>_<module>_<thay đổi>.sql`. Một migration thuộc một module. Bảng của module không có khóa ngoại sang bảng module khác trừ khi card ghi rõ và chủ module kia đồng ý (X1 là trường hợp đã được duyệt, mục dưới).
 
 Đặt tên constraint tường minh (ví dụ `contents_slug_key`) để adapter map lỗi theo `ConstraintName`, như `mapError` của content với `contents_slug_key` và identity với `users_email_key`. Migration tham chiếu: `backend/migrations/20261114000100_content.sql`.
 
@@ -95,7 +95,7 @@ Lỗi nghiệp vụ từ repository đi qua `translate(operation, err)`: sentine
 
 ## Transaction (quy ước tạm thời)
 
-Hiện chỉ có một chỗ dùng transaction: `Repository.ReplaceSession` trong `identity/postgres/repository.go`. Quy ước dưới đây rút từ đó và chỉ áp dụng cho đến khi có nhu cầu thứ hai.
+Transaction được dùng ở `Repository.ReplaceSession` trong `identity/postgres/repository.go`, ở các method quản lý của `rbac/postgres` và ở các method của `taxonomy/postgres` (reparent, tạo category có cha, thay liên kết). Quy ước dưới đây rút từ `ReplaceSession`; ví dụ có khóa nằm ngay sau nó.
 
 - **Nằm trong một method của repository.** Method đó là đơn vị nguyên tử, và interface ở gói gốc nói rõ như vậy (`ReplaceSession` ghi "inserts and revokes the previous token atomically" ở `identity/repository.go`). Service không mở transaction, không giữ `pgx.Tx`, không import pgx.
 - **Dạng cố định:** `pool.Begin(ctx)`, rồi ngay sau đó `defer tx.Rollback(ctx)`, các câu SQL tham số hóa (`$1`, `$2`, ...) qua `tx`, cuối cùng `return tx.Commit(ctx)`. Lỗi ở bất kỳ bước nào thì return, `Rollback` chạy qua `defer`; sau `Commit` thành công thì `Rollback` không có tác dụng.
@@ -117,9 +117,48 @@ func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, pre
 }
 ```
 
+Ví dụ có khóa dòng: `ReplaceContentCategories` trong `taxonomy/postgres/repository.go` thay toàn bộ category của một content. Cả method là một transaction; khóa dòng content trước, rồi khóa các dòng được tham chiếu, rồi mới ghi. Rollback chạy với `context.WithoutCancel(ctx)` để request bị hủy vẫn rollback được:
+
+```go
+func (r *Repository) ReplaceContentCategories(ctx context.Context, contentID string, ids []string) ([]taxonomy.Category, error) {
+	tx, err := r.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	// replaceLinks: khóa dòng content FOR NO KEY UPDATE (404 nếu không còn sống),
+	// khóa category được gửi lên FOR KEY SHARE theo thứ tự id (thiếu thì ErrCategoryRefNotFound),
+	// xóa liên kết thừa, thêm liên kết thiếu ON CONFLICT DO NOTHING.
+	if err := replaceLinks(ctx, tx, categoryLinks, contentID, ids); err != nil {
+		return nil, err
+	}
+	items, err := queryCategories(ctx, tx, categoriesOfContentSQL, contentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit transaction: %w", err)
+	}
+	return items, nil
+}
+```
+
+Quy tắc rút ra: khóa theo thứ tự cố định (content trước, id tăng dần) để hai transaction không chờ nhau vòng tròn; việc cần tuần tự hóa toàn module (reparent) dùng một `pg_advisory_xact_lock` ở câu đầu tiên; mọi khóa do PostgreSQL giữ, không có mutex trong Go.
+
 - **Không giữ transaction qua I/O mạng không phải database** (gọi HTTP ngoài, gửi email, đọc file lớn) và không làm việc tốn CPU bên trong. Chuẩn bị mọi giá trị ở service trước khi gọi repository: identity hash password trước `CreateUser` và sinh token trước `ReplaceSession`.
 - **Không có abstraction dùng chung.** Không `WithTx`, unit-of-work, transaction trong `context.Context`, và không để `Repository` nhận `pgx.Tx`. Mỗi method tự mở và tự đóng transaction của nó.
 - **Việc nguyên tử trải qua nhiều repository hoặc nhiều module** (ví dụ ghi bảng của hai module trong một transaction) chưa có cơ chế, và quy tắc phụ thuộc cấm module ghi bảng của module khác. Card phải nêu quyết định thiết kế trước khi code; không tự thêm abstraction hay đưa transaction vào service.
+
+## Ngoại lệ X1: liên kết Taxonomy và Content
+
+Quy tắc phụ thuộc cấm module ghi bảng của module khác. X1 là ngoại lệ duy nhất đã được duyệt, và phạm vi của nó hẹp:
+
+- `content_categories` và `content_tags` thuộc Taxonomy và có khóa ngoại sang `contents`.
+- Repository Taxonomy **ghi** hai bảng liên kết và **đọc** `contents` (kiểm tra content còn sống, khóa dòng bằng `FOR NO KEY UPDATE` khi thay liên kết). Nó không bao giờ ghi `contents`.
+- Content **chỉ đọc** hai bảng liên kết, bằng `EXISTS` trong bộ lọc `category_id`/`tag_id` của danh sách. Không ghi, không `JOIN`, không đọc `categories` hay `tags`.
+- Hai module không import nhau. Sự phụ thuộc chỉ nằm ở schema và SQL.
+
+Muốn thêm ngoại lệ khác, card phải nêu rõ phạm vi như trên và được chủ module kia đồng ý; không suy rộng X1 sang module khác. Chi tiết và lý do ở [Taxonomy](taxonomy.md).
 
 ## Module tham chiếu: content
 
@@ -279,7 +318,7 @@ Thêm field vào `config.Config` và kiểm tra trong `config.Load`. Biến đã
 
 `go test ./...` từ `backend/` phải chạy được không cần database. Dùng test double cho config, HTTP và repository. Mẫu: `content/service_test.go` (`memoryRepo`), `content/contenthttp/handler_test.go` (`httptest` với `fakeAuth` và `fakeCSRF`), `internal/app/content_auth_csrf_test.go` (router thật với identity), `internal/app/contract_test.go`.
 
-Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public`. Chỉ test RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`) chạy Down, và chỉ trong schema ngẫu nhiên của nó trong `golang_core_test`. Không tự tạo database.
+Integration PostgreSQL chỉ chạy khi biến môi trường trỏ tới database local riêng (identity và content đang dùng `IDENTITY_TEST_DATABASE_URL` và database `golang_core_test`; mẫu: `content/postgres/repository_integration_test.go`). Test tạo schema ngẫu nhiên, chạy Up, rồi drop đúng schema đó. Không reset `public`. Down chỉ chạy trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`, không bao giờ trên database dev hay database có dữ liệu. Các package làm việc này: Content (`content/postgres`), RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`); test identity, E2E ở `internal/app` và smoke chỉ chạy Up. Không tự tạo database. Mẫu test E2E qua HTTP trên PostgreSQL thật: `internal/app/taxonomy_e2e_integration_test.go` (xem [Taxonomy](taxonomy.md), mục Test).
 
 Lệnh format, vet, build và smoke nằm ở README gốc, mục Kiểm tra và CI.
 
