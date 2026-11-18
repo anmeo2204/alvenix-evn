@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười một route: năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), cùng sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Chưa có hoàn tác xóa mềm, xóa vĩnh viễn, xem bản ghi đã xóa, Public API, quy trình phê duyệt, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười một route: năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), cùng sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Chưa có hoàn tác xóa mềm, xóa vĩnh viễn, xem bản ghi đã xóa, quy trình phê duyệt, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Package
 
@@ -229,6 +229,19 @@ Hệ quả:
 - Lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR` (fail closed), không bao giờ 200 hay 403.
 - Mọi response 403 có envelope lỗi với `request_id` và `Cache-Control: no-store`.
 - User chưa có role nào nhận 403 trên cả mười một route. Role tùy chỉnh chỉ có `content.update` (không có `content.publish`) cũng nhận 403 trên sáu route chuyển trạng thái. `content.publish` nằm trong catalog 13 permission: sau khi deploy cần chạy bootstrap để `admin` và `editor` có quyền này, xem [RBAC](rbac.md). Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Sau đó admin gán role cho user khác qua `PUT /api/v1/users/:id/roles`, xem [RBAC](rbac.md).
+
+## Public Content Read API
+
+Hai route đọc không cần đăng nhập, tách khỏi Admin API (`/api/v1/contents`): `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug`. Code ở `content/public.go` (`PublicRepository`, `PublicService`), `postgres/public.go` (thêm hai method vào `*Repository`) và `contenthttp/public.go` (`NewPublic(service)`, `Register(api)`), nối ở `cmd/api/main.go` qua tham số `registrars` của `app.NewRouter`. Không có migration hay index mới (slug đã có `contents_slug_key`).
+
+- Không có `Auth()`, `CSRF()` hay `RequirePermission`: cookie session, nếu có, bị bỏ qua và không đổi kết quả. Chỉ method GET; POST/PUT/PATCH/DELETE trả 405 `METHOD_NOT_ALLOWED`.
+- Chỉ trả content `status = 'published'` và `deleted_at IS NULL`. Hiển thị chỉ dựa vào `status`, không bao giờ vào `scheduled_at`. Bản ghi `scheduled` đã quá `scheduled_at` vẫn ẩn cho tới khi worker đăng (độ trễ cỡ một chu kỳ, mục "Worker đăng theo lịch"). Unpublish, archive hay xóa mềm có hiệu lực ở request kế tiếp.
+- Mỗi item đúng năm field: `id`, `title`, `slug`, `body`, `published_at` (RFC 3339 UTC, không null). Không có `status`, `scheduled_at`, `created_at`, `updated_at`.
+- Danh sách: `{"data":{"items":[...],"pagination":{"page","per_page","total","total_pages"}}}`, sắp xếp cố định `published_at DESC, id DESC`. Chỉ đọc `page` (mặc định 1, 1..10000000) và `per_page` (mặc định 20, 1..100): không phải số nguyên (kể cả rỗng) trả 400 `type`, ngoài khoảng trả 400 `min`/`max`. Mọi tham số khác (`status`, `sort`, `order`, `category_id`, `tag_id`...) bị bỏ qua. Trang vượt trang cuối trả `items: []` với metadata đúng.
+- Chi tiết theo slug: slug rỗng, dài quá 255 byte, sai dạng `^[a-z0-9-]+$`, không tồn tại, hoặc thuộc content `draft`, `scheduled`, `archived`, đã xóa mềm đều trả cùng một 404 `NOT_FOUND` (cùng code và message, không có `details`); slug sai dạng bị loại trước khi chạm database. Handler không log hay trả lại slug.
+- Mọi response (200, 400, 404, 405) có `Cache-Control: no-store`; lỗi dùng envelope chung với `request_id`. Header 405 đến từ một middleware toàn cục trong `internal/app/routes.go` chỉ áp cho hai đường dẫn này, vì Gin chỉ chạy middleware toàn cục cho 405.
+- SQL là chuỗi cố định, giá trị (`limit`, `offset`, slug) qua `$n`; `COUNT(*)` và truy vấn trang là hai câu riêng nên `total` có thể lệch nhẹ khi có ghi đồng thời.
+- Test: `content/public_test.go`, `contenthttp/public_test.go`, `internal/app/public_routes_test.go` (router thật: không gọi `Auth()` hay authorizer, 405, `no-store`, Admin vẫn đòi session) chạy không cần database; `postgres/public_integration_test.go` và `internal/app/public_integration_test.go` cần `IDENTITY_TEST_DATABASE_URL`.
 
 ## Worker đăng theo lịch
 

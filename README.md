@@ -680,6 +680,10 @@ role admin của nhau, và gán so với xóa cùng một role tùy chỉnh) t�
 go test -count=1 -race -v ./internal/modules/rbac/postgres -run TestIntegrationManagement
 ```
 
+## Public Content Read API
+
+Hai route đọc không cần session hay CSRF, tách khỏi Admin API: `GET /api/v1/public/contents` (phân trang `page`/`per_page`, thứ tự cố định `published_at DESC, id DESC`) và `GET /api/v1/public/contents/:slug`. Chỉ trả content `published` chưa xóa mềm, mỗi item đúng năm field `id`, `title`, `slug`, `body`, `published_at`. Hiển thị chỉ theo `status`, không theo `scheduled_at`: content `scheduled` chỉ xuất hiện sau khi worker đăng. Slug của content không công khai, sai dạng hoặc không tồn tại đều trả cùng một 404. Mọi response (kể cả 400/404/405) có `Cache-Control: no-store`; không thêm migration. Chi tiết ở [docs/content.md](docs/content.md).
+
 ## Taxonomy
 
 Module `internal/modules/taxonomy` quản lý category (cây cha-con), tag và liên kết giữa chúng
