@@ -133,7 +133,7 @@ chi tiết ở [docs/taxonomy.md](docs/taxonomy.md)). Migration
 nằm ở gói `internal/modules/content` và repository PostgreSQL (mỗi transition là một
 `UPDATE` có điều kiện). Sáu route chuyển trạng thái của Admin API (`POST /api/v1/contents/:id/publish`,
 `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore`, quyền `content.publish`,
-chi tiết ở [docs/content.md](docs/content.md)) dùng các phép đó; chưa có worker. POST chỉ tạo
+chi tiết ở [docs/content.md](docs/content.md)) dùng các phép đó; worker trong `cmd/api` tự đăng bản ghi `scheduled` đến hạn (chu kỳ 30 giây, lô 50 dòng, độ trễ dự kiến cỡ một chu kỳ và không có cam kết cứng, không có biến môi trường, nhiều instance an toàn nhờ `FOR UPDATE SKIP LOCKED`, dừng trong giới hạn 10 giây chung của shutdown; xem [docs/content.md](docs/content.md)). POST chỉ tạo
 `draft`, PATCH không đổi `status`, `scheduled_at`, `published_at` (gửi `status` khác trạng thái hiện
 tại trả 400), và mọi response Content có đúng chín field. **Down của migration này làm mất
 thông tin vòng đời** (lịch hẹn, trạng thái lưu trữ, `published_at`). Có sáu migration, áp

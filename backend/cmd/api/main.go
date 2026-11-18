@@ -60,7 +60,8 @@ func run() int {
 	logger.Info("database pool ready")
 	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
 	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
-	contentService := content.NewService(contentpg.New(pool))
+	contentRepo := contentpg.New(pool)
+	contentService := content.NewService(contentRepo)
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
@@ -70,6 +71,21 @@ func run() int {
 	tagService := taxonomy.NewTagService(taxonomypg.New(pool))
 	tagAPI := taxonomyhttp.NewTagHandler(tagService, auth.Auth(), auth.CSRF(), authz)
 	contentLinkAPI := taxonomyhttp.NewContentLinkHandler(taxonomy.NewContentLinkService(taxonomypg.New(pool)), auth.Auth(), auth.CSRF(), authz)
+	// The worker starts once the pool is ready and every return path below stops
+	// it before the pool.Close deferred above (defers run last-in first-out).
+	publisher := content.NewScheduledPublisher(contentRepo, content.DefaultPublishInterval, logger)
+	publisher.Start()
+	publisherStopped := false
+	defer func() {
+		if publisherStopped {
+			return
+		}
+		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := publisher.Shutdown(stopCtx); err != nil {
+			logger.Error("scheduled publisher did not stop in time")
+		}
+	}()
 	server := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
@@ -100,13 +116,7 @@ func run() int {
 	logger.Info("HTTP shutdown started")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("HTTP shutdown failed", "error", err)
-		if closeErr := server.Close(); closeErr != nil {
-			logger.Error("HTTP close failed", "error", closeErr)
-		}
-		return 1
-	}
-	logger.Info("HTTP shutdown complete")
-	return 0
+	code := shutdown(shutdownCtx, server, publisher, logger)
+	publisherStopped = true
+	return code
 }
