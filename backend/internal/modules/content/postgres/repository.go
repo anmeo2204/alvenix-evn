@@ -127,6 +127,85 @@ func (r *Repository) transition(ctx context.Context, t content.Transition, id st
 	return content.Content{}, content.ErrInvalidState
 }
 
+// duePickSQL claims the oldest due live scheduled rows. SKIP LOCKED makes
+// concurrent workers (and rows locked by a transition) pass over each other
+// instead of waiting, so each row is published by exactly one batch.
+const duePickSQL = `SELECT id::text FROM contents WHERE status = 'scheduled' AND scheduled_at <= now() ` +
+	`AND deleted_at IS NULL ORDER BY scheduled_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`
+
+// dueUpdateSQL publishes the claimed rows. The status and deleted_at guards
+// repeat the pick conditions; the lifecycle CHECK holds because published_at is
+// set and scheduled_at cleared together with the status.
+const dueUpdateSQL = `UPDATE contents SET status = 'published', published_at = now(), scheduled_at = NULL, ` +
+	`updated_at = now() WHERE id = ANY($1::uuid[]) AND status = 'scheduled' AND deleted_at IS NULL`
+
+// PublishDue publishes at most limit due scheduled rows in one transaction and
+// returns how many it changed. The batch is all or nothing: cancelling ctx or
+// any error rolls back every row, which stays scheduled. Errors keep their cause
+// chain but are not mapped; their text never carries SQL or row values.
+func (r *Repository) PublishDue(ctx context.Context, limit int) (int, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, dueFailure("begin publish due batch", err)
+	}
+	defer func() {
+		// A cancelled ctx must not stop the rollback; bound it instead.
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		_ = tx.Rollback(rollbackCtx) // ErrTxClosed after Commit is expected
+	}()
+	rows, err := tx.Query(ctx, duePickSQL, limit)
+	if err != nil {
+		return 0, dueFailure("select due content", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, dueFailure("scan due content", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, dueFailure("read due content", err)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	tag, err := tx.Exec(ctx, dueUpdateSQL, ids)
+	if err != nil {
+		return 0, dueFailure("publish due content", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, dueFailure("commit publish due batch", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// dueError wraps a PublishDue error. Error() is the fixed operation text, so
+// the driver message never leaks through it; Unwrap keeps the cause for
+// errors.Is/As, and ConstraintName exposes the one extra field the worker may log.
+type dueError struct {
+	op         string
+	cause      error
+	constraint string
+}
+
+func dueFailure(op string, err error) error {
+	e := &dueError{op: op, cause: err}
+	var pgerr *pgconn.PgError
+	if errors.As(err, &pgerr) {
+		e.constraint = pgerr.ConstraintName
+	}
+	return e
+}
+
+func (e *dueError) Error() string          { return e.op + " failed" }
+func (e *dueError) Unwrap() error          { return e.cause }
+func (e *dueError) ConstraintName() string { return e.constraint }
+
 // Delete only sets deleted_at; updated_at stays as it was.
 func (r *Repository) Delete(ctx context.Context, id string) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
