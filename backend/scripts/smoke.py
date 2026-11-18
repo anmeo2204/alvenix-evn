@@ -127,14 +127,18 @@ def smoke():
         require(sql("SELECT count(*) FROM goose_db_version "
                     "WHERE version_id=20261109000100 AND is_applied") == "1",
                 "Migration version missing")
-        # Five migrations: identity, content, content soft delete, rbac and
-        # taxonomy. Goose also keeps a bookkeeping row with version 0.
+        # Six migrations: identity, content, content soft delete, rbac,
+        # taxonomy and content lifecycle. Goose also keeps a bookkeeping row
+        # with version 0.
         require(sql("SELECT count(*) FROM goose_db_version "
-                    "WHERE version_id > 0 AND is_applied") == "5",
-                "Expected five applied migrations after Up")
+                    "WHERE version_id > 0 AND is_applied") == "6",
+                "Expected six applied migrations after Up")
         require(sql("SELECT count(*) FROM goose_db_version "
                     "WHERE version_id=20261118000100 AND is_applied") == "1",
                 "Taxonomy migration missing")
+        require(sql("SELECT count(*) FROM goose_db_version "
+                    "WHERE version_id=20261119000100 AND is_applied") == "1",
+                "Content lifecycle migration missing")
         require(sql("SELECT count(*) FROM pg_tables WHERE schemaname = current_schema() "
                     "AND tablename IN ('categories', 'tags', 'content_categories', 'content_tags')")
                 == "4", "Taxonomy tables missing")
@@ -144,9 +148,9 @@ def smoke():
         run(["goose", "-env=none", "up"], env, "Repeated migration Up")
         require(sql("SELECT count(*) FROM goose_db_version") == versions_after_up
                 and sql("SELECT count(*) FROM goose_db_version "
-                        "WHERE version_id > 0 AND is_applied") == "5",
+                        "WHERE version_id > 0 AND is_applied") == "6",
                 "Repeated Up applied something")
-        print("PASS five migrations on Up and nothing applied on repeated Up", flush=True)
+        print("PASS six migrations on Up and nothing applied on repeated Up", flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
             for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap"):

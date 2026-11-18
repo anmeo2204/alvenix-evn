@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang-core/backend/internal/shared/apperror"
@@ -29,9 +30,12 @@ type CreateInput struct {
 	Status string
 }
 
-type Service struct{ repo Repository }
+type Service struct {
+	repo Repository
+	now  func() time.Time // clock for Schedule; tests replace it
+}
 
-func NewService(repo Repository) *Service { return &Service{repo: repo} }
+func NewService(repo Repository) *Service { return &Service{repo: repo, now: time.Now} }
 
 // UpdateInput carries the fields a PATCH sent; nil means not sent. Status ""
 // is a sent value and is rejected, unlike in CreateInput.
@@ -111,6 +115,65 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return translate("delete content", err)
 	}
 	return nil
+}
+
+// Publish moves a draft or scheduled entry to published.
+func (s *Service) Publish(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "publish content", id, s.repo.Publish)
+}
+
+// CancelSchedule moves a scheduled entry back to draft.
+func (s *Service) CancelSchedule(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "cancel content schedule", id, s.repo.CancelSchedule)
+}
+
+// Unpublish moves a published entry back to draft.
+func (s *Service) Unpublish(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "unpublish content", id, s.repo.Unpublish)
+}
+
+// Archive moves a draft, scheduled or published entry to archived.
+func (s *Service) Archive(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "archive content", id, s.repo.Archive)
+}
+
+// Restore moves an archived entry back to draft.
+func (s *Service) Restore(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "restore content", id, s.repo.Restore)
+}
+
+// Schedule schedules a draft entry, or reschedules a scheduled one. at must be
+// later than now; the repository receives it in UTC. An invalid id and an
+// invalid time are reported together.
+func (s *Service) Schedule(ctx context.Context, id string, at time.Time) (Content, error) {
+	var fields []apperror.FieldError
+	if !uuidPattern.MatchString(id) {
+		fields = append(fields, apperror.FieldError{Field: "id", Code: "uuid"})
+	}
+	if !at.After(s.now()) {
+		fields = append(fields, apperror.FieldError{Field: "scheduled_at", Code: "min"})
+	}
+	if len(fields) > 0 {
+		return Content{}, invalid(fields)
+	}
+	scheduled, err := s.repo.Schedule(ctx, strings.ToLower(id), at.UTC())
+	if err != nil {
+		return Content{}, translate("schedule content", err)
+	}
+	return scheduled, nil
+}
+
+// transition validates id, calls one repository transition and translates its
+// errors.
+func (s *Service) transition(ctx context.Context, operation, id string, apply func(context.Context, string) (Content, error)) (Content, error) {
+	if !uuidPattern.MatchString(id) {
+		return Content{}, invalid([]apperror.FieldError{{Field: "id", Code: "uuid"}})
+	}
+	changed, err := apply(ctx, strings.ToLower(id))
+	if err != nil {
+		return Content{}, translate(operation, err)
+	}
+	return changed, nil
 }
 
 // The check functions hold the field rules shared by Create and Update. They
@@ -239,6 +302,8 @@ func translate(operation string, err error) error {
 		return apperror.New(apperror.NotFound, "Content not found", err)
 	case errors.Is(err, ErrSlugExists):
 		return apperror.New(apperror.Conflict, "Slug already exists", err)
+	case errors.Is(err, ErrInvalidState):
+		return apperror.New(apperror.Conflict, "Content status does not allow this action", err)
 	default:
 		return apperror.New(apperror.Internal, "", fmt.Errorf("%s: %w", operation, err))
 	}
