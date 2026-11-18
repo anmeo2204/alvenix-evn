@@ -20,6 +20,11 @@ import (
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	identitypg "golang-core/backend/internal/modules/identity/postgres"
+	"golang-core/backend/internal/modules/media"
+	"golang-core/backend/internal/modules/media/local"
+	"golang-core/backend/internal/modules/media/mediahttp"
+	mediapg "golang-core/backend/internal/modules/media/postgres"
+	"golang-core/backend/internal/modules/media/s3store"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
 	rbacpg "golang-core/backend/internal/modules/rbac/postgres"
@@ -38,6 +43,21 @@ func run() int {
 	if err != nil {
 		slog.Error("invalid configuration", "error", err)
 		return 1
+	}
+	mediaCfg, err := config.LoadMedia()
+	if err != nil {
+		slog.Error("invalid storage configuration", "error", err)
+		return 1
+	}
+	localStore, err := local.New(mediaCfg.LocalRoot)
+	if err != nil {
+		slog.Error("local storage startup failed")
+		return 1
+	}
+	defer localStore.Close()
+	stores := media.Registry{"local": localStore}
+	if mediaCfg.S3Enabled {
+		stores["s3"] = s3store.New(mediaCfg.S3Endpoint, mediaCfg.S3Region, mediaCfg.S3Bucket, mediaCfg.S3AccessKey, mediaCfg.S3SecretKey)
 	}
 	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
 	var handler slog.Handler = slog.NewTextHandler(os.Stderr, opts)
@@ -65,6 +85,13 @@ func run() int {
 	publicContentAPI := contenthttp.NewPublic(content.NewPublicService(contentRepo))
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
+	mediaService, err := media.NewService(mediapg.New(pool), stores, mediaCfg.Default, mediaCfg.SpoolRoot)
+	if err != nil {
+		logger.Error("media startup failed")
+		return 1
+	}
+	defer mediaService.Close()
+	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 	categoryService := taxonomy.NewCategoryService(taxonomypg.New(pool))
@@ -88,7 +115,7 @@ func run() int {
 		}
 	}()
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI, mediaAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
