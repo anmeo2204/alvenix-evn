@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Mỗi route đòi một permission RBAC (mục Phân quyền). Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có năm thao tác: tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE). Mỗi route đòi một permission RBAC (mục Phân quyền). Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Chưa có khôi phục, xóa vĩnh viễn, xem bản ghi đã xóa, publish workflow, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Package
 
@@ -132,6 +132,8 @@ Sau khi xóa mềm:
 | `status` | `draft` hoặc `published`; vắng thì không lọc | không lọc |
 | `sort` | `created_at`, `updated_at`, `title` | `created_at` |
 | `order` | `asc`, `desc` | `desc` |
+| `category_id` | UUID của một category; vắng thì không lọc | không lọc |
+| `tag_id` | UUID của một tag; vắng thì không lọc | không lọc |
 
 Giá trị sai trả 400 với `details[].field` là tên tham số (code `type` cho số không hợp lệ, `min`/`max` ngoài khoảng, `oneof` cho tập giá trị). Không tự kẹp giá trị. Giá trị rỗng như `status=` là sai. Tham số lạ bị bỏ qua. Nếu `page` hoặc `per_page` không phải số, lỗi trả cùng lúc với `status` rỗng nhưng chưa kiểm tra `sort`/`order`/`status` còn lại.
 
@@ -142,6 +144,15 @@ Response:
 ```
 
 `total_pages = ceil(total / per_page)`, bằng 0 khi `total = 0`. `page` vượt quá số trang trả 200 với `items: []` và metadata đúng. `items` luôn là mảng, không bao giờ `null`.
+
+Bộ lọc `category_id` và `tag_id` (liên kết do route `/contents/:id/categories` và `/contents/:id/tags` của [Taxonomy](taxonomy.md) quản lý):
+
+- Giá trị phải đúng dạng UUID `8-4-4-4-12` (hoa hay thường đều nhận, được so sánh dạng chữ thường). Sai dạng, rỗng (`category_id=`) hoặc không có giá trị trả 400 với `details[].field` là tên tham số, code `uuid`; không phải "không lọc".
+- Hai bộ lọc kết hợp bằng AND với nhau và với `status`: `?category_id=A&tag_id=B` chỉ giữ content vừa gắn category A vừa gắn tag B.
+- Chỉ tính liên kết **trực tiếp**: lọc theo category cha không trả content chỉ gắn category con. Muốn lấy cả cây, gọi từng category.
+- UUID đúng dạng nhưng không có category hoặc tag nào là hợp lệ và trả 200 với `items: []`, `total: 0`, `total_pages: 0`; không phải 404.
+- Tham số lặp lại chỉ lấy giá trị đầu (`?category_id=A&category_id=B` lọc theo A); giá trị sau không được kiểm tra.
+- Content chỉ xuất hiện một lần dù gắn nhiều category hay tag. Content đã xóa mềm không bao giờ có trong kết quả, dù còn dòng liên kết. `total`, `total_pages`, `sort`, `order` và phân trang áp dụng sau khi lọc.
 
 Thứ tự luôn thêm `id` cùng chiều với `order` làm tie-breaker, nên duyệt qua các trang không lặp hay sót item khi nhiều item trùng giá trị sort. Sort `title` dùng collation mặc định của database.
 
@@ -173,9 +184,11 @@ Hệ quả:
 
 ## SQL
 
-Mọi giá trị (id, status, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mọi truy vấn đọc và ghi trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
+Mọi giá trị (id, status, `category_id`, `tag_id`, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mọi truy vấn đọc và ghi trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
 
 PATCH là một câu: `UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), status = COALESCE($5, status), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING ...`. Field vắng truyền NULL nên giữ giá trị cũ; `body` rỗng là giá trị khác NULL nên được ghi. Không có dòng trả `ErrNotFound`. DELETE là `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`; 0 dòng bị ảnh hưởng trả `ErrNotFound`.
+
+Bộ lọc liên kết là hai đoạn cố định `AND EXISTS (SELECT 1 FROM content_categories WHERE content_id = contents.id AND category_id = $n)` và tương tự với `content_tags`, đặt chung điều kiện cho câu `COUNT(*)` và câu trang. Content chỉ đọc hai bảng liên kết, không `JOIN` và không đọc `categories` hay `tags` (ngoại lệ X1, xem [Taxonomy](taxonomy.md)).
 
 Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repository.go`, khóa là cặp `(sort, order)` đã qua service; cặp ngoài bảng trả lỗi, không ghép chuỗi của client vào SQL. `COUNT(*)` và truy vấn trang chạy là hai câu riêng với cùng điều kiện lọc, không trong một transaction, nên `total` có thể lệch một chút nếu có ghi đồng thời.
 
@@ -186,3 +199,4 @@ Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repositor
 - `internal/app/content_authz_test.go`: dựng router thật với `rbac.AuthorizationService` trên `PermissionChecker` giả, gán role cho user đăng nhập qua `rbac.SystemRoles()` nên ma trận admin/editor/viewer lấy từ mapping trong code. Phủ từng permission riêng cho GET/POST/PATCH/DELETE (thiếu quyền: 403, bản ghi không đổi), user không role (403 kể cả `id` sai/không tồn tại, trong khi user có quyền nhận 400/404), editor không DELETE, viewer chỉ đọc, role tên `admin` không có mapping bị từ chối, và viewer cộng role tùy chỉnh `content.delete` cho quyền hợp.
 - `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory), user giữ role `admin` của hệ thống. Phủ: chưa đăng nhập thì GET/POST/PATCH/DELETE trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST, PATCH và DELETE trả 403, không đổi gì và checker quyền chưa được gọi; POST hợp lệ trả 201, rồi list và GET theo id trả 200; PATCH hợp lệ trả 200, DELETE trả 204, sau đó GET theo id và list không còn bản ghi. Không cần database.
 - `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Phần v2: PATCH từng phần (`updated_at` tăng, `created_at` giữ nguyên, `body` rỗng), PATCH 404 trên bản ghi thiếu hoặc đã xóa mềm, PATCH 409 (slug của dòng khác hoặc dòng đã xóa mềm) mà không đổi dòng, slug của chính dòng không xung đột, DELETE đặt `deleted_at` nhưng dòng còn trong bảng và `updated_at`/`created_at` giữ nguyên, DELETE lần hai 404, `ByID`/List/count loại bản ghi đã xóa (có và không có `status`), Create với slug đã xóa mềm trả `ErrSlugExists`, và migration soft delete: áp migration đầu, thêm dữ liệu, Up giữ dữ liệu với `deleted_at = NULL`, xóa mềm một dòng, Down giữ nguyên các cột v1 và dòng đã xóa hiện lại. Không đặt biến này thì test skip.
+- Bộ lọc `category_id`/`tag_id`: `content/list_filter_test.go` (service), `contenthttp/list_filter_test.go` (parse query, giá trị đầu của tham số lặp lại, code `uuid`) và `postgres/list_filter_integration_test.go` (PostgreSQL thật: chỉ liên kết trực tiếp, AND, UUID không tồn tại trả danh sách rỗng, loại content xóa mềm, kết hợp với `status`, sort và phân trang). Hành trình HTTP đầy đủ qua router thật nằm ở E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go` ([Taxonomy](taxonomy.md), mục Test).
