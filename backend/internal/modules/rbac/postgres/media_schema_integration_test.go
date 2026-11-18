@@ -103,9 +103,9 @@ func TestIntegrationMediaSchema(t *testing.T) {
 	exec(t, ctx, pool, `INSERT INTO media_jobs(media_id,job_type) VALUES ($1,'thumbnail')`, media)
 	fail("23505", `UPDATE media_jobs SET status='running' WHERE status='succeeded'`)
 	exec(t, ctx, pool, `UPDATE media_jobs SET status='failed' WHERE status='succeeded'`)
-	fail("23503", `DELETE FROM media WHERE id=$1`, media)
-	fail("23503", `DELETE FROM media_folders WHERE id=$1`, folder)
-	fail("23503", `DELETE FROM contents WHERE id=$1`, content)
+	fail("23001", `DELETE FROM media WHERE id=$1`, media)
+	fail("23001", `DELETE FROM media_folders WHERE id=$1`, folder)
+	fail("23001", `DELETE FROM contents WHERE id=$1`, content)
 
 	t.Run("bootstrap Media matrix", func(t *testing.T) {
 		if err := rbac.NewService(New(pool)).Sync(ctx); err != nil {
