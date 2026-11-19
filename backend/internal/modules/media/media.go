@@ -26,6 +26,7 @@ const OperationTimeout = 30 * time.Second
 var ErrUnavailable = errors.New("media intent unavailable")
 
 type Media struct {
+	FolderID   *string   `json:"folder_id"`
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	MIME       string    `json:"verified_mime"`

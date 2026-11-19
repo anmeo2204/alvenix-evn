@@ -14,14 +14,17 @@ import (
 
 type Handler struct {
 	service    *media.Service
+	library    *media.Library
 	auth, csrf gin.HandlerFunc
 	authz      rbachttp.Authorizer
 }
 
 func New(s *media.Service, auth, csrf gin.HandlerFunc, authz rbachttp.Authorizer) *Handler {
-	return &Handler{s, auth, csrf, authz}
+	return &Handler{service: s, auth: auth, csrf: csrf, authz: authz}
 }
+func (h *Handler) WithLibrary(l *media.Library) *Handler { h.library = l; return h }
 func (h *Handler) Register(api *gin.RouterGroup) {
+	h.RegisterLibrary(api)
 	api.POST("/media", func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() }, h.auth, h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaUpload), h.upload)
 }
 func (h *Handler) upload(c *gin.Context) {
