@@ -151,6 +151,14 @@ không tạo hay drop database. Các package làm việc này: Content
 
 ## Chạy API, health và shutdown
 
+Media retention P09.7: sau `goose -env=none up`, chạy
+`go run ./cmd/rbac-bootstrap` trước khi khởi động API; API không tự migrate hoặc
+bootstrap. Media không còn Content sống tham chiếu có thể xóa mềm; `POST
+/api/v1/media/:id/restore` khôi phục trong 30 ngày nếu bytes còn, luôn trở về
+`private`. Chạy định kỳ `go run ./cmd/recover-media -limit 100` để dọn object
+đến hạn và đối soát; xem [backend/MEDIA.md](backend/MEDIA.md) về giới hạn upload,
+storage Local/S3, audit và xử lý lỗi.
+
 Sau khi export environment và chạy migration nếu có, từ `backend/`:
 
 ```sh

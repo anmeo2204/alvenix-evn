@@ -2,6 +2,8 @@ package media
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"regexp"
@@ -57,11 +59,22 @@ type LibraryRepository interface {
 	UpdateMedia(context.Context, string, Patch) (Media, error)
 	SetVisibility(context.Context, string, bool) (Media, error)
 	DeleteMedia(context.Context, string) error
+	ClaimLifecycle(context.Context, string, bool) (LifecycleClaim, error)
+	DueMedia(context.Context, int) ([]string, error)
 	ListFolders(context.Context) ([]Folder, error)
 	CreateFolder(context.Context, FolderPatch) (Folder, error)
 	UpdateFolder(context.Context, string, FolderPatch) (Folder, error)
 	DeleteFolder(context.Context, string) error
 	Delivery(context.Context, string, string, bool) (Media, error)
+}
+
+// LifecycleClaim holds the Media row lock until Commit or Close. The repository
+// snapshots only persisted original and published variant storage locations.
+type LifecycleClaim interface {
+	Objects() []Media
+	Restore(context.Context) (Media, error)
+	Purge(context.Context) error
+	Close(context.Context) error
 }
 type Library struct {
 	repo   LibraryRepository
@@ -173,4 +186,100 @@ func (s *Library) Delete(ctx context.Context, id string) error {
 		return Validation()
 	}
 	return libraryError(s.repo.DeleteMedia(ctx, id))
+}
+
+// Restore verifies the exact persisted bytes before making a tombstone visible
+// again. All checks run while the Media row remains locked.
+func (s *Library) Restore(ctx context.Context, id string) (Media, error) {
+	if !ValidID(id) {
+		return Media{}, Validation()
+	}
+	claim, e := s.repo.ClaimLifecycle(ctx, id, false)
+	if e != nil {
+		return Media{}, libraryError(e)
+	}
+	defer claim.Close(context.WithoutCancel(ctx))
+	for _, object := range claim.Objects() {
+		store, err := s.stores.Resolve(object.Backend)
+		if err != nil {
+			return Media{}, libraryError(err)
+		}
+		present, err := store.Exists(ctx, object.Key)
+		if err != nil {
+			return Media{}, internal(err)
+		}
+		if !present {
+			return Media{}, Conflict()
+		}
+		r, err := store.Open(ctx, object.Key)
+		if err != nil {
+			return Media{}, internal(err)
+		}
+		hash := sha256.New()
+		n, readErr := io.Copy(hash, io.LimitReader(r, MaxFileBytes+1))
+		closeErr := r.Close()
+		if readErr != nil || closeErr != nil {
+			return Media{}, internal(errors.Join(readErr, closeErr))
+		}
+		if n != object.Bytes || n > MaxFileBytes || hex.EncodeToString(hash.Sum(nil)) != object.Checksum {
+			return Media{}, Conflict()
+		}
+	}
+	m, e := claim.Restore(ctx)
+	return m, libraryError(e)
+}
+
+// Purge processes at most limit due tombstones. Storage failures leave the
+// transaction uncommitted so a later operator pass can retry exact keys.
+func (s *Library) Purge(ctx context.Context, limit int) (int, error) {
+	if limit < 1 || limit > 1000 {
+		return 0, Validation()
+	}
+	ids, e := s.repo.DueMedia(ctx, limit)
+	if e != nil {
+		return 0, libraryError(e)
+	}
+	done := 0
+	var failures []error
+	for _, id := range ids {
+		c, cancel := context.WithTimeout(ctx, OperationTimeout)
+		claim, err := s.repo.ClaimLifecycle(c, id, true)
+		if errors.Is(err, ErrUnavailable) {
+			cancel()
+			continue
+		}
+		if err == nil {
+			for _, object := range claim.Objects() {
+				var store Storage
+				store, err = s.stores.Resolve(object.Backend)
+				if err != nil {
+					break
+				}
+				if err = store.Delete(c, object.Key); err != nil {
+					break
+				}
+				var exists bool
+				exists, err = store.Exists(c, object.Key)
+				if err != nil {
+					break
+				}
+				if exists {
+					err = errors.New("deleted object still present")
+					break
+				}
+			}
+			if err == nil {
+				err = claim.Purge(c)
+			}
+			_ = claim.Close(context.WithoutCancel(c))
+			if err == nil {
+				done++
+			}
+		}
+		if err != nil {
+			failures = append(failures, err)
+		}
+		cancel()
+	}
+	return done, libraryError(errors.Join(failures...))
 }

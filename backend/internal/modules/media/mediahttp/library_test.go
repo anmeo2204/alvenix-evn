@@ -24,6 +24,22 @@ type fakeLibrary struct {
 	calls int
 	err   error
 }
+type fakeLifecycleClaim struct{ m media.Media }
+
+func (c fakeLifecycleClaim) Objects() []media.Media { return nil }
+func (c fakeLifecycleClaim) Restore(context.Context) (media.Media, error) {
+	c.m.Visibility = "private"
+	return c.m, nil
+}
+func (c fakeLifecycleClaim) Purge(context.Context) error { return nil }
+func (c fakeLifecycleClaim) Close(context.Context) error { return nil }
+func (f *fakeLibrary) ClaimLifecycle(context.Context, string, bool) (media.LifecycleClaim, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return fakeLifecycleClaim{m: f.m}, nil
+}
 
 func (f *fakeLibrary) Delivery(_ context.Context, _ string, _ string, _ bool) (media.Media, error) {
 	return f.m, nil
@@ -106,6 +122,9 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 		{"publish csrf", "POST", "/media/" + testID + "/publish", true, false, rbac.MediaPublish, 403},
 		{"publish allowed", "POST", "/media/" + testID + "/publish", true, true, rbac.MediaPublish, 200},
 		{"unpublish allowed", "POST", "/media/" + testID + "/unpublish", true, true, rbac.MediaPublish, 200},
+		{"restore requires restore", "POST", "/media/" + testID + "/restore", true, true, rbac.MediaUpdate, 403},
+		{"restore csrf", "POST", "/media/" + testID + "/restore", true, false, rbac.MediaRestore, 403},
+		{"restore allowed", "POST", "/media/" + testID + "/restore", true, true, rbac.MediaRestore, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeLibrary{}
@@ -210,6 +229,29 @@ func TestDeleteMediaResponses(t *testing.T) {
 			t.Fatal("204 body")
 		}
 		if tc.want != 204 && !strings.Contains(w.Body.String(), `"error"`) {
+			t.Fatal(w.Body.String())
+		}
+	}
+}
+func TestRestoreMediaResponses(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{nil, 200}, {media.NotFound(), 404}, {media.Conflict(), 409}} {
+		f := &fakeLibrary{m: media.Media{ID: testID, Visibility: "public"}, err: tc.err}
+		h := New(nil, nil, nil, nil).WithLibrary(media.NewLibrary(f, nil))
+		router := gin.New()
+		router.Use(httpapi.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		router.POST("/media/:id/restore", noStore, h.restoreMedia)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("POST", "/media/"+testID+"/restore", nil))
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" || f.calls != 1 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if tc.want == 200 && (!strings.Contains(w.Body.String(), `"visibility":"private"`) || !strings.Contains(w.Body.String(), `"data"`)) {
+			t.Fatal(w.Body.String())
+		}
+		if tc.want != 200 && !strings.Contains(w.Body.String(), `"error"`) {
 			t.Fatal(w.Body.String())
 		}
 	}

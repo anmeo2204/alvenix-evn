@@ -43,3 +43,11 @@ P09.6 adds private `contents.publish_attempts`, `publish_retry_at`, and
 `publish_error` fields in `20261123000100_content_publish_retry.sql`. These fields
 are worker state and never appear in Content JSON. Apply this migration before
 running the updated API/worker; the API does not apply migrations automatically.
+
+P09.7 adds nullable `media.purged_at` and a due tombstone index in
+`20261124000100_media_retention.sql`. Soft delete uses existing `deleted_at` and
+`retention_until`; only verified cleanup sets `purged_at`. Deploy in order:
+`goose -env=none up`, then `go run ./cmd/rbac-bootstrap`, then start the updated
+API and schedule `go run ./cmd/recover-media -limit 100`. Do not run Down against
+data. A Local-to-S3 default change does not migrate stored bytes; keep both
+historical backends reachable for restore, purge and recovery.

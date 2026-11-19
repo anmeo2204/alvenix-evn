@@ -21,8 +21,9 @@ import (
 func main() { os.Exit(run()) }
 func run() int {
 	limit := flag.Int("limit", 100, "maximum expired intents (1..1000)")
+	auditOffset := flag.Int("audit-offset", 0, "offset for bounded live/purged object audit")
 	flag.Parse()
-	if *limit < 1 || *limit > 1000 {
+	if *limit < 1 || *limit > 1000 || *auditOffset < 0 {
 		slog.Error("invalid recovery limit")
 		return 1
 	}
@@ -63,10 +64,14 @@ func run() int {
 	}
 	defer service.Close()
 	n, e := service.Recover(ctx, *limit)
-	if e != nil {
-		slog.Error("media recovery incomplete", "reconciled", n)
+	library := media.NewLibrary(mediapg.New(pool), stores)
+	purged, purgeErr := library.Purge(ctx, *limit)
+	orphans, orphanErr := media.ReconcileVariants(ctx, mediapg.New(pool), stores, *limit)
+	checked, auditErr := media.Audit(ctx, mediapg.New(pool), stores, *limit, *auditOffset)
+	if e != nil || purgeErr != nil || orphanErr != nil || auditErr != nil {
+		slog.Error("media recovery incomplete", "intents", n, "purged", purged, "variants", orphans, "audited", checked)
 		return 1
 	}
-	slog.Info("media recovery complete", "reconciled", n)
+	slog.Info("media recovery complete", "intents", n, "purged", purged, "variants", orphans, "audited", checked)
 	return 0
 }

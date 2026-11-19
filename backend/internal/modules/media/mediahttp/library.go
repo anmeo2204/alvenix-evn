@@ -29,6 +29,7 @@ func (h *Handler) RegisterLibrary(api *gin.RouterGroup) {
 	g.GET("/:id", read, h.getMedia)
 	g.PATCH("/:id", h.csrf, update, h.patchMedia)
 	g.DELETE("/:id", h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaDelete), h.deleteMedia)
+	g.POST("/:id/restore", h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaRestore), h.restoreMedia)
 	g.POST("/:id/publish", h.csrf, publish, h.visibility(true))
 	g.POST("/:id/unpublish", h.csrf, publish, h.visibility(false))
 	g.GET("/:id/file", read, h.deliver(false))
@@ -190,4 +191,10 @@ func (h *Handler) deleteMedia(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+func (h *Handler) restoreMedia(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), media.OperationTimeout)
+	defer cancel()
+	v, e := h.library.Restore(ctx, c.Param("id"))
+	respond(c, http.StatusOK, v, e)
 }
