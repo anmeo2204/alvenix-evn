@@ -12,6 +12,13 @@ object keys and credentials are never metadata fields.
   with `page`, `per_page`, `total`, `total_pages`. Live rows only, newest first.
 - `GET /media/:id` requires `media.read` and returns live metadata, including
   nullable `folder_id`.
+- `DELETE /media/:id` requires `media.delete`, session and CSRF. Any live Content
+  reference blocks it with 409; otherwise it returns 204 and hides the Media
+  from normal reads and delivery. Stored bytes remain for 30 days.
+- `POST /media/:id/restore` requires `media.restore`, session and CSRF. During
+  retention it verifies the original and every published ready-image variant at
+  the recorded backend/key and returns private Media metadata in `data` (200).
+  Expired, purged or missing/damaged bytes return 409 without making Media live.
 - `PATCH /media/:id` requires `media.update`, session and CSRF. Accepts only
   `name` and `folder_id`; explicit `folder_id: null` moves to the root.
   Unknown fields, including visibility and storage fields, return 400.
@@ -41,5 +48,6 @@ identity, original and variant object locations, checksums and bytes.
 
 Final QA must exercise the PostgreSQL folder/FK/cycle behavior, transactional
 multi-Content unpublish blockers, public eligibility rechecks, and original and
-variant delivery after changing the default backend. Feature checks do not start
+variant delivery after changing the default backend, plus soft delete, restore
+and retention purge. Feature checks do not start
 a database or server.

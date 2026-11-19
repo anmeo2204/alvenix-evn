@@ -13,3 +13,10 @@ PostgreSQL claims use database time, fresh tokens and 150 second leases. At most
 SIGTERM stops claims and shares the 10 second HTTP/publisher/worker grace period. The worker reserves the final three seconds of that budget for cancellation and a token-fenced release with a fresh database context capped by the shared deadline. Shutdown returns by that deadline even if a decoder stalls; cancelled decoding cannot proceed to object writes or publication. Failed release recovers through lease expiry. Run database integration only with the dedicated PostgreSQL test database as described in TEST_POLICY; feature checks leave IDENTITY_TEST_DATABASE_URL unset.
 
 Startup also executes `cwebp -version` with a five second deadline to verify that the executable runs.
+
+The operator `recover-media` pass also revisits abandoned variant rows using
+the same claim-token and valid-lease fence. An expired lease permits exact-key
+cleanup and the job can be claimed again if its Media remains live. Due Media
+purge skips valid leased jobs and deletes only published variant keys after the
+Media row is locked. Storage errors leave durable rows for retry; no bucket
+inventory is performed. See [MEDIA.md](../MEDIA.md) for retention and audit.
