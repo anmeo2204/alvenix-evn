@@ -53,6 +53,8 @@ func noStore(c *gin.Context) {
 func (h *Handler) Register(api *gin.RouterGroup) {
 	contents := api.Group("/contents", noStore, h.auth)
 	contents.GET("", h.require(rbac.ContentRead), h.list)
+	contents.GET("/:id/media", h.require(rbac.ContentRead), h.getMedia)
+	contents.PUT("/:id/media", h.csrf, h.require(rbac.ContentUpdate), h.putMedia)
 	contents.GET("/:id", h.require(rbac.ContentRead), h.get)
 	contents.POST("", h.csrf, h.require(rbac.ContentCreate), h.create)
 	contents.PATCH("/:id", h.csrf, h.require(rbac.ContentUpdate), h.update)

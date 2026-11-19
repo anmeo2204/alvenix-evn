@@ -32,35 +32,68 @@ var orderBy = map[[2]string]string{
 }
 
 func (r *Repository) Create(ctx context.Context, c content.Content) (content.Content, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return content.Content{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	// A row created as published gets its publish time here; the lifecycle
 	// CHECK requires published_at exactly when the status is published.
-	row := r.pool.QueryRow(ctx,
+	row := tx.QueryRow(ctx,
 		`INSERT INTO contents (title, slug, body, status, published_at) VALUES ($1, $2, $3, $4::text, `+
 			`CASE WHEN $4::text = 'published' THEN now() ELSE NULL END) RETURNING `+columns,
 		c.Title, c.Slug, c.Body, string(c.Status))
-	return scanLifecycle(row)
+	created, err := scanLifecycle(row)
+	if err != nil {
+		return content.Content{}, err
+	}
+	if err = syncEmbedded(ctx, tx, created); err != nil {
+		return content.Content{}, err
+	}
+	if created.Status == content.StatusPublished {
+		if err = validateAllMedia(ctx, tx, created.ID); err != nil {
+			return content.Content{}, err
+		}
+	}
+	return created, tx.Commit(ctx)
 }
 
 func (r *Repository) ByID(ctx context.Context, id string) (content.Content, error) {
 	return scanLifecycle(r.pool.QueryRow(ctx, `SELECT `+columns+` FROM contents WHERE id = $1 AND deleted_at IS NULL`, id))
 }
 
-// Update is one statement: COALESCE keeps every field the caller did not send,
-// and updated_at is set explicitly (there is no trigger). A slug equal to the
-// row's own slug is not a unique violation. The lifecycle columns follow the
-// resulting status so the lifecycle CHECK always holds: published keeps an
-// existing published_at (title-only or repeated published keeps the value, a
-// move into published sets now()), scheduled keeps scheduled_at, and every
-// other status clears the column that does not belong to it. The right-hand
-// sides read the row as it was before the update.
+// Update locks the live row and writes fields and embedded references in one
+// transaction. Published entries validate every resulting reference before commit.
 func (r *Repository) Update(ctx context.Context, id string, p content.UpdateParams) (content.Content, error) {
-	return scanLifecycle(r.pool.QueryRow(ctx,
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return content.Content{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if _, err = lockContent(ctx, tx, id); err != nil {
+		return content.Content{}, err
+	}
+	updated, err := scanLifecycle(tx.QueryRow(ctx,
 		`UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), `+
 			`status = COALESCE($5::text, status), `+
 			`published_at = CASE WHEN COALESCE($5::text, status) = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, `+
 			`scheduled_at = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN scheduled_at ELSE NULL END, `+
 			`updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING `+columns,
 		id, p.Title, p.Slug, p.Body, p.Status))
+	if err != nil {
+		return content.Content{}, err
+	}
+	if p.Body != nil {
+		if err = syncEmbedded(ctx, tx, updated); err != nil {
+			return content.Content{}, err
+		}
+	}
+	if updated.Status == content.StatusPublished {
+		if err = validateAllMedia(ctx, tx, id); err != nil {
+			return content.Content{}, err
+		}
+	}
+	return updated, tx.Commit(ctx)
 }
 
 // setClauses holds the SET list of each transition; updated_at is appended by
@@ -99,32 +132,36 @@ func (r *Repository) Restore(ctx context.Context, id string) (content.Content, e
 	return r.transition(ctx, content.TransitionRestore, id)
 }
 
-// transition is one conditional UPDATE without an explicit transaction: the
-// row lock taken by the UPDATE serializes concurrent transitions, and a loser
-// re-evaluates the status condition against the committed row and gets no row.
-// Only then a second query tells a missing or soft-deleted entry (ErrNotFound,
-// which wins over a wrong status) from a live entry in the wrong status
-// (ErrInvalidState). extra holds the schedule time for Schedule.
+// transition serializes on the live Content row. Publish and schedule validate
+// the complete reference set before changing lifecycle fields in the transaction.
 func (r *Repository) transition(ctx context.Context, t content.Transition, id string, extra ...any) (content.Content, error) {
-	sources := t.Sources()
-	names := make([]string, len(sources))
-	for i, s := range sources {
-		names[i] = string(s)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return content.Content{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	current, err := lockContent(ctx, tx, id)
+	if err != nil {
+		return content.Content{}, err
+	}
+	if !slices.Contains(t.Sources(), current.Status) {
+		return content.Content{}, content.ErrInvalidState
+	}
+	if t == content.TransitionPublish || t == content.TransitionSchedule {
+		if err = validateAllMedia(ctx, tx, id); err != nil {
+			return content.Content{}, err
+		}
+	}
+	names := []string{}
+	for _, s := range t.Sources() {
+		names = append(names, string(s))
 	}
 	args := append([]any{id, names}, extra...)
-	changed, err := scanLifecycle(r.pool.QueryRow(ctx,
-		`UPDATE contents SET `+setClauses[t]+`, updated_at = now() `+
-			`WHERE id = $1 AND deleted_at IS NULL AND status = ANY($2::text[]) RETURNING `+columns,
-		args...))
-	if err == nil || !errors.Is(err, content.ErrNotFound) {
-		return changed, err
-	}
-	var live int
-	err = r.pool.QueryRow(ctx, `SELECT 1 FROM contents WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&live)
+	changed, err := scanLifecycle(tx.QueryRow(ctx, `UPDATE contents SET `+setClauses[t]+`, updated_at=now() WHERE id=$1 AND status=ANY($2::text[]) RETURNING `+columns, args...))
 	if err != nil {
-		return content.Content{}, mapError(err)
+		return content.Content{}, err
 	}
-	return content.Content{}, content.ErrInvalidState
+	return changed, tx.Commit(ctx)
 }
 
 // duePickSQL claims the oldest due live scheduled rows. SKIP LOCKED makes
