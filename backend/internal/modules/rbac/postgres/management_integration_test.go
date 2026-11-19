@@ -321,7 +321,7 @@ func TestIntegrationManagementUserRolesReplaceAndGet(t *testing.T) {
 	if got, want := mgmtNames(put), []string{"Support", "editor"}; !slices.Equal(got, want) {
 		t.Fatalf("roles = %v, want %v", got, want)
 	}
-	if got := put[1].Permissions; !slices.Equal(got, []string{"categories.manage", "categories.read", "content.create", "content.publish", "content.read", "content.update", "tags.manage", "tags.read"}) {
+	if got := put[1].Permissions; !slices.Equal(got, []string{"categories.manage", "categories.read", "content.create", "content.publish", "content.read", "content.update", "media.read", "media.update", "media.upload", "tags.manage", "tags.read"}) {
 		t.Fatalf("editor permissions = %v", got)
 	}
 	get, err := svc.UserRoles(ctx, target)
