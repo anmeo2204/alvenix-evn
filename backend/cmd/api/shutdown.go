@@ -21,10 +21,15 @@ type backgroundWorker interface {
 // the one ctx (the shared limit) and returns the process exit code: 0 only when
 // both stopped in time, 1 otherwise. A failed HTTP shutdown falls back to Close.
 // The caller closes the database pool after it returns.
-func shutdown(ctx context.Context, server httpServer, worker backgroundWorker, logger *slog.Logger) int {
+func shutdown(ctx context.Context, server httpServer, worker backgroundWorker, logger *slog.Logger, extra ...backgroundWorker) int {
 	var httpErr, workerErr error
 	var wg sync.WaitGroup
 	wg.Add(2)
+	var extraErrors = make([]error, len(extra))
+	for i, w := range extra {
+		wg.Add(1)
+		go func(i int, w backgroundWorker) { defer wg.Done(); extraErrors[i] = w.Shutdown(ctx) }(i, w)
+	}
 	go func() {
 		defer wg.Done()
 		httpErr = server.Shutdown(ctx)
@@ -36,6 +41,12 @@ func shutdown(ctx context.Context, server httpServer, worker backgroundWorker, l
 	wg.Wait()
 
 	code := 0
+	for _, e := range extraErrors {
+		if e != nil {
+			logger.Error("image worker shutdown failed")
+			code = 1
+		}
+	}
 	if httpErr != nil {
 		logger.Error("HTTP shutdown failed", "error", httpErr)
 		if closeErr := server.Close(); closeErr != nil {
