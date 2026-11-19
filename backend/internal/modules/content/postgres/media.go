@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"golang-core/backend/internal/modules/content"
@@ -13,9 +14,19 @@ func lockContent(ctx context.Context, tx pgx.Tx, id string) (content.Content, er
 }
 
 func validateMedia(ctx context.Context, tx pgx.Tx, refs []content.MediaReference, public bool) error {
+	ids := make([]string, 0, len(refs))
 	for _, r := range refs {
+		ids = append(ids, strings.ToLower(r.MediaID))
+	}
+	sort.Strings(ids)
+	var previous string
+	for _, id := range ids {
+		if id == previous {
+			continue
+		}
+		previous = id
 		var visibility, status string
-		err := tx.QueryRow(ctx, `SELECT visibility,status FROM media WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, r.MediaID).Scan(&visibility, &status)
+		err := tx.QueryRow(ctx, `SELECT visibility,status FROM media WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, id).Scan(&visibility, &status)
 		if err == pgx.ErrNoRows {
 			if public {
 				return content.ErrMediaUnavailable
@@ -63,7 +74,16 @@ func syncEmbedded(ctx context.Context, tx pgx.Tx, c content.Content) error {
 	for i, id := range ids {
 		refs = append(refs, content.MediaReference{MediaID: id, Role: "embedded", Position: i})
 	}
-	if err = validateMedia(ctx, tx, refs, false); err != nil {
+	if c.Status == content.StatusPublished {
+		old, e := allMedia(ctx, tx, c.ID)
+		if e != nil {
+			return e
+		}
+		if e = validateMedia(ctx, tx, append(structured(old), refs...), true); e != nil {
+			return e
+		}
+	}
+	if err = validateMedia(ctx, tx, refs, c.Status == content.StatusPublished); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM content_media WHERE content_id=$1 AND role='embedded'`, c.ID); err != nil {
@@ -87,7 +107,7 @@ func structured(refs []content.MediaReference) []content.MediaReference {
 	return sortStructured(out)
 }
 func (r *Repository) GetMedia(ctx context.Context, id string) ([]content.MediaReference, error) {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +126,7 @@ func (r *Repository) ReplaceMedia(ctx context.Context, id string, refs []content
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +135,22 @@ func (r *Repository) ReplaceMedia(ctx context.Context, id string, refs []content
 	if err != nil {
 		return nil, err
 	}
-	if err = validateMedia(ctx, tx, refs, false); err != nil {
+	if c.Status == content.StatusPublished {
+		old, e := allMedia(ctx, tx, id)
+		if e != nil {
+			return nil, e
+		}
+		combined := append([]content.MediaReference{}, refs...)
+		for _, ref := range old {
+			if ref.Role == "embedded" {
+				combined = append(combined, ref)
+			}
+		}
+		if e = validateMedia(ctx, tx, combined, true); e != nil {
+			return nil, e
+		}
+	}
+	if err = validateMedia(ctx, tx, refs, c.Status == content.StatusPublished); err != nil {
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM content_media WHERE content_id=$1 AND role <> 'embedded'`, id); err != nil {

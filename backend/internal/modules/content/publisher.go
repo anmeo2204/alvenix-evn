@@ -155,7 +155,16 @@ func (p *ScheduledPublisher) pass(stop, batch context.Context) {
 		if stop.Err() != nil {
 			return
 		}
-		n, err := p.repo.PublishDue(batch, publishBatchSize)
+		var n, claimed int
+		var err error
+		if progress, ok := p.repo.(interface {
+			PublishDueBatch(context.Context, int) (int, int, error)
+		}); ok {
+			claimed, n, err = progress.PublishDueBatch(batch, publishBatchSize)
+		} else {
+			n, err = p.repo.PublishDue(batch, publishBatchSize)
+			claimed = n
+		}
 		total += n
 		if err != nil {
 			if batch.Err() == nil {
@@ -163,7 +172,7 @@ func (p *ScheduledPublisher) pass(stop, batch context.Context) {
 			}
 			return
 		}
-		if n < publishBatchSize {
+		if claimed < publishBatchSize {
 			return
 		}
 		timer := time.NewTimer(p.pause)

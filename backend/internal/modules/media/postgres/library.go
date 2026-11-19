@@ -61,11 +61,11 @@ func (r *Repository) UpdateMedia(ctx context.Context, id string, p media.Patch) 
 	return scanMedia(r.pool.QueryRow(ctx, `UPDATE media SET name=COALESCE($2,name),folder_id=CASE WHEN $3 THEN $4::uuid ELSE folder_id END,updated_at=now() WHERE id=$1 AND deleted_at IS NULL RETURNING `+mediaColumns, id, p.Name, p.FolderSet, p.FolderID))
 }
 func (r *Repository) SetVisibility(ctx context.Context, id string, public bool) (media.Media, error) {
-	tx, e := r.pool.Begin(ctx)
+	tx, e := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if e != nil {
 		return media.Media{}, e
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	m, e := scanMedia(tx.QueryRow(ctx, `SELECT `+mediaColumns+` FROM media WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, id))
 	if e != nil {
 		return m, e
@@ -161,4 +161,28 @@ func (r *Repository) Delivery(ctx context.Context, id, variant string, public bo
 		return scanMedia(r.pool.QueryRow(ctx, `SELECT `+mediaColumns+` FROM media WHERE id=$1 AND deleted_at IS NULL AND status='ready' AND (NOT $2 OR visibility='public')`, id, public))
 	}
 	return scanMedia(r.pool.QueryRow(ctx, `SELECT m.id::text,m.name,v.verified_mime,v.bytes,v.checksum,m.kind,m.visibility,m.status,m.created_at,v.storage_backend,v.storage_key,m.folder_id::text FROM media m JOIN media_variants v ON v.media_id=m.id WHERE m.id=$1 AND v.variant_key=$2 AND m.deleted_at IS NULL AND m.status='ready' AND (NOT $3 OR m.visibility='public')`, id, variant, public))
+}
+
+// DeleteMedia never locks Content: the blocker uses a fresh READ COMMITTED
+// snapshot after the exclusive Media lock has waited for Content writers.
+func (r *Repository) DeleteMedia(ctx context.Context, id string) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if _, err = scanMedia(tx.QueryRow(ctx, `SELECT `+mediaColumns+` FROM media WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, id)); err != nil {
+		return err
+	}
+	var blocked bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM content_media cm JOIN contents c ON c.id=cm.content_id WHERE cm.media_id=$1 AND c.deleted_at IS NULL)`, id).Scan(&blocked); err != nil {
+		return err
+	}
+	if blocked {
+		return media.Conflict()
+	}
+	if _, err = tx.Exec(ctx, `UPDATE media SET deleted_at=now(),updated_at=now() WHERE id=$1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

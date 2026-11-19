@@ -22,6 +22,7 @@ type fakeLibrary struct {
 	media.LibraryRepository
 	m     media.Media
 	calls int
+	err   error
 }
 
 func (f *fakeLibrary) Delivery(_ context.Context, _ string, _ string, _ bool) (media.Media, error) {
@@ -92,6 +93,10 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 		permission         rbac.Permission
 		want               int
 	}{
+		{"delete anonymous", "DELETE", "/media/" + testID, false, false, rbac.MediaDelete, 401},
+		{"delete csrf", "DELETE", "/media/" + testID, true, false, rbac.MediaDelete, 403},
+		{"delete permission", "DELETE", "/media/" + testID, true, true, rbac.MediaUpdate, 403},
+		{"delete allowed", "DELETE", "/media/" + testID, true, true, rbac.MediaDelete, 204},
 		{"folders read-only denied", "GET", "/media/folders", true, true, rbac.MediaRead, 403},
 		{"folders manage allowed", "GET", "/media/folders", true, true, rbac.MediaManage, 200},
 		{"media detail still resolves", "GET", "/media/" + testID, true, true, rbac.MediaRead, 200},
@@ -105,6 +110,10 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeLibrary{}
 			auth := func(c *gin.Context) {
+				if !tc.session {
+					httpapi.Fail(c, apperror.New(apperror.Unauthorized, "", nil))
+					return
+				}
 				if tc.session {
 					c.Request = c.Request.WithContext(identity.WithPrincipal(c.Request.Context(), identity.Principal{User: identity.User{ID: testID}}))
 				}
@@ -126,7 +135,7 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 			if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
-			if tc.want != 200 && f.calls != 0 {
+			if tc.want != 200 && tc.want != 204 && f.calls != 0 {
 				t.Fatal("unauthorized mutation")
 			}
 		})
@@ -178,5 +187,30 @@ func TestLibraryMaxPageHTTP(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest("GET", "/media?page=10000000&per_page=100", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"page":10000000`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+func (f *fakeLibrary) DeleteMedia(context.Context, string) error { f.calls++; return f.err }
+func TestDeleteMediaResponses(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{nil, 204}, {media.NotFound(), 404}, {media.Conflict(), 409}} {
+		f := &fakeLibrary{err: tc.err}
+		h := New(nil, nil, nil, nil).WithLibrary(media.NewLibrary(f, nil))
+		router := gin.New()
+		router.Use(httpapi.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		router.DELETE("/media/:id", noStore, h.deleteMedia)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("DELETE", "/media/"+testID, nil))
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" || f.calls != 1 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		if tc.want == 204 && w.Body.Len() != 0 {
+			t.Fatal("204 body")
+		}
+		if tc.want != 204 && !strings.Contains(w.Body.String(), `"error"`) {
+			t.Fatal(w.Body.String())
+		}
 	}
 }

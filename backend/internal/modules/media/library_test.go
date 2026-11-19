@@ -126,3 +126,25 @@ func TestLibraryFolderValidation(t *testing.T) {
 		t.Fatal("invalid folder deletion accepted")
 	}
 }
+
+func (r *libraryRepo) DeleteMedia(context.Context, string) error { return r.err }
+func TestLibraryDelete(t *testing.T) {
+	r := &libraryRepo{}
+	s := NewLibrary(r, nil)
+	if err := s.Delete(context.Background(), "bad"); err == nil {
+		t.Fatal("invalid id accepted")
+	}
+	for _, want := range []error{nil, NotFound(), Conflict(), errors.New("database detail")} {
+		r.err = want
+		err := s.Delete(context.Background(), libraryID)
+		if want == nil && err != nil {
+			t.Fatal(err)
+		}
+		if want != nil && err == nil {
+			t.Fatal("missing error")
+		}
+		if want != nil && strings.Contains(err.Error(), "database detail") {
+			t.Fatal("leaked internal error")
+		}
+	}
+}

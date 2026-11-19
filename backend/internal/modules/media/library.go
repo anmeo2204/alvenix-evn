@@ -56,6 +56,7 @@ type LibraryRepository interface {
 	GetMedia(context.Context, string) (Media, error)
 	UpdateMedia(context.Context, string, Patch) (Media, error)
 	SetVisibility(context.Context, string, bool) (Media, error)
+	DeleteMedia(context.Context, string) error
 	ListFolders(context.Context) ([]Folder, error)
 	CreateFolder(context.Context, FolderPatch) (Folder, error)
 	UpdateFolder(context.Context, string, FolderPatch) (Folder, error)
@@ -164,4 +165,12 @@ func (s *Library) Open(ctx context.Context, id, variant string, public bool) (Me
 		return Media{}, nil, internal(e)
 	}
 	return m, r, nil
+}
+
+// Delete retains references and stored objects; the repository protects live references.
+func (s *Library) Delete(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return Validation()
+	}
+	return libraryError(s.repo.DeleteMedia(ctx, id))
 }

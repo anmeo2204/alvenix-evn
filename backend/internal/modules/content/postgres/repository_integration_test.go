@@ -97,7 +97,7 @@ func migrationSQL(t *testing.T, path, section string) string {
 func newRepo(t *testing.T) (context.Context, *pgxpool.Pool, *Repository) {
 	t.Helper()
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath, "../../../../migrations/20261120000100_media.sql"} {
+	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath, "../../../../migrations/20261120000100_media.sql", "../../../../migrations/20261123000100_content_publish_retry.sql"} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatal("migration Up failed (details hidden)")
 		}
@@ -775,12 +775,13 @@ func TestSoftDeleteMigrationUpDown(t *testing.T) {
 		t.Fatalf("contents_slug_key changed (%d, %v)", unique, err)
 	}
 
-	repo := New(pool)
-	if err := repo.Delete(ctx, v1[0].ID); err != nil {
+	// This historical schema predates lifecycle/retry columns required by the
+	// current repository. Exercise its tombstone directly, keeping the migration
+	// Up/Down column-count assertions specific to the soft-delete migration.
+	if _, err := pool.Exec(ctx, `UPDATE contents SET deleted_at=now() WHERE id=$1`, v1[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	// This schema has no lifecycle columns yet, so the repository's ByID cannot
-	// be used here. Read the live-row visibility with plain SQL instead.
+	// Read live-row visibility with plain SQL for the same reason.
 	var visible int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contents WHERE id = $1 AND deleted_at IS NULL`, v1[0].ID).Scan(&visible); err != nil || visible != 0 {
 		t.Fatalf("deleted row visible: %d (%v)", visible, err)

@@ -98,4 +98,33 @@ func TestMediaLibraryActualSessionCSRFPermissionOrder(t *testing.T) {
 			})
 		}
 	}
+
+	for _, tc := range []struct {
+		name, origin, csrf string
+		session            bool
+		want, calls        int
+	}{
+		{"anonymous", authTestOrigin, token, false, 401, 0},
+		{"missing csrf", authTestOrigin, "", true, 403, 0},
+		{"foreign origin", "https://evil.test", token, true, 403, 0},
+		{"missing origin", "", token, true, 403, 0},
+		{"permission denied", authTestOrigin, token, true, 403, 1},
+	} {
+		t.Run("delete/"+tc.name, func(t *testing.T) {
+			checker.calls = 0
+			req := httptest.NewRequest("DELETE", "/api/v1/media/11111111-1111-4111-8111-111111111111", nil)
+			if tc.session {
+				req.AddCookie(cookie)
+			}
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("X-CSRF-Token", tc.csrf)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			requireAuthTestStatus(t, w, tc.want)
+			requireAuthTestNoStore(t, w)
+			if checker.calls != tc.calls {
+				t.Fatalf("authorizer calls %d", checker.calls)
+			}
+		})
+	}
 }
