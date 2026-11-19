@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -459,5 +461,36 @@ func TestFileReadsAtMostLimitPlusOne(t *testing.T) {
 	}
 	if input.n != media.MaxFileBytes+1 || len(r.rows) != 0 {
 		t.Fatalf("read %d bytes", input.n)
+	}
+}
+
+func TestImageUploadProcessingOriginalImmutable(t *testing.T) {
+	r := newRepo()
+	store := localStore(t)
+	s := setup(t, r, media.Registry{"local": store}, "local")
+	var b bytes.Buffer
+	if e := png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 3, 2))); e != nil {
+		t.Fatal(e)
+	}
+	original := bytes.Clone(b.Bytes())
+	m, e := s.Upload(context.Background(), "image.png", "image/png", &b, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if m.Status != "processing" || r.rows[m.ID].Status != "processing" {
+		t.Fatal("image response must be processing")
+	}
+	f, e := store.Open(context.Background(), m.Key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	got, e := io.ReadAll(f)
+	if e != nil || !bytes.Equal(got, original) {
+		t.Fatal("original changed")
+	}
+	sum := sha256.Sum256(original)
+	if m.Checksum != hex.EncodeToString(sum[:]) {
+		t.Fatal("original checksum changed")
 	}
 }

@@ -63,9 +63,18 @@ func (c *claim) Ready(ctx context.Context) (bool, error) {
 	return ready, e
 }
 func (c *claim) Complete(ctx context.Context, m media.Media) error {
-	_, e := c.tx.Exec(ctx, `INSERT INTO media(id,storage_backend,original_key,name,verified_mime,bytes,checksum,kind,visibility,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'private','ready',$9,$9)`, m.ID, m.Backend, m.Key, m.Name, m.MIME, m.Bytes, m.Checksum, m.Kind, m.CreatedAt)
+	m.Status = "ready"
+	if m.Kind == "image" {
+		m.Status = "processing"
+	}
+	_, e := c.tx.Exec(ctx, `INSERT INTO media(id,storage_backend,original_key,name,verified_mime,bytes,checksum,kind,visibility,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'private',$10,$9,$9)`, m.ID, m.Backend, m.Key, m.Name, m.MIME, m.Bytes, m.Checksum, m.Kind, m.CreatedAt, m.Status)
 	if e != nil {
 		return e
+	}
+	if m.Kind == "image" {
+		if _, e = c.tx.Exec(ctx, `INSERT INTO media_jobs(media_id,job_type) VALUES($1,'image-v1')`, m.ID); e != nil {
+			return e
+		}
 	}
 	if _, e = c.tx.Exec(ctx, `UPDATE media_upload_intents SET state='complete',updated_at=now() WHERE media_id=$1`, c.i.ID); e != nil {
 		return e

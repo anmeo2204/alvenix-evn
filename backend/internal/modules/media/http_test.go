@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -156,5 +158,25 @@ func TestHTTPStorageOrCommitFailureNever201(t *testing.T) {
 		if w.Code != 500 || len(repo.intents) != 1 {
 			t.Fatalf("false success or lost intent: %d", w.Code)
 		}
+	}
+}
+
+func TestHTTPImageUploadProcessing(t *testing.T) {
+	var b bytes.Buffer
+	if e := png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 2, 2))); e != nil {
+		t.Fatal(e)
+	}
+	repo := newRepo()
+	service := setup(t, repo, media.Registry{"local": localStore(t)}, "local")
+	body, ct := multipartFile(t, "image.png", "image/png", b.Bytes(), false)
+	req := httptest.NewRequest("POST", "/api/v1/media", bytes.NewReader(body))
+	req.Header.Set("Content-Type", ct)
+	response := httptest.NewRecorder()
+	mediaRouter(service).ServeHTTP(response, req)
+	var envelope struct {
+		Data media.Media `json:"data"`
+	}
+	if e := json.Unmarshal(response.Body.Bytes(), &envelope); e != nil || response.Code != 201 || envelope.Data.Status != "processing" {
+		t.Fatal("image upload response", response.Code, response.Body.String())
 	}
 }

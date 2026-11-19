@@ -179,3 +179,18 @@ func TestShutdownWorkerFailureLogDoesNotIncludeErrorText(t *testing.T) {
 		t.Fatalf("log leaks the worker error: %s", buf.String())
 	}
 }
+
+func TestShutdownSharesDeadlineWithImageWorker(t *testing.T) {
+	logger, _ := testLogger()
+	publisher := &fakeWorker{}
+	images := &fakeWorker{}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if code := shutdown(ctx, &fakeServer{}, publisher, logger, images); code != 0 {
+		t.Fatal(code)
+	}
+	want, _ := ctx.Deadline()
+	if images.calls != 1 || publisher.calls != 1 || !images.hasDeadline || images.gotDeadline != want || publisher.gotDeadline != want {
+		t.Fatal("workers did not share shutdown deadline")
+	}
+}
