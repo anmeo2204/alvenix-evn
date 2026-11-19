@@ -71,8 +71,8 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 			t.Fatal(e)
 		}
 	}
-	id := "30000000-0000-4000-8000-000000000001"
-	add(id, "30000000-0000-4000-8000-000000000001", "document", "ready")
+	id := "50000000-0000-4000-8000-000000000001"
+	add(id, id, "document", "ready")
 	listed := func(id string) (int, bool) {
 		t.Helper()
 		items, total, e := New(pool).ListMedia(ctx, media.Filter{Page: 1, PerPage: 100})
@@ -203,8 +203,8 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 		t.Fatal(e)
 	}
 	// A missing original blocks restore while retention remains valid.
-	id2 := "30000000-0000-4000-8000-000000000002"
-	key2 := "30000000-0000-4000-8000-000000000002"
+	id2 := "50000000-0000-4000-8000-000000000002"
+	key2 := id2
 	add(id2, key2, "document", "ready")
 	if e := lib.Delete(ctx, id2); e != nil {
 		t.Fatal(e)
@@ -229,7 +229,7 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 	if n, e := lib.Purge(ctx, 10); n != 0 || e != nil {
 		t.Fatal("future tombstone purged", n, e)
 	}
-	id3 := "30000000-0000-4000-8000-000000000003"
+	id3 := "50000000-0000-4000-8000-000000000003"
 	add(id3, id3, "image", "processing")
 	if e := lib.Delete(ctx, id3); e != nil {
 		t.Fatal(e)
@@ -250,9 +250,9 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 		t.Fatal("expired lease not retried", n, e)
 	}
 	// Published variants are restored and purged by their own persisted keys.
-	id4 := "30000000-0000-4000-8000-000000000004"
+	id4 := "50000000-0000-4000-8000-000000000004"
 	add(id4, id4, "image", "ready")
-	keys := []string{"40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000002", "40000000-0000-4000-8000-000000000003"}
+	keys := []string{"60000000-0000-4000-8000-000000000001", "60000000-0000-4000-8000-000000000002", "60000000-0000-4000-8000-000000000003"}
 	for i, name := range []string{"thumbnail-v1", "resize-v1", "webp-v1"} {
 		b := []byte(name)
 		if e := store.PutCreate(ctx, keys[i], bytes.NewReader(b), int64(len(b))); e != nil {
@@ -283,7 +283,7 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 		}
 	}
 	t.Run("Local to S3 default preserves old backend", func(t *testing.T) {
-		oldID := "30000000-0000-4000-8000-000000000005"
+		oldID := "50000000-0000-4000-8000-000000000005"
 		add(oldID, oldID, "document", "ready")
 		if e := lib.Delete(ctx, oldID); e != nil {
 			t.Fatal(e)
