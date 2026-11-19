@@ -240,8 +240,18 @@ def smoke():
             # Taxonomy journey with the admin session of the step above. The
             # cookie jar holds the current session; mutations need its CSRF token.
             permissions = request("permissions")["data"]
-            require(isinstance(permissions, list) and len(permissions) == 13,
-                    "GET permissions did not return the 13 catalog permissions")
+            expected_permissions = {
+                "content.read", "content.create", "content.update", "content.delete",
+                "content.publish", "roles.read", "roles.manage", "users.roles.read",
+                "users.roles.manage", "categories.read", "categories.manage",
+                "tags.read", "tags.manage", "media.read", "media.upload",
+                "media.update", "media.delete", "media.restore", "media.publish",
+                "media.manage",
+            }
+            require(isinstance(permissions, list)
+                    and sorted(item.get("name", "") for item in permissions)
+                    == sorted(expected_permissions),
+                    "GET permissions did not return exactly the catalog permission names")
             write = {"Origin": origin, "Content-Type": "application/json",
                      "X-CSRF-Token": request("auth/me")["data"]["csrf_token"]}
             category = request("categories", "POST",
@@ -264,7 +274,7 @@ def smoke():
                              )["data"]["items"]
             require([item["id"] for item in listed] == [entry["id"]],
                     "Content filter did not return exactly the linked content")
-            print("PASS taxonomy: 13 permissions, category/tag/content create, links and filter",
+            print("PASS taxonomy: catalog permissions, category/tag/content create, links and filter",
                   flush=True)
 
             # Content lifecycle journey with the same admin session: create a
