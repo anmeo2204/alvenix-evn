@@ -181,7 +181,7 @@ func (r *Repository) DeleteMedia(ctx context.Context, id string) error {
 	if blocked {
 		return media.Conflict()
 	}
-	if _, err = tx.Exec(ctx, `UPDATE media SET deleted_at=now(),updated_at=now() WHERE id=$1`, id); err != nil {
+	if _, err = tx.Exec(ctx, `WITH ts AS MATERIALIZED (SELECT clock_timestamp() AS at) UPDATE media SET deleted_at=ts.at,retention_until=ts.at+interval '30 days',updated_at=ts.at FROM ts WHERE id=$1`, id); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

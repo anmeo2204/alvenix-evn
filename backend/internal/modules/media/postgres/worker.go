@@ -169,7 +169,7 @@ func (r *Repository) ReleaseImage(ctx context.Context, j media.ImageJob) error {
 	return e
 }
 func (r *Repository) AbandonedImages(ctx context.Context, limit int) ([]media.VariantObject, error) {
-	rows, e := r.pool.Query(ctx, `WITH doomed AS (SELECT o.storage_key FROM media_variant_objects o JOIN media_jobs j ON j.id=o.job_id WHERE NOT o.published AND o.cleanup_after<=clock_timestamp() AND NOT (j.status='running' AND j.claim_token=o.claim_token AND j.lease_until>clock_timestamp()) ORDER BY o.cleanup_after LIMIT $1 FOR UPDATE OF o SKIP LOCKED) UPDATE media_variant_objects o SET cleanup_after=clock_timestamp()+interval '1 hour' FROM doomed d WHERE o.storage_key=d.storage_key RETURNING o.storage_backend,o.storage_key::text`, min(max(limit, 1), 100))
+	rows, e := r.pool.Query(ctx, `WITH doomed AS (SELECT o.storage_key FROM media_variant_objects o JOIN media_jobs j ON j.id=o.job_id WHERE NOT o.published AND o.cleanup_after<=clock_timestamp() AND NOT (j.status='running' AND j.claim_token=o.claim_token AND j.lease_until>clock_timestamp()) ORDER BY o.cleanup_after LIMIT $1 FOR UPDATE OF o SKIP LOCKED) UPDATE media_variant_objects o SET cleanup_after=clock_timestamp()+interval '1 hour' FROM doomed d WHERE o.storage_key=d.storage_key RETURNING o.storage_backend,o.storage_key::text`, min(max(limit, 1), 1000))
 	if e != nil {
 		return nil, e
 	}

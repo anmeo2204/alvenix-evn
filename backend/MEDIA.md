@@ -2,6 +2,7 @@
 
 Apply Goose migrations explicitly before starting the API; the new
 `20261121000100_media_upload_intents.sql` preserves P09.1 verified-field constraints.
+`20261124000100_media_retention.sql` adds durable purge tracking.
 No API startup migration runs.
 
 `POST /api/v1/media` accepts exactly one multipart part named `file`, including a
@@ -15,7 +16,9 @@ session, CSRF/Origin, permission, then input. Success is HTTP 201:
 
 Every upload has independent UUID identity and an independent generated immutable
 storage key. The public response has exactly these nine fields. Storage locations,
-credentials and URLs are never returned. No delivery HTTP route is provided.
+credentials and URLs are never returned. Library detail responses additionally
+include nullable `folder_id`; delivery routes are documented in
+`docs/media-library.md`.
 Malformed, empty, unsupported, mismatched or oversized input returns 400
 VALIDATION_ERROR. Storage/database errors return the existing sanitized 500 envelope.
 
@@ -93,13 +96,15 @@ fsync; use a filesystem supporting those semantics.
 From `backend/`, with the same DATABASE_URL and storage environment as API:
 
 ```sh
-go run ./cmd/recover-media -limit 100
+go run ./cmd/recover-media -limit 100 -audit-offset 0
 ```
 
 `-limit` is 1..1000, default 100; total command timeout is five minutes and each
 intent operation has a 30-second timeout. Run periodically via the operator's
 scheduler. Exit 0 means the selected unlocked batch reconciled; exit 1 means a
 configuration/DB/storage failure or incomplete pass, and retained intents retry.
+`-audit-offset` selects a page of persisted keys for presence checks; advance
+the offset by `-limit` to audit later pages. Divergence also exits 1.
 Logs expose only counts and safe error categories. Check remaining expired intents
 after a pass; active locked writers are skipped, not failures.
 
@@ -122,6 +127,23 @@ a lost DB lock or client timeout. Do not delete tombstones on a single absent-ob
 check. This is eventual cleanup with repeated recovery and settled remote writes,
 not storage fencing under an indefinitely stalled remote request. No bucket scan
 or arbitrary preexisting orphan deletion occurs.
+
+Unreferenced Media soft delete records `deleted_at` and `retention_until` using
+database time, retaining originals and published variants for 30 days. Normal
+list, detail and delivery routes hide tombstones. `POST /api/v1/media/:id/restore`
+checks persisted original and ready-image variant byte counts and SHA-256 before
+restoring as private. Expired, purged, missing or damaged Media remains deleted.
+
+The same recovery command selects bounded due tombstones, skips live Content
+references and valid image-job leases, deletes only recorded original and
+published variant keys on their recorded backend, verifies absence, then commits
+`purged_at`. Delete/HEAD errors, unknown backend and ambiguous DB commits leave
+the tombstone retryable. It also uses token/lease-fenced orphan rows to clean
+abandoned variant keys and `.part` files; rows remain for hourly retry. Audit
+compares recorded unpurged and purged keys with storage, reports divergence and never
+changes purge state. Keep historical Local mounts and S3 configuration available
+after changing the default backend. This command does not bulk-copy objects or
+inventory buckets.
 
 Final QA must verify Goose Up on its dedicated test database, real PostgreSQL
 transaction/row-lock interleavings and ambiguous outcomes, and may test a
