@@ -188,7 +188,7 @@ func listIDs(t *testing.T, ctx context.Context, service *content.Service, p cont
 // soft-deleted entries.
 func TestListLinkFilters(t *testing.T) {
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath} {
+	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath, "../../../../migrations/20261120000100_media.sql"} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatal("migration Up failed (details hidden)")
 		}
@@ -260,7 +260,7 @@ func TestListLinkFilters(t *testing.T) {
 // combination against the model, page by page.
 func TestListLinkFiltersCombineWithStatusSortOrderAndPaging(t *testing.T) {
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath} {
+	for _, path := range []string{migrationPath, softDeleteMigrationPath, lifecycleMigrationPath, "../../../../migrations/20261120000100_media.sql"} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatal("migration Up failed (details hidden)")
 		}
