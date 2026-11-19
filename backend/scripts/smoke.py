@@ -127,12 +127,14 @@ def smoke():
         require(sql("SELECT count(*) FROM goose_db_version "
                     "WHERE version_id=20261109000100 AND is_applied") == "1",
                 "Migration version missing")
-        # Six migrations: identity, content, content soft delete, rbac,
-        # taxonomy and content lifecycle. Goose also keeps a bookkeeping row
-        # with version 0.
-        require(sql("SELECT count(*) FROM goose_db_version "
-                    "WHERE version_id > 0 AND is_applied") == "6",
-                "Expected six applied migrations after Up")
+        # Compare applied versions with the ordered migration files, excluding
+        # Goose's bookkeeping row with version 0.
+        expected_versions = [str(int(path.name.split("_", 1)[0]))
+                             for path in sorted((ROOT / "migrations").glob("*.sql"))]
+        applied_versions_sql = ("SELECT version_id FROM goose_db_version "
+                                "WHERE version_id > 0 AND is_applied ORDER BY version_id")
+        require(sql(applied_versions_sql).splitlines() == expected_versions,
+                "Applied migrations do not match ordered migration files after Up")
         require(sql("SELECT count(*) FROM goose_db_version "
                     "WHERE version_id=20261118000100 AND is_applied") == "1",
                 "Taxonomy migration missing")
@@ -147,10 +149,10 @@ def smoke():
         # second Up applies nothing, so no version row is added.
         run(["goose", "-env=none", "up"], env, "Repeated migration Up")
         require(sql("SELECT count(*) FROM goose_db_version") == versions_after_up
-                and sql("SELECT count(*) FROM goose_db_version "
-                        "WHERE version_id > 0 AND is_applied") == "6",
+                and sql(applied_versions_sql).splitlines() == expected_versions,
                 "Repeated Up applied something")
-        print("PASS six migrations on Up and nothing applied on repeated Up", flush=True)
+        print(f"PASS {len(expected_versions)} migrations on Up and nothing applied on repeated Up",
+              flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
             for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap", "db-seed"):
@@ -238,8 +240,18 @@ def smoke():
             # Taxonomy journey with the admin session of the step above. The
             # cookie jar holds the current session; mutations need its CSRF token.
             permissions = request("permissions")["data"]
-            require(isinstance(permissions, list) and len(permissions) == 13,
-                    "GET permissions did not return the 13 catalog permissions")
+            expected_permissions = {
+                "content.read", "content.create", "content.update", "content.delete",
+                "content.publish", "roles.read", "roles.manage", "users.roles.read",
+                "users.roles.manage", "categories.read", "categories.manage",
+                "tags.read", "tags.manage", "media.read", "media.upload",
+                "media.update", "media.delete", "media.restore", "media.publish",
+                "media.manage",
+            }
+            require(isinstance(permissions, list)
+                    and sorted(item.get("name", "") for item in permissions)
+                    == sorted(expected_permissions),
+                    "GET permissions did not return exactly the catalog permission names")
             write = {"Origin": origin, "Content-Type": "application/json",
                      "X-CSRF-Token": request("auth/me")["data"]["csrf_token"]}
             category = request("categories", "POST",
@@ -262,7 +274,7 @@ def smoke():
                              )["data"]["items"]
             require([item["id"] for item in listed] == [entry["id"]],
                     "Content filter did not return exactly the linked content")
-            print("PASS taxonomy: 13 permissions, category/tag/content create, links and filter",
+            print("PASS taxonomy: catalog permissions, category/tag/content create, links and filter",
                   flush=True)
 
             # Content lifecycle journey with the same admin session: create a
