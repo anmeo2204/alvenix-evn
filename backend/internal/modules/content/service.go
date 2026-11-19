@@ -222,6 +222,9 @@ func checkBody(body string) string {
 	if strings.ContainsRune(body, 0) {
 		return "format"
 	}
+	if _, err := EmbeddedMedia(body); err != nil {
+		return "format"
+	}
 	return ""
 }
 
@@ -313,6 +316,10 @@ func translate(operation string, err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return apperror.New(apperror.NotFound, "Content not found", err)
+	case errors.Is(err, ErrMediaNotFound):
+		return apperror.New(apperror.Validation, "Referenced media not found", err)
+	case errors.Is(err, ErrMediaUnavailable):
+		return apperror.New(apperror.Conflict, "Referenced media must be public and ready", err)
 	case errors.Is(err, ErrSlugExists):
 		return apperror.New(apperror.Conflict, "Slug already exists", err)
 	case errors.Is(err, ErrInvalidState):
