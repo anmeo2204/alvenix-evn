@@ -85,6 +85,11 @@ func run() int {
 	publicContentAPI := contenthttp.NewPublic(content.NewPublicService(contentRepo))
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
+	encoder, err := media.NewCWebPEncoder()
+	if err != nil {
+		logger.Error("cwebp executable unavailable")
+		return 1
+	}
 	mediaService, err := media.NewService(mediapg.New(pool), stores, mediaCfg.Default, mediaCfg.SpoolRoot)
 	if err != nil {
 		logger.Error("media startup failed")
@@ -103,6 +108,7 @@ func run() int {
 	// it before the pool.Close deferred above (defers run last-in first-out).
 	publisher := content.NewScheduledPublisher(contentRepo, content.DefaultPublishInterval, logger)
 	publisher.Start()
+	imageWorker := media.NewImageWorker(mediapg.New(pool), stores, encoder)
 	publisherStopped := false
 	defer func() {
 		if publisherStopped {
@@ -110,8 +116,13 @@ func run() int {
 		}
 		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		imageDone := make(chan error, 1)
+		go func() { imageDone <- imageWorker.Shutdown(stopCtx) }()
 		if err := publisher.Shutdown(stopCtx); err != nil {
 			logger.Error("scheduled publisher did not stop in time")
+		}
+		if err := <-imageDone; err != nil {
+			logger.Error("image worker did not stop in time")
 		}
 	}()
 	server := &http.Server{
@@ -144,7 +155,7 @@ func run() int {
 	logger.Info("HTTP shutdown started")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	code := shutdown(shutdownCtx, server, publisher, logger)
+	code := shutdown(shutdownCtx, server, publisher, logger, imageWorker)
 	publisherStopped = true
 	return code
 }

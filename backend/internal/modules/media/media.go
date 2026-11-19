@@ -203,6 +203,9 @@ func (s *Service) Upload(ctx context.Context, name, declared string, input io.Re
 		return Media{}, internal(e)
 	}
 	m := Media{ID: id, Backend: in.Backend, Key: in.Key, Name: in.Name, MIME: mime, Kind: kind, Bytes: n, Checksum: hex.EncodeToString(hash.Sum(nil)), Visibility: "private", Status: "ready", CreatedAt: time.Now().UTC()}
+	if kind == "image" {
+		m.Status = "processing"
+	}
 	store, e := s.stores.Resolve(in.Backend)
 	if e != nil {
 		return Media{}, internal(e)
