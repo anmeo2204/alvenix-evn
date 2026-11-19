@@ -96,7 +96,7 @@ func run() int {
 		return 1
 	}
 	defer mediaService.Close()
-	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz)
+	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz).WithLibrary(media.NewLibrary(mediapg.New(pool), stores))
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 	categoryService := taxonomy.NewCategoryService(taxonomypg.New(pool))

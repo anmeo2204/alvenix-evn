@@ -75,7 +75,7 @@ func TestHTTPUploadEnvelope(t *testing.T) {
 	}
 	var fields map[string]any
 	_ = json.Unmarshal(envelope["data"], &fields)
-	want := []string{"id", "name", "verified_mime", "bytes", "checksum", "kind", "visibility", "status", "created_at"}
+	want := []string{"folder_id", "id", "name", "verified_mime", "bytes", "checksum", "kind", "visibility", "status", "created_at"}
 	if len(fields) != len(want) {
 		t.Fatalf("unexpected fields: %v", fields)
 	}
