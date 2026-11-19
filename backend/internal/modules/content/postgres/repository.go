@@ -32,7 +32,7 @@ var orderBy = map[[2]string]string{
 }
 
 func (r *Repository) Create(ctx context.Context, c content.Content) (content.Content, error) {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return content.Content{}, err
 	}
@@ -65,7 +65,7 @@ func (r *Repository) ByID(ctx context.Context, id string) (content.Content, erro
 // Update locks the live row and writes fields and embedded references in one
 // transaction. Published entries validate every resulting reference before commit.
 func (r *Repository) Update(ctx context.Context, id string, p content.UpdateParams) (content.Content, error) {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return content.Content{}, err
 	}
@@ -78,6 +78,9 @@ func (r *Repository) Update(ctx context.Context, id string, p content.UpdatePara
 			`status = COALESCE($5::text, status), `+
 			`published_at = CASE WHEN COALESCE($5::text, status) = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, `+
 			`scheduled_at = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN scheduled_at ELSE NULL END, `+
+			`publish_attempts = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN publish_attempts ELSE 0 END, `+
+			`publish_retry_at = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN publish_retry_at ELSE NULL END, `+
+			`publish_error = CASE WHEN COALESCE($5::text, status) = 'scheduled' THEN publish_error ELSE NULL END, `+
 			`updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING `+columns,
 		id, p.Title, p.Slug, p.Body, p.Status))
 	if err != nil {
@@ -135,7 +138,7 @@ func (r *Repository) Restore(ctx context.Context, id string) (content.Content, e
 // transition serializes on the live Content row. Publish and schedule validate
 // the complete reference set before changing lifecycle fields in the transaction.
 func (r *Repository) transition(ctx context.Context, t content.Transition, id string, extra ...any) (content.Content, error) {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return content.Content{}, err
 	}
@@ -157,7 +160,7 @@ func (r *Repository) transition(ctx context.Context, t content.Transition, id st
 		names = append(names, string(s))
 	}
 	args := append([]any{id, names}, extra...)
-	changed, err := scanLifecycle(tx.QueryRow(ctx, `UPDATE contents SET `+setClauses[t]+`, updated_at=now() WHERE id=$1 AND status=ANY($2::text[]) RETURNING `+columns, args...))
+	changed, err := scanLifecycle(tx.QueryRow(ctx, `UPDATE contents SET `+setClauses[t]+`, publish_attempts=0, publish_retry_at=NULL, publish_error=NULL, updated_at=now() WHERE id=$1 AND status=ANY($2::text[]) RETURNING `+columns, args...))
 	if err != nil {
 		return content.Content{}, err
 	}
@@ -168,22 +171,28 @@ func (r *Repository) transition(ctx context.Context, t content.Transition, id st
 // concurrent workers (and rows locked by a transition) pass over each other
 // instead of waiting, so each row is published by exactly one batch.
 const duePickSQL = `SELECT id::text FROM contents WHERE status = 'scheduled' AND scheduled_at <= now() ` +
-	`AND deleted_at IS NULL ORDER BY scheduled_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`
+	`AND (publish_retry_at IS NULL OR publish_retry_at <= now()) AND deleted_at IS NULL ORDER BY scheduled_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`
 
 // dueUpdateSQL publishes the claimed rows. The status and deleted_at guards
 // repeat the pick conditions; the lifecycle CHECK holds because published_at is
 // set and scheduled_at cleared together with the status.
 const dueUpdateSQL = `UPDATE contents SET status = 'published', published_at = now(), scheduled_at = NULL, ` +
-	`updated_at = now() WHERE id = ANY($1::uuid[]) AND status = 'scheduled' AND deleted_at IS NULL`
+	`publish_attempts=0, publish_retry_at=NULL, publish_error=NULL, updated_at = now() WHERE id = ANY($1::uuid[]) AND status = 'scheduled' AND deleted_at IS NULL`
 
 // PublishDue publishes at most limit due scheduled rows in one transaction and
-// returns how many it changed. The batch is all or nothing: cancelling ctx or
-// any error rolls back every row, which stays scheduled. Errors keep their cause
+// returns how many it changed. SQL/cancellation errors roll back the batch.
+// Ineligible Media records a per-row retry while healthy rows publish. Errors keep their cause
 // chain but are not mapped; their text never carries SQL or row values.
 func (r *Repository) PublishDue(ctx context.Context, limit int) (int, error) {
-	tx, err := r.pool.Begin(ctx)
+	_, published, err := r.PublishDueBatch(ctx, limit)
+	return published, err
+}
+
+// PublishDueBatch exposes claimed progress only to the internal worker.
+func (r *Repository) PublishDueBatch(ctx context.Context, limit int) (claimed, published int, err error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return 0, dueFailure("begin publish due batch", err)
+		return 0, 0, dueFailure("begin publish due batch", err)
 	}
 	defer func() {
 		// A cancelled ctx must not stop the rollback; bound it instead.
@@ -193,32 +202,66 @@ func (r *Repository) PublishDue(ctx context.Context, limit int) (int, error) {
 	}()
 	rows, err := tx.Query(ctx, duePickSQL, limit)
 	if err != nil {
-		return 0, dueFailure("select due content", err)
+		return 0, 0, dueFailure("select due content", err)
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return 0, dueFailure("scan due content", err)
+			return 0, 0, dueFailure("scan due content", err)
 		}
 		ids = append(ids, id)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, dueFailure("read due content", err)
+		return 0, 0, dueFailure("read due content", err)
 	}
 	if len(ids) == 0 {
-		return 0, nil
+		return 0, 0, nil
 	}
-	tag, err := tx.Exec(ctx, dueUpdateSQL, ids)
+	// Lock the union for the entire claim in UUID order before validating rows.
+	// This also locks deleted Media; their references still cause a row retry.
+	mediaRows, err := tx.Query(ctx, `SELECT m.id::text FROM media m WHERE EXISTS (
+ SELECT 1 FROM content_media cm WHERE cm.media_id=m.id AND cm.content_id=ANY($1::uuid[])) ORDER BY m.id FOR SHARE`, ids)
 	if err != nil {
-		return 0, dueFailure("publish due content", err)
+		return 0, 0, dueFailure("lock due media", err)
+	}
+	for mediaRows.Next() {
+		var id string
+		if err := mediaRows.Scan(&id); err != nil {
+			mediaRows.Close()
+			return 0, 0, dueFailure("scan due media", err)
+		}
+	}
+	mediaRows.Close()
+	if err := mediaRows.Err(); err != nil {
+		return 0, 0, dueFailure("read due media", err)
+	}
+	eligible := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if err := validateAllMedia(ctx, tx, id); err != nil {
+			if !errors.Is(err, content.ErrMediaUnavailable) {
+				return 0, 0, dueFailure("validate due media", err)
+			}
+			_, err = tx.Exec(ctx, `UPDATE contents SET publish_attempts=LEAST(publish_attempts+1,31),
+    publish_retry_at=now()+make_interval(secs => LEAST(3600,30 * power(2,LEAST(publish_attempts,7)))::double precision),
+    publish_error='media_unavailable' WHERE id=$1`, id)
+			if err != nil {
+				return 0, 0, dueFailure("retry due content", err)
+			}
+			continue
+		}
+		eligible = append(eligible, id)
+	}
+	tag, err := tx.Exec(ctx, dueUpdateSQL, eligible)
+	if err != nil {
+		return 0, 0, dueFailure("publish due content", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, dueFailure("commit publish due batch", err)
+		return 0, 0, dueFailure("commit publish due batch", err)
 	}
-	return int(tag.RowsAffected()), nil
+	return len(ids), int(tag.RowsAffected()), nil
 }
 
 // dueError wraps a PublishDue error. Error() is the fixed operation text, so
@@ -245,7 +288,7 @@ func (e *dueError) ConstraintName() string { return e.constraint }
 
 // Delete only sets deleted_at; updated_at stays as it was.
 func (r *Repository) Delete(ctx context.Context, id string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
+	tag, err := r.pool.Exec(ctx, `UPDATE contents SET deleted_at = now(), publish_attempts=0, publish_retry_at=NULL, publish_error=NULL WHERE id = $1 AND deleted_at IS NULL`, id)
 	if err != nil {
 		return mapError(err)
 	}

@@ -538,3 +538,28 @@ func TestNewScheduledPublisherDefaults(t *testing.T) {
 		t.Fatalf("defaults: pause %s reserve %s", p.pause, p.abortReserve)
 	}
 }
+
+type progressDue struct{ calls int }
+
+func (f *progressDue) PublishDue(context.Context, int) (int, error) {
+	panic("worker must use claimed progress")
+}
+func (f *progressDue) PublishDueBatch(context.Context, int) (int, int, error) {
+	f.calls++
+	switch f.calls {
+	case 1, 2:
+		return 50, 0, nil
+	case 3:
+		return 50, 50, nil
+	default:
+		return 3, 3, nil
+	}
+}
+func TestPublisherDrainsPastBlockedBatches(t *testing.T) {
+	f := &progressDue{}
+	p, logs := newTestPublisher(f, time.Hour)
+	p.pass(context.Background(), context.Background())
+	if f.calls != 4 || !strings.Contains(logs.text(), "53") {
+		t.Fatalf("calls=%d logs=%s", f.calls, logs.text())
+	}
+}

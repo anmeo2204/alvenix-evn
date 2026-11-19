@@ -707,3 +707,22 @@ func TestPatchStatusNotFoundWinsAndIDFirst(t *testing.T) {
 		t.Fatal("rejected PATCH reached Update")
 	}
 }
+
+func TestPublicationMediaConflictEnvelope(t *testing.T) {
+	for _, op := range []string{"publish", "schedule"} {
+		t.Run(op, func(t *testing.T) {
+			repo := repoWith(content.StatusDraft)
+			repo.transitionErr = content.ErrMediaUnavailable
+			router := newRouter(repo)
+			body := ""
+			if op == "schedule" {
+				body = scheduleBody(futureTime())
+			}
+			got := do(router, http.MethodPost, transitionPath(existingID, op), body, writeHeaders)
+			requireError(t, op, got, 409, "CONFLICT")
+			if repo.items[0].Status != content.StatusDraft {
+				t.Fatal("failed transition changed content")
+			}
+		})
+	}
+}

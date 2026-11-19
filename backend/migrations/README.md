@@ -38,3 +38,8 @@ go run ./cmd/db-seed
 ```
 
 Lệnh đó tương đương `php artisan db:seed`: `DatabaseSeeder` gọi `UserSeeder` rồi `RoleSeeder`. `-class UserSeeder` hoặc `-class RoleSeeder` chạy một class. Chạy lại không tạo trùng email hay tên role.
+
+P09.6 adds private `contents.publish_attempts`, `publish_retry_at`, and
+`publish_error` fields in `20261123000100_content_publish_retry.sql`. These fields
+are worker state and never appear in Content JSON. Apply this migration before
+running the updated API/worker; the API does not apply migrations automatically.
