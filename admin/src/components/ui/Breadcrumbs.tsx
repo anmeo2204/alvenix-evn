@@ -1,8 +1,9 @@
+import {usePermissionMenu} from '@/features/identity/usePermissionMenu'
 import {Link, useLocation} from 'react-router-dom'
 import {motion} from 'motion/react'
 import {ChevronRight} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
-import {menu, type MenuItem} from '@/data/menu'
+import {type MenuItem} from '@/data/menu'
 import {staggerContainer, headerStaggerItem} from '@/lib/motion'
 import {cn} from '@/lib/cn'
 
@@ -36,6 +37,7 @@ interface BreadcrumbsProps {
  * source of truth). Used by `PageHeader`.
  */
 export function Breadcrumbs({items, className}: BreadcrumbsProps) {
+    const menu = usePermissionMenu()
     const {pathname} = useLocation()
     const {t} = useTranslation(['nav', 'common'])
 

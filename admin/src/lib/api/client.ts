@@ -1,3 +1,4 @@
+import type {Permission} from '@/features/identity/permissions'
 import {ApiError, isAbortError} from './errors.ts'
 import type {ApiFieldError} from './errors.ts'
 
@@ -5,6 +6,9 @@ import type {ApiFieldError} from './errors.ts'
 const API_BASE = '/api/v1'
 
 export interface RequestOptions {
+    /** Identity uses this only for serialized logout after a queued login. */
+    identityTransition?: {csrfToken: string | null}
+    requiredPermission?: Permission
     method?: string
     /** Serialized as JSON. */
     body?: unknown
@@ -78,6 +82,32 @@ export function setCsrfToken(token: string | null): void {
     csrfToken = token
 }
 
+/** One mounted identity owner captures its generation/revision at actual Fetch dispatch. */
+export interface RequestStamp {
+    generation: number
+    revision: number
+}
+export interface IdentityObserver {
+    capture: (required: Permission | undefined, path: string) => RequestStamp
+    error: (stamp: RequestStamp, path: string, required: Permission | undefined, error: ApiError) => void
+}
+let identityObserver: IdentityObserver | null = null
+export function observeIdentity(observer: IdentityObserver): () => boolean {
+    identityObserver = observer
+    return () => {
+        if (identityObserver !== observer) return false
+        identityObserver = null
+        return true
+    }
+}
+
+export function classifyForbidden(error: ApiError): 'csrf' | 'origin' | 'permission' | null {
+    if (error.status !== 403 || error.code !== 'FORBIDDEN') return null
+    if (error.message === 'CSRF validation failed') return 'csrf'
+    if (error.message === 'Origin not allowed') return 'origin'
+    return error.message === 'Forbidden' ? 'permission' : null
+}
+
 export type UploadOptions = Omit<RequestOptions, 'body'>
 
 /** One dispatch, with shared HTTP decoding and no refresh, replay or navigation. */
@@ -103,9 +133,12 @@ async function dispatch<T>(
     const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
     if (unsafe) {
         requestHeaders.delete('X-CSRF-Token')
-        if (path !== '/auth/login' && csrfToken !== null) requestHeaders.set('X-CSRF-Token', csrfToken)
+        const token = options.identityTransition ? options.identityTransition.csrfToken : csrfToken
+        if (path !== '/auth/login' && token !== null) requestHeaders.set('X-CSRF-Token', token)
     }
 
+    const observer = identityObserver
+    const stamp = observer?.capture(options.requiredPermission, path)
     let response: Response
     let text: string
     try {
@@ -123,7 +156,11 @@ async function dispatch<T>(
         throw networkError()
     }
 
-    if (!response.ok) throw toApiError(response, text)
+    if (!response.ok) {
+        const error = toApiError(response, text)
+        if (stamp) observer?.error(stamp, path, options.requiredPermission, error)
+        throw error
+    }
     if (text.trim() === '') return undefined as T
     const payload = parseJson(text)
     if (!isRecord(payload) || !('data' in payload)) {

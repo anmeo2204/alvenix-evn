@@ -3,9 +3,10 @@ import {test as base, expect} from '@playwright/test'
 const email = 'person@example.com'
 const password = 'fixture-password'
 const csrf = 'fixture-csrf'
-const session = {data: {user: {id: 'fixture-user', email}, csrf_token: csrf}}
+const session = {data: {user: {id: 'fixture-user', email}, permissions: [], csrf_token: csrf}}
 
 type AuthFixture = {
+    permissions: string[]
     authenticated: boolean
     calls: {me: number; login: number; logout: number}
 }
@@ -13,7 +14,11 @@ type AuthFixture = {
 export const test = base.extend<{auth: AuthFixture}>({
     auth: [
         async ({context}, provide) => {
-            const state: AuthFixture = {authenticated: false, calls: {me: 0, login: 0, logout: 0}}
+            const state: AuthFixture = {
+                permissions: [],
+                authenticated: false,
+                calls: {me: 0, login: 0, logout: 0},
+            }
             const errors: string[] = []
             const isApiUrl = (url: URL) => url.pathname.startsWith('/api/')
             await context.route(isApiUrl, async (route) => {
@@ -27,7 +32,13 @@ export const test = base.extend<{auth: AuthFixture}>({
                         state.calls.me++
                         await route.fulfill(
                             state.authenticated
-                                ? {status: 200, json: session}
+                                ? {
+                                      status: 200,
+                                      json: {
+                                          ...session,
+                                          data: {...session.data, permissions: state.permissions},
+                                      },
+                                  }
                                 : {
                                       status: 401,
                                       json: {error: {code: 'UNAUTHENTICATED', message: 'Sign in required'}},
@@ -39,7 +50,10 @@ export const test = base.extend<{auth: AuthFixture}>({
                         expect(request.postDataJSON()).toEqual({email, password})
                         state.calls.login++
                         state.authenticated = true
-                        await route.fulfill({status: 200, json: session})
+                        await route.fulfill({
+                            status: 200,
+                            json: {...session, data: {...session.data, permissions: state.permissions}},
+                        })
                     } else if (path === '/api/v1/auth/logout') {
                         expect(request.method()).toBe('POST')
                         expect(request.postData()).toBeNull()
@@ -48,6 +62,10 @@ export const test = base.extend<{auth: AuthFixture}>({
                         state.calls.logout++
                         state.authenticated = false
                         await route.fulfill({status: 204})
+                    } else if (path === '/api/v1/categories') {
+                        expect(request.method()).toBe('GET')
+                        expect(state.permissions).toContain('categories.read')
+                        await route.fulfill({status: 200, json: {data: []}})
                     } else {
                         throw new Error(`Unhandled API request: ${request.method()} ${path}`)
                     }

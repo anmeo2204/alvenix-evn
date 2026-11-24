@@ -1,8 +1,10 @@
+import type {Permission} from '@/features/identity/permissions'
 import type {LucideIcon} from 'lucide-react'
 import {Home} from 'lucide-react'
 import type {LayoutConfig} from '@/context/LayoutContext'
 
 export interface MenuItem {
+    requiredPermission?: Permission
     /** i18n key in the `nav` namespace (also the English label fallback source). */
     key: string
     /** English label — fallback + stable React key. */

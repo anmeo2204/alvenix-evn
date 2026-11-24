@@ -1,3 +1,4 @@
+import type {Permission} from './permissions'
 import {apiRequest} from '@/lib/api'
 
 export interface IdentityUser {
@@ -5,9 +6,10 @@ export interface IdentityUser {
     email: string
 }
 
-/** What login and `/auth/me` return: the user plus the CSRF token for later mutations. */
+/** Login is provisional; `/auth/me` must also return a validated catalog permissions array. */
 export interface Session {
     user: IdentityUser
+    permissions?: Permission[]
     csrf_token: string
 }
 
@@ -19,7 +21,7 @@ export function me(signal?: AbortSignal): Promise<Session> {
     return apiRequest<Session>('/auth/me', {signal})
 }
 
-/** Resolves to nothing on 204. Legacy token argument is accepted; transport uses current memory at dispatch. */
+/** Identity supplies the current wire token after preceding serialized cookie transitions. */
 export function logout(csrfToken: string): Promise<void> {
-    return apiRequest<void>('/auth/logout', {method: 'POST', headers: {'X-CSRF-Token': csrfToken}})
+    return apiRequest<void>('/auth/logout', {method: 'POST', identityTransition: {csrfToken}})
 }

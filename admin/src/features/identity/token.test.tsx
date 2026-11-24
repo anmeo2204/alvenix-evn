@@ -11,7 +11,11 @@ function Probe() {
     return null
 }
 const session = (token: string) =>
-    new Response(JSON.stringify({data: {user: {id: '1', email: 'test@example.com'}, csrf_token: token}}))
+    new Response(
+        JSON.stringify({
+            data: {user: {id: '1', email: 'test@example.com'}, permissions: [], csrf_token: token},
+        }),
+    )
 const mount = () =>
     render(
         <AuthProvider>
@@ -26,7 +30,9 @@ it('synchronizes me/login/logout, preserves failed mutations and never persists 
     vi.stubGlobal('fetch', fetchMock)
     mount()
     await waitFor(() => expect(auth.status).toBe('authenticated'))
-    fetchMock.mockResolvedValueOnce(new Response(null, {status: 403}))
+    fetchMock
+        .mockResolvedValueOnce(new Response(null, {status: 403}))
+        .mockResolvedValueOnce(session('me-token'))
     await act(async () => {
         await expect(auth.logout()).rejects.toMatchObject({status: 403})
     })
@@ -37,23 +43,23 @@ it('synchronizes me/login/logout, preserves failed mutations and never persists 
         await auth.logout()
     })
     expect(auth.status).toBe('unauthenticated')
-    fetchMock.mockResolvedValueOnce(session('login-token'))
+    fetchMock.mockResolvedValueOnce(session('login-token')).mockResolvedValueOnce(session('login-token'))
     await act(async () => {
         await auth.login('test@example.com', 'password')
     })
     expect(auth.csrfToken).toBe('login-token')
-    expect(fetchMock.mock.calls[3][1].headers.has('X-CSRF-Token')).toBe(false)
+    expect(fetchMock.mock.calls[4][1].headers.has('X-CSRF-Token')).toBe(false)
     fetchMock.mockResolvedValueOnce(new Response(null, {status: 204}))
     await act(async () => {
         await auth.logout()
     })
-    expect(fetchMock.mock.calls[4][1].headers.get('X-CSRF-Token')).toBe('login-token')
+    expect(fetchMock.mock.calls[6][1].headers.get('X-CSRF-Token')).toBe('login-token')
     expect(auth.status).toBe('unauthenticated')
     fetchMock.mockResolvedValueOnce(new Response(null, {status: 204}))
     await apiRequest('/probe', {method: 'POST'})
-    expect(fetchMock.mock.calls[5][1].headers.has('X-CSRF-Token')).toBe(false)
+    expect(fetchMock.mock.calls[7][1].headers.has('X-CSRF-Token')).toBe(false)
     expect(local).not.toHaveBeenCalled()
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(fetchMock).toHaveBeenCalledTimes(8)
 })
 
 it.each(['unmount', 'login', 'logout'])('ignores obsolete me completion after %s', async (transition) => {
@@ -68,7 +74,7 @@ it.each(['unmount', 'login', 'logout'])('ignores obsolete me completion after %s
     const view = mount()
     if (transition === 'unmount') view.unmount()
     else if (transition === 'login') {
-        fetchMock.mockResolvedValueOnce(session('new-token'))
+        fetchMock.mockResolvedValueOnce(session('new-token')).mockResolvedValueOnce(session('new-token'))
         await act(async () => {
             await auth.login('test@example.com', 'password')
         })
@@ -102,7 +108,9 @@ it('preserves current session and token when login fails', async () => {
     vi.stubGlobal('fetch', fetchMock)
     mount()
     await waitFor(() => expect(auth.status).toBe('authenticated'))
-    fetchMock.mockResolvedValueOnce(new Response(null, {status: 401}))
+    fetchMock
+        .mockResolvedValueOnce(new Response(null, {status: 401}))
+        .mockResolvedValueOnce(session('existing'))
     await act(async () => {
         await expect(auth.login('test@example.com', 'wrong')).rejects.toMatchObject({status: 401})
     })

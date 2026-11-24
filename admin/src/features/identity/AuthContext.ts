@@ -1,3 +1,4 @@
+import type {Permission} from './permissions'
 import {createContext} from 'react'
 import type {ApiError} from '@/lib/api'
 import type {IdentityUser} from './api'
@@ -5,17 +6,21 @@ import type {IdentityUser} from './api'
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error'
 
 export interface AuthContextValue {
+    permissions: Permission[]
+    permissionsVerified: boolean
+    transitioning: boolean
+    refresh: () => Promise<void>
     status: AuthStatus
     user: IdentityUser | null
     /** Held in memory only; sent as `X-CSRF-Token` on mutations. */
     csrfToken: string | null
-    /** Set when `status` is `error`: the `/auth/me` check failed on the network or with a 5xx. */
+    /** Initial or refresh snapshot failure; known identity remains distinct from permission trust. */
     error: ApiError | null
-    /** Rejects with the `ApiError` (or the abort error) and leaves the state untouched on failure. */
+    /** Serializes cookie transitions; failures retain known identity and reverify permissions. */
     login: (email: string, password: string, signal?: AbortSignal) => Promise<void>
-    /** Clears the session on 204 or 401. Rejects on any other failure and keeps the session. */
+    /** Clears on 204/401; other failures retain known identity and reverify permissions. */
     logout: () => Promise<void>
-    /** Re-runs the `/auth/me` check after an `error` status. */
+    /** Shares the same `/auth/me` flight as bootstrap and explicit refresh. */
     retry: () => void
 }
 
