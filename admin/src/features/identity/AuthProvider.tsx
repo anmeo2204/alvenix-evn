@@ -1,5 +1,5 @@
-import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react'
-import {ApiError, isAbortError} from '@/lib/api'
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {ApiError, isAbortError, setCsrfToken} from '@/lib/api'
 import * as identityApi from './api'
 import {AuthContext, type AuthContextValue, type AuthStatus} from './AuthContext'
 
@@ -25,15 +25,23 @@ export function AuthProvider({children}: {children: ReactNode}) {
     const [state, setState] = useState<AuthState>(LOADING)
     const [attempt, setAttempt] = useState(0)
 
+    const meController = useRef<AbortController | null>(null)
+
     useEffect(() => {
         const controller = new AbortController()
+        meController.current = controller
         identityApi
             .me(controller.signal)
-            .then((session) => setState(authenticated(session)))
+            .then((session) => {
+                if (controller.signal.aborted) return
+                setCsrfToken(session.csrf_token)
+                setState(authenticated(session))
+            })
             .catch((error: unknown) => {
                 // Aborted (unmount / StrictMode re-run / retry): not a verdict on the session.
                 if (controller.signal.aborted || isAbortError(error)) return
                 if (error instanceof ApiError && error.status === 401) {
+                    setCsrfToken(null)
                     setState(UNAUTHENTICATED)
                     return
                 }
@@ -48,6 +56,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
 
     const login = useCallback(async (email: string, password: string, signal?: AbortSignal) => {
         const session = await identityApi.login(email, password, signal)
+        if (signal?.aborted) return
+        meController.current?.abort()
+        setCsrfToken(session.csrf_token)
         setState(authenticated(session))
     }, [])
 
@@ -59,6 +70,8 @@ export function AuthProvider({children}: {children: ReactNode}) {
             // 401 means the session is already gone on the server.
             if (!(error instanceof ApiError && error.status === 401)) throw error
         }
+        meController.current?.abort()
+        setCsrfToken(null)
         setState(UNAUTHENTICATED)
     }, [csrfToken])
 

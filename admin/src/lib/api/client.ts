@@ -71,17 +71,40 @@ function networkError(): ApiError {
     return new ApiError({status: 0, code: 'NETWORK_ERROR', message: 'Network error'})
 }
 
-/**
- * Calls `/api/v1{path}` with the session cookie and returns the `data` of the `{data}` envelope
- * (`undefined` for 204 or an empty body). Failures throw {@link ApiError}. An aborted request
- * rethrows the original abort error untouched, so callers can tell it apart from a real failure.
- * No redirect, retry or auth state lives here.
- */
-export async function apiRequest<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
-    const {method = 'GET', body, headers, signal} = options
+/** Memory only; the identity owner updates this on confirmed session transitions. */
+let csrfToken: string | null = null
+
+export function setCsrfToken(token: string | null): void {
+    csrfToken = token
+}
+
+export type UploadOptions = Omit<RequestOptions, 'body'>
+
+/** One dispatch, with shared HTTP decoding and no refresh, replay or navigation. */
+async function dispatch<T>(
+    path: string,
+    options: RequestOptions,
+    mode: 'json' | 'upload' | 'binary',
+    file?: File,
+): Promise<T> {
+    const {method = mode === 'upload' ? 'POST' : 'GET', body, headers, signal} = options
     const requestHeaders = new Headers(headers)
-    requestHeaders.set('Accept', 'application/json')
-    if (body !== undefined) requestHeaders.set('Content-Type', 'application/json')
+    requestHeaders.set('Accept', mode === 'binary' ? 'application/octet-stream' : 'application/json')
+    let requestBody: BodyInit | undefined
+    if (mode === 'upload') {
+        const form = new FormData()
+        form.append('file', file!, file!.name)
+        requestBody = form
+        requestHeaders.delete('Content-Type')
+    } else if (body !== undefined) {
+        requestBody = JSON.stringify(body)
+        requestHeaders.set('Content-Type', 'application/json')
+    }
+    const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
+    if (unsafe) {
+        requestHeaders.delete('X-CSRF-Token')
+        if (path !== '/auth/login' && csrfToken !== null) requestHeaders.set('X-CSRF-Token', csrfToken)
+    }
 
     let response: Response
     let text: string
@@ -89,10 +112,11 @@ export async function apiRequest<T = void>(path: string, options: RequestOptions
         response = await fetch(`${API_BASE}${path}`, {
             method,
             headers: requestHeaders,
-            body: body === undefined ? undefined : JSON.stringify(body),
+            body: requestBody,
             credentials: 'same-origin',
             signal,
         })
+        if (response.ok && mode === 'binary') return (await response.arrayBuffer()) as T
         text = response.status === 204 ? '' : await response.text()
     } catch (error) {
         if (signal?.aborted || isAbortError(error)) throw error
@@ -101,7 +125,6 @@ export async function apiRequest<T = void>(path: string, options: RequestOptions
 
     if (!response.ok) throw toApiError(response, text)
     if (text.trim() === '') return undefined as T
-
     const payload = parseJson(text)
     if (!isRecord(payload) || !('data' in payload)) {
         throw new ApiError({
@@ -111,4 +134,19 @@ export async function apiRequest<T = void>(path: string, options: RequestOptions
         })
     }
     return payload.data as T
+}
+
+/** JSON envelope data, or undefined for 204/empty success. */
+export function apiRequest<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
+    return dispatch<T>(path, options, 'json')
+}
+
+/** Exactly one original file part; Fetch supplies the multipart boundary. */
+export function apiUpload<T = void>(path: string, file: File, options: UploadOptions = {}): Promise<T> {
+    return dispatch<T>(path, options, 'upload', file)
+}
+
+/** Raw success bytes; HTTP failures still decode the common JSON error envelope. */
+export function apiDownload(path: string, options: RequestOptions = {}): Promise<ArrayBuffer> {
+    return dispatch<ArrayBuffer>(path, options, 'binary')
 }
