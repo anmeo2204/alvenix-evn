@@ -1,0 +1,54 @@
+name: Admin
+
+on:
+  push:
+    paths:
+      - 'admin/**'
+      - '.github/workflows/admin.yml'
+      - '.slp/standards/TEST_POLICY.md'
+      - 'backend/**'
+  pull_request:
+    paths:
+      - 'admin/**'
+      - '.github/workflows/admin.yml'
+      - '.slp/standards/TEST_POLICY.md'
+      - 'backend/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:unit
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:smoke
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: admin-browser-failure
+          path: |
+            admin/playwright-report/
+            admin/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

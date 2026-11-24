@@ -38,3 +38,7 @@ tools/translate/.translation-cache.json
 .env.*.local
 .env.development.local
 .env.production.local
+
+# Browser evidence (CI uploads failures)
+playwright-report/
+test-results/
