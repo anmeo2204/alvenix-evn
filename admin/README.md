@@ -43,14 +43,14 @@ cd backend
 go run ./cmd/create-user -email you@example.com
 ```
 
-Sau đó mở `http://localhost:5173`, app chuyển tới `/auth/login`. Đăng nhập xong vào trang chủ. Menu avatar ở header có Sign out.
+Sau đó mở `http://localhost:5173`, app chuyển tới `/auth/login`. Đăng nhập xong vào trang chủ. Menu tài khoản ở header có Sign out.
 
 ### Chỉ shell
 
 Từ `admin/`:
 
 ```bash
-npm install
+npm ci
 npm run dev            # http://localhost:5173
 ```
 
@@ -64,6 +64,9 @@ Nếu API không chạy, app dừng ở màn lỗi có nút thử lại. Chạy 
 | `npm run build` | `tsc -b` rồi build ra `dist/` |
 | `npm run preview` | Xem bản `dist/` |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript riêng, gồm source, test và config |
+| `npm run test:unit` | Vitest run, jsdom + RTL; không watch |
+| `npm run test:smoke` | Playwright Chromium headless; final QA |
 | `npm run format` | Prettier ghi file |
 | `npm run format:check` | Prettier chỉ kiểm tra |
 
@@ -140,7 +143,7 @@ Chạy template ở port khác khi cần nhìn mẫu. Không copy gì từ lần
 
 ```bash
 cd /Volumes/Work/alvenix/projects/cms-fe-core/lumi-fe-core
-npm install
+npm ci
 npm run dev -- --port 5174
 ```
 
@@ -170,3 +173,27 @@ Không viết import trỏ sang `lumi-fe-core`.
 `RichTextEditor` không nằm trong barrel `@/components/ui`. Import thẳng `@/components/ui/RichTextEditor` trong page cần nó.
 
 Đổi skin và layout lúc chạy bằng customizer trên header (icon bánh răng). Cấu hình lưu trong `localStorage`.
+
+## A01 test gates and prerequisites
+
+Use Node 22.23.4 and npm 10.9.9 (CI uses Node 22.23.4), then `cd admin && npm ci` without override flags. All six gates are non-watch and propagate failures: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:smoke`. Developer runs the first five from the repo root with `cd admin &&` before each command. jsdom tests use real AuthProvider/RequireAuth/AuthErrorPanel and the HTTP client with restored fetch mocks; browser files are excluded from Vitest. TypeScript checks both suites and their configs.
+
+Final QA repeats all gates on the merged branch and installs the browser prerequisite with `npx playwright install --with-deps chromium` in a provisioned environment (CI does this). Missing node_modules, Chromium or OS libraries is blocked, never a pass. Report command exit statuses and pass/fail/skip counts; skipped tests are not evidence of passing criteria.
+
+Chromium is a heavy resource: one worker, one managed Vite server on `127.0.0.1:4173`, strict port, no server reuse. Run at most one admin smoke job locally and serialize it with other heavy resources per TEST_POLICY. Do not start Vite/browser from feature pipelines. Playwright owns server/context teardown; after an interrupted run verify its owned server/browser processes stopped before retrying (do not kill unrelated processes). `test-results/` and `playwright-report/` are ignored, replaced on subsequent runs; preserve failure evidence for QA before removing them. CI uploads failure traces, screenshots and HTML reports for seven days and cancels superseded branch runs.
+
+The context-wide fixture is installed before navigation, resets session/counters per test, blocks service workers, asserts login JSON and logout CSRF, and aborts/fails every unexpected `/api/**` request at teardown. No Go API, database or real credentials are needed. This proves UI behavior against controlled envelopes, not real backend authentication/security. Smoke covers guest/login/reload/logout/reprotection, Home, authenticated unknown-route 404, theme/skin changes and narrow sidebar open/close. No visual snapshots or full layout matrix.
+
+### Dependency compatibility evidence (2026-11-24)
+
+Registry queries: `npm view <package>@<version> engines peerDependencies --json`; optional peers checked with `npm view <package>@<version> peerDependenciesMeta --json`. Installed Node `v22.23.4`, npm `10.9.9`.
+
+| Exact devDependency | Registry engines.node | Registry peerDependencies |
+|---|---|---|
+| `vitest@3.2.4` | `^18.0.0 \|\| ^20.0.0 \|\| >=22.0.0` | All optional: jsdom `*`, happy-dom `*`, @vitest/ui and @vitest/browser `3.2.4`, @types/node `^18.0.0 \|\| ^20.0.0 \|\| >=22.0.0`, @types/debug `^4.1.12`, @edge-runtime/vm `*` |
+| `jsdom@26.1.0` | `>=18` | Optional canvas `^3.0.0` |
+| `@testing-library/react@16.3.0` | `>=18` | react/react-dom `^18.0.0 \|\| ^19.0.0`, @testing-library/dom `^10.0.0`; optional @types/react and @types/react-dom `^18.0.0 \|\| ^19.0.0` |
+| `@testing-library/dom@10.4.1` | `>=18` | None |
+| `@playwright/test@1.56.1` | `>=18` | None |
+
+`npm view vitest@3.2.4 dependencies.vite --json` returns `^5.0.0 || ^6.0.0 || ^7.0.0-0`, compatible with locked Vite 6.4.3. Runtime stack lock versions before/after: React and React DOM 19.2.7, React Router DOM 7.18.1, Vite 6.4.3, TypeScript 5.9.3. React type peers are already 19.x. No runtime stack upgrade or force/legacy-peer-deps flags are needed. Optional alternate environments/UI/canvas peers are not required by this jsdom suite.
