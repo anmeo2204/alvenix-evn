@@ -173,7 +173,7 @@ func newLinkFixture(t *testing.T, roles ...authTestRole) linkFixture {
 		user:     identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true},
 		sessions: make(map[[32]byte]identity.Session),
 	}
-	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false)
+	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false, nil)
 	contentRepo := &authTestContentRepo{}
 	if _, err := contentRepo.Create(context.Background(), content.Content{Title: "Hello", Slug: "hello", Status: content.StatusDraft}); err != nil {
 		t.Fatal(err)

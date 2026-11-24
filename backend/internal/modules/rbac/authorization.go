@@ -37,3 +37,19 @@ func (s *AuthorizationService) HasPermission(ctx context.Context, userID string,
 	}
 	return ok, nil
 }
+
+// EffectivePermissions reads live authorization in catalog declaration order.
+// A failed check discards the entire snapshot; no grants returns a non-nil slice.
+func (s *AuthorizationService) EffectivePermissions(ctx context.Context, userID string) ([]string, error) {
+	permissions := make([]string, 0)
+	for _, def := range Catalog() {
+		allowed, err := s.HasPermission(ctx, userID, def.Name)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			permissions = append(permissions, string(def.Name))
+		}
+	}
+	return permissions, nil
+}

@@ -9,7 +9,7 @@ Prefix hiện tại: `/api/v1`.
 | GET | `/api/v1/health` | không | 200 `{"status":"ok"}`. Không gọi database |
 | GET | `/api/v1/ready` | không | 200 `{"status":"ready"}` hoặc 503 `{"status":"not ready"}` |
 | POST | `/api/v1/auth/login` | Origin | 200 `{"data":{"user":{"id","email"},"csrf_token"}}` và `Set-Cookie` |
-| GET | `/api/v1/auth/me` | session cookie | 200 cùng dạng `data` như login |
+| GET | `/api/v1/auth/me` | session cookie | 200 `{"data":{"user":{"id","email"},"csrf_token","permissions":[]}}`; quyền live, không trùng, theo thứ tự catalog |
 | POST | `/api/v1/auth/logout` | session, CSRF, Origin | 204, không body |
 | POST | `/api/v1/contents` | session, CSRF, Origin | 201 `{"data": <content>}` |
 | GET | `/api/v1/contents/:id` | session cookie | 200 `{"data": <content>}` |

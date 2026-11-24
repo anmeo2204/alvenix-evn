@@ -58,7 +58,7 @@ func mgmtAuth() *identityhttp.Handler {
 			TokenHash: tokenHash, User: repo.user.User, Active: true,
 			CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour), CSRFToken: mgmtCSRFToken,
 		}
-		mgmtAuthShared = identityhttp.New(identity.NewService(repo, 24*time.Hour), authTestOrigin, false)
+		mgmtAuthShared = identityhttp.New(identity.NewService(repo, 24*time.Hour), authTestOrigin, false, nil)
 	})
 	return mgmtAuthShared
 }

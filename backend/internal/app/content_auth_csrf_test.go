@@ -209,10 +209,10 @@ func newAuthTestFixture(t *testing.T, roles ...authTestRole) authTestFixture {
 		user:     identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true},
 		sessions: make(map[[32]byte]identity.Session),
 	}
-	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false)
 	contentRepo := &authTestContentRepo{}
 	checker := &authTestChecker{roles: roles}
 	authz := rbac.NewAuthorizationService(checker)
+	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false, authz)
 	contents := contenthttp.New(content.NewService(contentRepo), auth.Auth(), auth.CSRF(), authz)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := NewRouter(logger, pingFunc(func(context.Context) error { return nil }), time.Second, auth, contents)
