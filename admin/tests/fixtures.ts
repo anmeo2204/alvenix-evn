@@ -15,7 +15,8 @@ export const test = base.extend<{auth: AuthFixture}>({
         async ({context}, provide) => {
             const state: AuthFixture = {authenticated: false, calls: {me: 0, login: 0, logout: 0}}
             const errors: string[] = []
-            await context.route('**/api/**', async (route) => {
+            const isApiUrl = (url: URL) => url.pathname.startsWith('/api/')
+            await context.route(isApiUrl, async (route) => {
                 const request = route.request()
                 const path = new URL(request.url()).pathname
                 try {
