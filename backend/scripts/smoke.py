@@ -203,8 +203,14 @@ def smoke():
             require(any(cookie.name == "golang_core_session" for cookie in jar),
                     "Login did not issue a session cookie")
             me = request("auth/me")["data"]
-            require(me == login and me["user"]["email"] == credentials["email"],
+            require(set(login) == {"user", "csrf_token"},
+                    "Login response contract changed")
+            require(me["user"] == login["user"]
+                    and me["csrf_token"] == login["csrf_token"]
+                    and me["user"]["email"] == credentials["email"],
                     "Authenticated user/CSRF token mismatch")
+            require(isinstance(me.get("permissions"), list) and me["permissions"] == [],
+                    "Authenticated user without roles must have an empty permissions array")
             request("auth/logout", "POST", headers={"Origin": origin}, status=403)
             request("auth/me")  # A rejected logout must not revoke the session.
             request("auth/logout", "POST", headers={"Origin": origin,

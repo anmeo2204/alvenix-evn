@@ -91,6 +91,17 @@ func e2eNewSchemaPool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	if err = admin.Ping(ctx); err != nil {
 		t.Fatal("test database connection failed (details hidden)")
 	}
+	// Verify actual server identity before any schema mutation. QA must also
+	// verify that this account and port are dedicated test resources.
+	var database, server, account string
+	var port int
+	var canCreate bool
+	if err := admin.QueryRow(ctx, `SELECT current_database(), host(inet_server_addr()), inet_server_port(), current_user, has_database_privilege(current_user, current_database(), 'CREATE')`).Scan(&database, &server, &port, &account, &canCreate); err != nil {
+		t.Fatal("cannot verify test database identity (details hidden)")
+	}
+	if database != "golang_core_test" || !local(server) || port != int(cfg.ConnConfig.Port) || account != cfg.ConnConfig.User || !canCreate {
+		t.Fatal("actual test server identity or schema rights refused")
+	}
 	schema := pgx.Identifier{"e2e_test_" + strings.ToLower(rand.Text())}.Sanitize()
 	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal("test schema creation failed")
@@ -149,10 +160,10 @@ func e2eSetup(t *testing.T) *e2eEnv {
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	identityService := identity.NewService(identitypg.New(pool), time.Hour)
-	auth := identityhttp.New(identityService, e2eOrigin, false)
 	contentService := content.NewService(contentpg.New(pool))
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
+	auth := identityhttp.New(identityService, e2eOrigin, false, authz)
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 	categoryAPI := taxonomyhttp.NewCategoryHandler(taxonomy.NewCategoryService(taxonomypg.New(pool)), auth.Auth(), auth.CSRF(), authz)

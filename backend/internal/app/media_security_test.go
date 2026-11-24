@@ -22,7 +22,7 @@ func TestMediaActualSessionCSRFPermissionOrder(t *testing.T) {
 		t.Fatal(e)
 	}
 	repo := &authTestIdentityRepo{user: identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true}, sessions: make(map[[32]byte]identity.Session)}
-	auth := identityhttp.New(identity.NewService(repo, time.Hour), authTestOrigin, false)
+	auth := identityhttp.New(identity.NewService(repo, time.Hour), authTestOrigin, false, nil)
 	checker := &catChecker{}
 	upload := mediahttp.New(nil, auth.Auth(), auth.CSRF(), rbac.NewAuthorizationService(checker))
 	router := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), pingFunc(func(context.Context) error { return nil }), time.Second, auth, nil, upload)
@@ -68,7 +68,7 @@ func TestMediaLibraryActualSessionCSRFPermissionOrder(t *testing.T) {
 		t.Fatal(e)
 	}
 	repo := &authTestIdentityRepo{user: identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true}, sessions: make(map[[32]byte]identity.Session)}
-	auth := identityhttp.New(identity.NewService(repo, time.Hour), authTestOrigin, false)
+	auth := identityhttp.New(identity.NewService(repo, time.Hour), authTestOrigin, false, nil)
 	checker := &catChecker{}
 	handler := mediahttp.New(nil, auth.Auth(), auth.CSRF(), rbac.NewAuthorizationService(checker)).WithLibrary(media.NewLibrary(nil, nil))
 	router := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), pingFunc(func(context.Context) error { return nil }), time.Second, auth, nil, handler)

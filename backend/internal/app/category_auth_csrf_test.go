@@ -213,7 +213,7 @@ func newCatFixture(t *testing.T, roles ...authTestRole) catFixture {
 		user:     identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true},
 		sessions: make(map[[32]byte]identity.Session),
 	}
-	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false)
+	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false, nil)
 	repo := newCatRepo()
 	checker := &catChecker{roles: roles}
 	categories := taxonomyhttp.NewCategoryHandler(taxonomy.NewCategoryService(repo), auth.Auth(), auth.CSRF(), rbac.NewAuthorizationService(checker))

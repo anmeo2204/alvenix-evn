@@ -26,7 +26,7 @@ func TestIntegrationPublicContentAPI(t *testing.T) {
 	// Rebuild the router of cmd/api with the public handler appended; the pool,
 	// identity service and schema are the ones e2eSetup prepared.
 	repo := contentpg.New(env.pool)
-	auth := identityhttp.New(env.identity, e2eOrigin, false)
+	auth := identityhttp.New(env.identity, e2eOrigin, false, nil)
 	authz := rbac.NewAuthorizationService(rbacpg.New(env.pool))
 	env.router = NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), env.pool, 2*time.Second, auth,
 		contenthttp.New(content.NewService(repo), auth.Auth(), auth.CSRF(), authz),

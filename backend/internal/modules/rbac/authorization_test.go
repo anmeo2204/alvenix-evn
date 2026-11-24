@@ -144,3 +144,35 @@ func TestIsCataloged(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectivePermissionsOrderEmptyAndFailure(t *testing.T) {
+	f := newFakeChecker()
+	svc := NewAuthorizationService(f)
+	for _, user := range []string{"none", "emptyrol", "multi", "overlap", "admin", ""} {
+		got, err := svc.EffectivePermissions(context.Background(), user)
+		if err != nil || got == nil {
+			t.Fatal("expected non-nil snapshot")
+		}
+		index := 0
+		for _, def := range Catalog() {
+			allowed, err := svc.HasPermission(context.Background(), user, def.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if allowed {
+				if index >= len(got) || got[index] != string(def.Name) {
+					t.Fatal("catalog parity/order mismatch")
+				}
+				index++
+			}
+		}
+		if index != len(got) {
+			t.Fatal("extra grants")
+		}
+	}
+	f.err = errors.New("read failure")
+	got, err := svc.EffectivePermissions(context.Background(), "multi")
+	if got != nil || !errors.Is(err, f.err) {
+		t.Fatal("failure must discard snapshot and preserve cause")
+	}
+}
