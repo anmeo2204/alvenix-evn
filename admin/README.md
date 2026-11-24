@@ -197,3 +197,54 @@ Registry queries: `npm view <package>@<version> engines peerDependencies --json`
 | `@playwright/test@1.56.1` | `>=18` | None |
 
 `npm view vitest@3.2.4 dependencies.vite --json` returns `^5.0.0 || ^6.0.0 || ^7.0.0-0`, compatible with locked Vite 6.4.3. Runtime stack lock versions before/after: React and React DOM 19.2.7, React Router DOM 7.18.1, Vite 6.4.3, TypeScript 5.9.3. React type peers are already 19.x. No runtime stack upgrade or force/legacy-peer-deps flags are needed. Optional alternate environments/UI/canvas peers are not required by this jsdom suite.
+
+## A02.1 transport and A02.3 handoff
+
+Owned files: `src/lib/api/client.ts`, `src/lib/api/index.ts`, colocated transport tests,
+`src/features/identity/AuthProvider.tsx`, identity API comments/tests and this README.
+Later A02.2/A02.3 work must coordinate changes to these files with the identity owner.
+
+```ts
+import {apiRequest, apiUpload, apiDownload} from '@/lib/api'
+
+const item = await apiRequest<{id: string}>('/items', {
+    method: 'POST',
+    body: {name: 'Example'},
+})
+const upload = await apiUpload<{id: string}>('/files', file, {signal})
+const bytes: ArrayBuffer = await apiDownload('/files/example', {signal})
+```
+
+Paths are relative to `/api/v1`; cookies use `credentials: 'same-origin'`.
+JSON and upload successes return envelope `data`, or `undefined` on 204/empty body.
+Upload defaults to POST and constructs exactly one `file` part with the original filename
+and bytes. It removes caller Content-Type regardless of casing so Fetch supplies the boundary.
+Download defaults to GET and returns raw bytes (including an empty ArrayBuffer).
+All helpers accept method, headers and signal; download also accepts a JSON request body.
+
+`setCsrfToken(string | null)` stores only memory state. AuthProvider owns synchronization:
+successful login/me installs the token, confirmed unauthenticated me and successful/already-401
+logout clear it. Failed mutations preserve the session. Obsolete/aborted me completions are
+ignored, including after unmount or a successful login/logout. The legacy logout token argument
+remains accepted, but unsafe requests read current memory immediately at dispatch and replace
+any caller CSRF header. `/auth/login` is explicitly exempt and sends no CSRF header.
+No token is persisted to localStorage or sessionStorage.
+
+A02.3 should use this setter after confirmed session transitions through one shared refresh
+owner. Transport never refreshes session/permissions, navigates, retries or replays a mutation;
+each helper invocation sends at most one Fetch request. Refresh orchestration must avoid
+recursive refresh and decide explicitly what to do with the original failed action. A new token
+only affects subsequent requests, including when replaced during a pending request.
+
+Every mode shares `ApiError`: `status`, `code`, `message`, optional `requestId`, field
+`details` (`field`/`code`) and whole-second `retryAfter`. Binary HTTP failures decode the same
+JSON error envelope. Malformed/empty HTTP errors fall back to `HTTP_ERROR`; invalid JSON
+success envelopes yield `INVALID_RESPONSE`. Network and body-read failures yield status 0,
+`NETWORK_ERROR`; abort errors are rethrown unchanged. Only nonnegative safe-integer seconds
+in Retry-After are accepted, not HTTP dates. Error metadata is available to the future refresh
+owner without transport side effects.
+
+Vitest provides controlled Fetch/identity regression evidence, retaining A01 component tests.
+It does not prove real API integration or backend security. Final QA must repeat the five fast
+gates on the merged branch and run the serialized A01 Chromium smoke gate; feature work does
+not start browser/server/database processes.
