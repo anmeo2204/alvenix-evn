@@ -1,3 +1,4 @@
+import {usePermissionMenu} from '@/features/identity/usePermissionMenu'
 import {useState} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
 import {Link} from 'react-router-dom'
@@ -7,7 +8,7 @@ import {Badge} from '@/components/ui'
 import {DURATION, EASE_OUT} from '@/lib/motion'
 import {trackNavigation} from '@/lib/analytics'
 import {cn} from '@/lib/cn'
-import {menu, type MenuItem} from '@/data/menu'
+import {type MenuItem} from '@/data/menu'
 import {
     type Accent,
     type MegaLink,
@@ -388,6 +389,7 @@ function FlyoutNode({item, close}: {item: MenuItem; close: () => void}) {
 
 /** Lists every sidebar item (grouped by section); parents reveal a flyout submenu. */
 export function MultilevelPanel({close}: {close: () => void}) {
+    const menu = usePermissionMenu()
     const {t} = useTranslation('nav')
     return (
         <div className="-my-2 w-56">

@@ -13,7 +13,8 @@
         "format:check": "prettier --check .",
         "typecheck": "tsc -b",
         "test:unit": "vitest run",
-        "test:smoke": "playwright test"
+        "test:smoke": "playwright test",
+        "test:integration": "python3 scripts/integration.py"
     },
     "dependencies": {
         "@dnd-kit/core": "^6.3.1",

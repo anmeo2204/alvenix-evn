@@ -1,3 +1,4 @@
+import type {Permission} from '@/features/identity/permissions'
 import type {ReactNode} from 'react'
 import {LoginRoute} from '@/features/identity/LoginRoute'
 
@@ -6,6 +7,7 @@ import {LoginRoute} from '@/features/identity/LoginRoute'
  * Presentation flags force shell chrome for specific routes without touching saved layout config.
  */
 export interface AppRoute {
+    requiredPermission?: Permission
     path: string
     element: ReactNode
     headerOnly?: boolean

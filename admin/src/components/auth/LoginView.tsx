@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import {Alert, Button, Field, Input} from '@/components/ui'
-import {ApiError, isAbortError} from '@/lib/api'
+import {ApiError, classifyForbidden, isAbortError} from '@/lib/api'
 import {useAuth} from '@/features/identity/useAuth'
 import {AuthCard} from './AuthCard'
 import {PasswordField} from './PasswordField'
@@ -12,7 +12,7 @@ const empty: LoginValues = {email: '', password: ''}
 /** Email + password sign-in card. On success the auth state changes and the route redirects. */
 export function LoginView() {
     const {t} = useTranslation('auth')
-    const {login} = useAuth()
+    const {login, transitioning} = useAuth()
     const [values, setValues] = useState<LoginValues>(empty)
     const [errors, setErrors] = useState<AuthErrors>({})
     const [touched, setTouched] = useState<Record<string, boolean>>({})
@@ -37,6 +37,8 @@ export function LoginView() {
 
     function messageFor(error: unknown): string {
         if (error instanceof ApiError) {
+            if (classifyForbidden(error) === 'origin') return t('originRejected')
+            if (classifyForbidden(error) === 'csrf') return t('csrfRejected')
             if (error.status === 429) {
                 return error.retryAfter !== undefined
                     ? t('loginRateLimitedRetry', {seconds: error.retryAfter})
@@ -49,7 +51,7 @@ export function LoginView() {
 
     async function submit(e: React.FormEvent) {
         e.preventDefault()
-        if (pending) return
+        if (pending || transitioning) return
         const found = validateLogin(values)
         setErrors(found)
         setTouched({email: true, password: true})
@@ -105,7 +107,12 @@ export function LoginView() {
                     onBlur={() => blur('password')}
                 />
 
-                <Button type="submit" variant="gradient" className="w-full" loading={pending}>
+                <Button
+                    type="submit"
+                    variant="gradient"
+                    className="w-full"
+                    loading={pending || transitioning}
+                >
                     {t('signInBtn')}
                 </Button>
             </form>

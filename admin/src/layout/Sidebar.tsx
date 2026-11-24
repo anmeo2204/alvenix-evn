@@ -1,4 +1,5 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {usePermissionMenu} from '@/features/identity/usePermissionMenu'
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {NavLink, useLocation} from 'react-router-dom'
 import {AnimatePresence, motion} from 'motion/react'
 import {useTranslation} from 'react-i18next'
@@ -396,15 +397,17 @@ function SidebarSearch({value, onChange}: {value: string; onChange: (v: string) 
 
 /** Shared search-results / sectioned-tree body for the standard + dual sidebars. */
 function NavBody({scope, query, onClose}: {scope: string; query: string; onClose?: () => void}) {
+    const menu = usePermissionMenu()
+    const allLeaves = menu.flatMap((s) => flattenLeaves(s.items))
     const {t} = useTranslation(['nav'])
     const {favorites} = useFavorites()
     const q = query.trim().toLowerCase()
 
-    const results = useMemo(
-        () => (q ? allLeaves.filter((it) => t(`nav:${it.key}`).toLowerCase().includes(q)) : []),
-        [q, t],
-    )
-    const favItems = useMemo(() => favorites.map(favWithIcon).filter(Boolean) as MenuItem[], [favorites])
+    const results = q ? allLeaves.filter((it) => t(`nav:${it.key}`).toLowerCase().includes(q)) : []
+    const favItems = favorites
+        .filter((path) => allLeaves.some((item) => item.to === path))
+        .map(favWithIcon)
+        .filter(Boolean) as MenuItem[]
 
     if (q) {
         return results.length ? (
@@ -514,7 +517,7 @@ function SidebarContent({scope, onClose}: {scope: string; onClose?: () => void})
 }
 
 /** Index of the menu section that contains the given path (defaults to 0). */
-function sectionForPath(pathname: string): number {
+function sectionForPath(pathname: string, menu: import('@/data/menu').MenuSection[]): number {
     const idx = menu.findIndex((s) =>
         s.items.some((it) => it.to === pathname || it.children?.some((c) => c.to === pathname)),
     )
@@ -525,13 +528,18 @@ function sectionForPath(pathname: string): number {
 function DualSidebar({secOpen, setSecOpen}: {secOpen: boolean; setSecOpen: (v: boolean) => void}) {
     const {t} = useTranslation(['nav'])
     const {pathname} = useLocation()
-    const routeSection = sectionForPath(pathname)
+    const menu = usePermissionMenu()
+    const allLeaves = menu.flatMap((s) => flattenLeaves(s.items))
+    const routeSection = sectionForPath(pathname, menu)
     // The active rail item: a menu-section index, or the special 'fav' (Favorites) menu.
     const [active, setActive] = useState<number | 'fav'>(routeSection)
     // Follow the route, but let a rail click override the visible section.
     useEffect(() => setActive(routeSection), [routeSection])
     const {favorites} = useFavorites()
-    const favItems = favorites.map(favWithIcon).filter(Boolean) as MenuItem[]
+    const favItems = favorites
+        .filter((path) => allLeaves.some((item) => item.to === path))
+        .map(favWithIcon)
+        .filter(Boolean) as MenuItem[]
     const showingFav = active === 'fav'
     const section = typeof active === 'number' ? menu[active] : null
     // Short sections (groups + their items) fit without scrolling → expand all

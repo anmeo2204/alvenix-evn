@@ -77,12 +77,22 @@ tiers:
         run: cd admin && npm run test:smoke
         resource: admin-dev-server
         measured: { wall_seconds: UNVERIFIED, peak_rss_mb: UNVERIFIED, baseline: "Final merged-branch QA only; Chromium and OS dependencies required" }
+      - id: admin-real-integration
+        run: cd admin && npm run test:integration
+        resource: admin-real-stack
+        measured: { wall_seconds: UNVERIFIED, peak_rss_mb: UNVERIFIED, baseline: "Final QA only; real Go/PostgreSQL/Chromium; missing prerequisites Blocked nonzero" }
       - id: identity-smoke
         run: cd backend && python3 scripts/smoke.py
         resource: identity-smoke-stack
         measured: { wall_seconds: UNVERIFIED, peak_rss_mb: UNVERIFIED, baseline: "UNVERIFIED: creates a schema and starts the API; goose is not on PATH; not started" }
     manual_procedure: "## Manual and Real-Environment Testing"
 heavy_resources:
+  - id: admin-real-stack
+    process_signatures: ["python3 scripts/integration.py", "admin-acceptance-*/api", "vite --config vite.acceptance.config.ts", "playwright test --config playwright.integration.config.ts", "chromium", "psql", "goose -env=none up"]
+    peak_memory_gb: UNVERIFIED
+    startup_seconds: UNVERIFIED
+    max_concurrent: 1
+    notes: "Shares postgres-test and admin-dev-server: serialize all heavy suites. Default owned API/web ports 4181/4180, strict loopback. Operator-approved golang_core_test/user required; no DB/role creation or tool install by QA. Owned processes stopped/waited before verified run schema cleanup."
   - id: postgres-test
     process_signatures: ["postgres", "postgres: checkpointer", "postgres: background writer", "docker ... postgres:18", "go test -race -count=1 -v ./... with IDENTITY_TEST_DATABASE_URL set", "go test -v ./internal/modules/identity/postgres -run TestPostgresIntegration with IDENTITY_TEST_DATABASE_URL set"]
     peak_memory_gb: UNVERIFIED
@@ -158,3 +168,37 @@ Procedures below come from the README, `docs/baseline.md`, `admin/README.md` and
 - `paseo.json` setup is `(cd backend && go mod download)` and `(cd admin && npm ci)`. `.worktreeinclude` copies `.env` patterns; the Go app reads process environment and does not load `.env`. Root `.gitignore` ignores `/frontend/node_modules` and `/frontend/dist`; this UI lives in `admin/`, whose own `.gitignore` ignores `node_modules` and `dist`. Review artifacts stayed in `/private/tmp`.
 - Operator steps: run Dry Run again, then Validate. The previous Dry Run used the old command strings and failed. Reload role workflows is an operator follow-up.
 - Before Start Run, commit `.slp/`, `paseo.json`, `.worktreeinclude` and `.gitignore` as applicable so worktrees see them. This review does not commit or push.
+
+
+## A02.3 acceptance handoff
+
+Existing A01 suites supersede historical no-suite prose. Feature developers run only the five
+Admin fast gates and applicable Backend fast commands with IDENTITY_TEST_DATABASE_URL unset.
+Headless fixture `cd admin && npm run test:smoke` and real stack
+`cd admin && npm run test:integration` are separate final-QA gates; run neither in a feature
+pipeline. Real orchestration lives in admin/scripts/integration.py; no API mocks, no server
+test routes, no Backend contract changes. Test-only harness/config is excluded from production
+routing/build. Full inputs/preflight/cleanup procedure: [admin README](../../admin/README.md#a023-live-permission-authority).
+
+Real prerequisites include existing dependencies/Chromium+OS libraries, Python, Go matching go.mod,
+psql, Goose 3.29.0, lsof, operator-provisioned golang_core_test, explicit ADMIN_INTEGRATION_DB_USER
+matching URL and actual current_user/session_user, numeric loopback database/server/client address,
+matching actual database port, writable non-recovery connection and schema CREATE rights. URL
+permits only sslmode/connect_timeout, no multi-host/service/fallback/options/search_path override.
+API/web ports default 4181/4180 and must be unused/distinct. Sanitize inherited database, Goose,
+app/session/proxy/Go settings. Before DML verify generated schema ownership and search_path with no
+public fallback and expected migrated tables/versions. Use only run-owned account/custom role,
+scoped valid expiry timestamps, owned PID/listeners and login readback. Finally/signal teardown
+stops/waits owned process groups, then drops only verified owned schema and reports cleanup.
+Blocked/missing prerequisites and cleanup failures return nonzero; never substitute skips/builds.
+
+Final QA serializes configured Backend `cd backend && go test -race -count=1 -v ./...`, fixture
+and real integration with all heavy resources (max 1 per host). CI provisions PostgreSQL 18 and
+tools explicitly, then runs these in sequence on its own runner. Record each command exit status
+and pass/fail/skip counts. C1-C6: unit provider/transport/race counters and fixture guest/allowed/
+denied/grant/revoke plus A01; C7: real suite login/reload/logout/expiry, CSRF/Origin/data invariants,
+direct Backend denial, live grant/revoke and cleanup; C8: all six Admin gates, Backend regressions
+and real evidence. Missing real prerequisites keep C7/C8 Blocked, never passed by fixture evidence.
+No tokens/permissions as persistent authority or credentials in evidence. Real browser artifacts
+are disabled; fixture failure artifacts keep A01 retention policy. Measurements remain UNVERIFIED
+until final QA actually runs these commands.

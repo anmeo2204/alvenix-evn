@@ -5,10 +5,10 @@ import {useAuth} from './useAuth'
 
 /** Layout route: renders nested routes only for an authenticated session. */
 export function RequireAuth() {
-    const {status} = useAuth()
+    const {status, transitioning} = useAuth()
     const location = useLocation()
 
-    if (status === 'loading') return <PageLoader />
+    if (status === 'loading' || transitioning) return <PageLoader />
     if (status === 'error') return <AuthErrorPanel />
     if (status === 'unauthenticated') {
         const from = `${location.pathname}${location.search}${location.hash}`
