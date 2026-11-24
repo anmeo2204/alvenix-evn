@@ -686,6 +686,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({open, onClose}: SidebarProps) {
+    const {t} = useTranslation('header')
     const {config} = useLayout()
     const {theme} = useTheme()
     const [secOpen, setSecOpen] = useState(true)
@@ -724,6 +725,8 @@ export function Sidebar({open, onClose}: SidebarProps) {
                             aria-hidden
                         />
                         <motion.aside
+                            role="dialog"
+                            aria-label={t('header:openMenu')}
                             variants={slideInLeft}
                             initial="hidden"
                             animate="visible"
