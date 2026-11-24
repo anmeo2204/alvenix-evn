@@ -1,0 +1,34 @@
+/** Mirrors backend/internal/modules/rbac/permissions.go; roles never imply UI grants. */
+export const permissionCatalog = [
+    'content.read',
+    'content.create',
+    'content.update',
+    'content.delete',
+    'content.publish',
+    'roles.read',
+    'roles.manage',
+    'users.roles.read',
+    'users.roles.manage',
+    'categories.read',
+    'categories.manage',
+    'tags.read',
+    'tags.manage',
+    'media.read',
+    'media.upload',
+    'media.update',
+    'media.delete',
+    'media.restore',
+    'media.publish',
+    'media.manage',
+] as const
+export type Permission = (typeof permissionCatalog)[number]
+export function isPermission(value: unknown): value is Permission {
+    return typeof value === 'string' && permissionCatalog.some((p) => p === value)
+}
+export function hasPermission(
+    verified: boolean,
+    permissions: readonly Permission[],
+    required: Permission,
+): boolean {
+    return verified && permissions.includes(required)
+}

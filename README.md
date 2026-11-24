@@ -788,3 +788,24 @@ khi kiểm tra thất bại; smoke không chạy migration Down và không reset
 Nếu process bị SIGKILL hoặc máy tắt đột ngột, cleanup không thể chạy; kiểm tra
 schema có prefix `core_smoke_` trong database test trước khi dọn thủ công.
 Thông báo lỗi không in raw driver/HTTP/process output để tránh lộ credential/token.
+
+### A02.3 Admin acceptance
+
+Admin permission authority comes from live `/api/v1/auth/me`, held only in memory.
+Run feature gates from the root: `cd admin && npm run format:check`, `cd admin && npm run lint`,
+`cd admin && npm run typecheck`, `cd admin && npm run test:unit`, `cd admin && npm run build`.
+Final QA runs `cd admin && npm run test:smoke` (isolated API fixtures) and separately
+`cd admin && npm run test:integration` (real Chromium + same-origin Admin/Go/PostgreSQL,
+no API mocks). Neither fixture success nor database skips prove real integration.
+
+See [Admin acceptance prerequisites and cleanup](admin/README.md#a023-live-permission-authority)
+and [test resource policy](.slp/standards/TEST_POLICY.md). Real integration needs an
+operator-provisioned `golang_core_test`, numeric loopback URL in `IDENTITY_TEST_DATABASE_URL`,
+explicit matching `ADMIN_INTEGRATION_DB_USER`, schema CREATE privilege, existing Node/Chromium,
+Python/Go/psql/Goose/lsof, and unused API/web ports (defaults 4181/4180). It sanitizes configuration,
+checks actual database identity/address, uses a run-owned schema/custom role/account and stops
+owned processes before verified schema cleanup. Missing/unsafe prerequisites are Blocked nonzero.
+Run only one heavy suite per host; serialize Backend configured database regressions, fixture
+and real browser runs. CI provisions a disposable PostgreSQL service and tools, then runs those
+steps in order. Record exit statuses, pass/fail/skip counts, per-C1-C8 evidence and cleanup outcome;
+never record database credentials, session cookies or CSRF tokens.

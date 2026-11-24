@@ -7,7 +7,9 @@ import {ProfileMenu} from '@/layout/ProfileMenu'
 import {ToastProvider} from '@/components/ui'
 import {LayoutProvider} from '@/context/LayoutContext'
 
-const session = {data: {user: {id: 'test-user', email: 'person@example.com'}, csrf_token: 'test-csrf'}}
+const session = {
+    data: {user: {id: 'test-user', email: 'person@example.com'}, permissions: [], csrf_token: 'test-csrf'},
+}
 const success = () => new Response(JSON.stringify(session), {status: 200})
 
 function mount(profile = false) {
@@ -108,4 +110,64 @@ it('opens the real profile menu with session email, shortcuts and sign-out only'
     } finally {
         window.removeEventListener('open-shortcuts', shortcuts)
     }
+})
+
+it('submits the actual login form without cancelling the queued cookie transition', async () => {
+    const {LoginRoute} = await import('./LoginRoute')
+    let finish!: (response: Response) => void
+    const followup = new Promise<Response>((resolve) => {
+        finish = resolve
+    })
+    const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, {status: 401}))
+        .mockResolvedValueOnce(success())
+        .mockReturnValueOnce(followup)
+    vi.stubGlobal('fetch', fetch)
+    render(
+        <MemoryRouter initialEntries={['/auth/login']}>
+            <LayoutProvider>
+                <AuthProvider>
+                    <Routes>
+                        <Route path="/auth/login" element={<LoginRoute />} />
+                        <Route element={<RequireAuth />}>
+                            <Route path="/" element={<p>Home after login</p>} />
+                        </Route>
+                    </Routes>
+                </AuthProvider>
+            </LayoutProvider>
+        </MemoryRouter>,
+    )
+    fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'person@example.com'}})
+    fireEvent.change(screen.getByLabelText('Password', {exact: true}), {target: {value: 'password'}})
+    fireEvent.click(screen.getByRole('button', {name: 'Sign in'}))
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    expect(fetch.mock.calls[1][0]).toBe('/api/v1/auth/login')
+    await act(async () => {
+        finish(success())
+    })
+    expect(await screen.findByText('Home after login')).toBeTruthy()
+})
+
+it('keeps invalid-credentials feedback and permits another interactive attempt', async () => {
+    const {LoginRoute} = await import('./LoginRoute')
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(null, {status: 401})))
+    vi.stubGlobal('fetch', fetch)
+    render(
+        <MemoryRouter initialEntries={['/auth/login']}>
+            <LayoutProvider>
+                <AuthProvider>
+                    <LoginRoute />
+                </AuthProvider>
+            </LayoutProvider>
+        </MemoryRouter>,
+    )
+    fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'person@example.com'}})
+    fireEvent.change(screen.getByLabelText('Password', {exact: true}), {target: {value: 'password'}})
+    fireEvent.click(screen.getByRole('button', {name: 'Sign in'}))
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await waitFor(() =>
+        expect((screen.getByRole('button', {name: 'Sign in'}) as HTMLButtonElement).disabled).toBe(false),
+    )
+    expect(screen.getByRole('alert')).toBeTruthy()
 })

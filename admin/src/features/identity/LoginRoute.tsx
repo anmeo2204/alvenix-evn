@@ -8,10 +8,10 @@ import {useAuth} from './useAuth'
 
 /** `/auth/login`: the form for guests, a redirect to the original page (or `/`) once signed in. */
 export function LoginRoute() {
-    const {status} = useAuth()
+    const {status, transitioning} = useAuth()
     const location = useLocation()
 
-    if (status === 'loading') return <PageLoader />
+    if (status === 'loading' || (transitioning && status !== 'unauthenticated')) return <PageLoader />
     if (status === 'error') return <AuthErrorPanel />
     if (status === 'authenticated') {
         const from = (location.state as {from?: unknown} | null)?.from

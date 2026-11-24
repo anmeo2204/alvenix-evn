@@ -225,9 +225,9 @@ All helpers accept method, headers and signal; download also accepts a JSON requ
 `setCsrfToken(string | null)` stores only memory state. AuthProvider owns synchronization:
 successful login/me installs the token, confirmed unauthenticated me and successful/already-401
 logout clear it. Failed mutations preserve the session. Obsolete/aborted me completions are
-ignored, including after unmount or a successful login/logout. The legacy logout token argument
-remains accepted, but unsafe requests read current memory immediately at dispatch and replace
-any caller CSRF header. `/auth/login` is explicitly exempt and sends no CSRF header.
+ignored, including after unmount or a successful login/logout. The identity logout token argument
+is now supplied after preceding serialized cookie transitions. Ordinary unsafe requests read
+current memory immediately at dispatch and replace any caller CSRF header. `/auth/login` is explicitly exempt and sends no CSRF header.
 No token is persisted to localStorage or sessionStorage.
 
 A02.3 should use this setter after confirmed session transitions through one shared refresh
@@ -248,3 +248,78 @@ Vitest provides controlled Fetch/identity regression evidence, retaining A01 com
 It does not prove real API integration or backend security. Final QA must repeat the five fast
 gates on the merged branch and run the serialized A01 Chromium smoke gate; feature work does
 not start browser/server/database processes.
+
+## A02.3 live permission authority
+
+`AuthProvider` owns one `/auth/me` flight per session generation. Bootstrap, retry,
+login follow-up, `refresh()` and contextual permission 403 share it. Login is provisional:
+only a validated `/me` user, nonempty CSRF and catalog permissions array (`[]` is valid)
+can establish permission authority. Refresh immediately removes permission trust. Failure
+keeps known identity/CSRF for Home/logout, blocks permission content and exposes retry.
+401 from a current ordinary request clears identity/token; network/5xx never mean logout.
+Generations fence old responses, revisions bound late 403 waves, and login/logout HTTP is
+serialized to preserve browser Set-Cookie order. No automatic mutation replay or `/me` retry.
+
+Use `usePermission()` or `<PermissionGate requiredPermission="categories.manage">` for
+actions and `AppRoute.requiredPermission` / `MenuItem.requiredPermission` for a single
+catalog requirement. Routes use `RequirePermission` before mounting their child. All menu
+consumers filter empty ancestors, including sidebar search/favorites, dual rail, mega menu
+and breadcrumbs. Omitted requirements keep existing behavior. The catalog mirrors
+`backend/internal/modules/rbac/permissions.go`; role names never imply grants.
+Protected HTTP calls declare `requiredPermission` in `RequestOptions` for JSON/upload/binary.
+Only status 403, code `FORBIDDEN`, message `Forbidden` with that context refreshes permissions.
+Exact `CSRF validation failed` and `Origin not allowed` remain distinct ordinary errors;
+other policy 403s do not refresh. Session authority stays in memory.
+
+### Fixture and real acceptance are separate
+
+- Fast/unit (feature): from repository root run `cd admin && npm run format:check`,
+  `cd admin && npm run lint`, `cd admin && npm run typecheck`,
+  `cd admin && npm run test:unit`, `cd admin && npm run build`.
+- Headless fixture (final QA): `cd admin && npm run test:smoke`. Existing A01 shell
+  regressions plus `authorization.spec.ts` use controlled API envelopes. The dedicated
+  `vite.acceptance.config.ts` serves `tests/harness/` at `/__acceptance/*`; production
+  routing and build never import this harness. Fixture evidence is not real integration.
+- Real integration (final QA): `cd admin && npm run test:integration`. Python stdlib
+  owns preflight, schema, unchanged Goose/Go CLI invocations, API/Vite and Playwright.
+  `playwright.integration.config.ts` selects only `tests/integration/`; there are no
+  API mock routes. The same-origin browser uses the real provider/guards/client.
+
+Real prerequisites: existing Node/npm dependencies and Chromium/OS libraries, Python 3,
+Go matching `backend/go.mod`, psql, Goose 3.29.0 and lsof on PATH. QA does not install tools,
+start PostgreSQL, create a database or role, or borrow a developer database. CI explicitly
+provisions these prerequisites. Export `IDENTITY_TEST_DATABASE_URL` privately (never in
+logs/argv), naming **exactly** operator-provisioned `golang_core_test`, a numeric loopback
+host and an explicit login. Set `ADMIN_INTEGRATION_DB_USER` to that operator-approved login.
+URL query permits only unique `sslmode` (disable/require/verify-ca/verify-full) and positive
+`connect_timeout`; no service/multi-host/options/fallback/search_path overrides. Password
+comes from the URL or `PGPASSWORD`. No inherited service or password files are used.
+`ADMIN_INTEGRATION_API_PORT=4181` and `ADMIN_INTEGRATION_WEB_PORT=4180` default to distinct,
+unused unprivileged ports on `127.0.0.1`; both must differ from the database port.
+
+Before writes, preflight compares configured and actual database, current_user,
+session_user, server/client numeric addresses and server port, rejects recovery/read-only
+connections and requires schema CREATE privilege. It sanitizes inherited database, Goose,
+app, session, proxy and Go configuration. A generated schema has no public fallback;
+ownership/search_path, migration versions/tables, owned PID/listeners and run account
+readback are checked. Only a run-owned custom role gets categories.read/manage mappings.
+Expiry changes only that run account's sessions, preserving created_at < expires_at.
+
+The runner stops/waits its owned process groups before dropping only its verified owned
+schema, on normal exit and SIGINT/SIGTERM. Cleanup failure returns nonzero and needs manual
+inspection of the owned run resources; never kill unrelated processes. Missing/unsafe
+prerequisites return **Blocked exit 2**, not skip/pass. Runtime failures also return nonzero.
+Real browser output includes pass/fail/skip counts; real traces/screenshots/video are disabled
+so cookies/credentials do not enter artifacts. Fixture failure artifacts retain A01 policy.
+Serialize fixture, real integration and configured Backend database tests: one heavy job at
+a time on a host. CI uses one ordered job and a disposable PostgreSQL 18 service; other CI
+runners have separate resources.
+
+Final QA records all six Admin gates (the five fast gates plus fixture smoke), Backend
+`cd backend && go test -race -count=1 -v ./...` with a provisioned test DB, and the separate
+real command with exit status, pass/fail/skip counts and cleanup outcome. Fast Backend
+regressions leave `IDENTITY_TEST_DATABASE_URL` unset and explicitly report database skips.
+C1-C6 unit evidence is `authorization.test.tsx`, `session.test.tsx`, `token.test.tsx` and
+transport tests; fixture evidence adds A01 and guest/denied/grant/revoke. C7 requires the
+actual real suite; C8 requires all gate results, configured Backend regressions and this
+prerequisite/cleanup evidence. Build/fixture success or skipped DB tests never satisfy C7.
