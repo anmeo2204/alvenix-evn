@@ -62,3 +62,12 @@ Session hết hạn bị từ chối dù chưa chạy cleanup. `go run ./cmd/cle
 3. Mutation gửi `X-CSRF-Token`. `POST /api/v1/auth/logout` thành công thì xóa user và CSRF khỏi state.
 
 Ví dụ fetch và script Python thử local nằm ở README gốc, mục Identity.
+
+## Effective permissions trên `/me`
+
+`GET /api/v1/auth/me` trả `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"...","permissions":["content.read"]}}`.
+`permissions` là mảng string không trùng, theo thứ tự khai báo của `rbac.Catalog()` (không sắp xếp alphabet); không có quyền trả `[]`, không phải `null`.
+Mỗi lần gọi đọc quyền hiện hành bằng `AuthorizationService.HasPermission` cho toàn catalog, không cache theo session hay thời điểm login. Thay đổi user-role hoặc role-permission có hiệu lực ở lần `/me` và request authorization kế tiếp.
+Role có tên `developer` không phân biệt hoa/thường được mọi quyền trong catalog kể cả khi không có mapping; không có role-name bypass khác và không trả quyền ngoài catalog.
+Session thiếu, sai hoặc hết hạn trả 401; lỗi đọc identity/quyền trả 500 `INTERNAL_ERROR` với thông báo `Internal server error`, không trả snapshot một phần.
+Login vẫn chỉ trả user và CSRF token; logout, cookie và middleware giữ nguyên contract.

@@ -82,7 +82,7 @@ func setup(t *testing.T, secure bool) fixture {
 	}
 	repo := &testRepo{user: identity.UserRecord{User: identity.User{ID: "test-user", Email: "user@example.com"}, PasswordHash: hash, Active: true}, sessions: make(map[[32]byte]identity.Session)}
 	service := identity.NewService(repo, 24*time.Hour)
-	h := New(service, "https://app.example.test", secure)
+	h := New(service, "https://app.example.test", secure, emptyPermissions{})
 	logs := new(bytes.Buffer)
 	router := gin.New()
 	router.Use(httpapi.Middleware(slog.New(slog.NewJSONHandler(logs, nil))), h.NoStore)

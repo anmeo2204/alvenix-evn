@@ -160,7 +160,7 @@ func newTagFixture(t *testing.T, roles ...authTestRole) tagFixture {
 		user:     identity.UserRecord{User: identity.User{ID: "test-user", Email: authTestEmail}, PasswordHash: hash, Active: true},
 		sessions: make(map[[32]byte]identity.Session),
 	}
-	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false)
+	auth := identityhttp.New(identity.NewService(identityRepo, 24*time.Hour), authTestOrigin, false, nil)
 	repo := newTagRepo()
 	checker := &catChecker{roles: roles}
 	tags := taxonomyhttp.NewTagHandler(taxonomy.NewTagService(repo), auth.Auth(), auth.CSRF(), rbac.NewAuthorizationService(checker))

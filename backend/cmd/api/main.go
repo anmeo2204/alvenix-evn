@@ -79,12 +79,12 @@ func run() int {
 	defer pool.Close()
 	logger.Info("database pool ready")
 	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
-	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure)
 	contentRepo := contentpg.New(pool)
 	contentService := content.NewService(contentRepo)
 	publicContentAPI := contenthttp.NewPublic(content.NewPublicService(contentRepo))
 	rbacRepo := rbacpg.New(pool)
 	authz := rbac.NewAuthorizationService(rbacRepo)
+	auth := identityhttp.New(identityService, cfg.AppOrigin, cfg.SessionCookieSecure, authz)
 	encoder, err := media.NewCWebPEncoder()
 	if err != nil {
 		logger.Error("cwebp executable unavailable")

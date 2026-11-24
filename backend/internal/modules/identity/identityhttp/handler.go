@@ -1,9 +1,11 @@
 package identityhttp
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -19,15 +21,21 @@ import (
 
 const CookieName = "golang_core_session"
 
-type Handler struct {
-	service *identity.Service
-	origin  string
-	secure  bool
-	limiter *loginLimiter
+// PermissionProvider supplies live permissions at the HTTP boundary.
+type PermissionProvider interface {
+	EffectivePermissions(context.Context, string) ([]string, error)
 }
 
-func New(service *identity.Service, origin string, secure bool) *Handler {
-	return &Handler{service: service, origin: originKey(origin, false), secure: secure, limiter: newLimiter(10000, 15*time.Minute)}
+type Handler struct {
+	permissions PermissionProvider
+	service     *identity.Service
+	origin      string
+	secure      bool
+	limiter     *loginLimiter
+}
+
+func New(service *identity.Service, origin string, secure bool, permissions PermissionProvider) *Handler {
+	return &Handler{permissions: permissions, service: service, origin: originKey(origin, false), secure: secure, limiter: newLimiter(10000, 15*time.Minute)}
 }
 func (h *Handler) Register(api *gin.RouterGroup) {
 	auth := api.Group("/auth")
@@ -98,7 +106,16 @@ func (h *Handler) Auth() gin.HandlerFunc {
 }
 func (h *Handler) me(c *gin.Context) {
 	p, _ := identity.PrincipalFromContext(c.Request.Context())
-	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken})
+	if h.permissions == nil {
+		httpapi.Fail(c, errors.New("permission provider is required"))
+		return
+	}
+	permissions, err := h.permissions.EffectivePermissions(c.Request.Context(), p.User.ID)
+	if err != nil {
+		httpapi.Fail(c, apperror.New(apperror.Internal, "", err))
+		return
+	}
+	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken, "permissions": permissions})
 }
 func (h *Handler) logout(c *gin.Context) {
 	p, _ := identity.PrincipalFromContext(c.Request.Context())

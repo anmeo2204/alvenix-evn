@@ -92,7 +92,7 @@ type fixture struct {
 func newFixture(authz Authorizer) *fixture {
 	gin.SetMode(gin.TestMode)
 	f := &fixture{logs: new(bytes.Buffer)}
-	auth := identityhttp.New(identity.NewService(sessionRepo{}, time.Hour), origin, false)
+	auth := identityhttp.New(identity.NewService(sessionRepo{}, time.Hour), origin, false, nil)
 	handler := func(c *gin.Context) { f.handled++; httpapi.Success(c, http.StatusOK, gin.H{"ok": true}) }
 	f.router = gin.New()
 	f.router.Use(httpapi.Middleware(slog.New(slog.NewJSONHandler(f.logs, nil))))

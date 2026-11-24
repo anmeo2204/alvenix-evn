@@ -46,7 +46,7 @@ func lcSetup(t *testing.T) *lcEnv {
 	repo := contentpg.New(env.pool)
 	// Same wiring as cmd/api/main.go for the routes this test needs. Sessions
 	// live in the database, so this router accepts the sessions of any login.
-	auth := identityhttp.New(env.identity, e2eOrigin, false)
+	auth := identityhttp.New(env.identity, e2eOrigin, false, nil)
 	authz := rbac.NewAuthorizationService(env.rbacRepo)
 	env.router = NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), env.pool, 2*time.Second, auth,
 		contenthttp.New(content.NewService(repo), auth.Auth(), auth.CSRF(), authz),
