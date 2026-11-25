@@ -87,6 +87,7 @@ type queryTrace struct {
 	started chan uint32
 	locked  chan struct{}
 	release chan struct{}
+	stop    <-chan struct{}
 	once    sync.Once
 }
 
@@ -110,20 +111,64 @@ func (q *queryTrace) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, d pgx.Trace
 			select {
 			case <-q.release:
 			case <-ctx.Done():
-			default:
+			case <-q.stop:
 			}
 		})
 	}
 }
+
+func TestQueryTraceReleaseBarrier(t *testing.T) {
+	for _, exit := range []string{"release", "query cancellation", "cleanup cancellation"} {
+		t.Run(exit, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			stop := make(chan struct{})
+			q := &queryTrace{locked: make(chan struct{}), release: make(chan struct{}), stop: stop}
+			done := make(chan struct{})
+			go func() {
+				q.TraceQueryEnd(context.WithValue(ctx, queryTraceKey{}, true), nil, pgx.TraceQueryEndData{})
+				close(done)
+			}()
+			mustAwait(t, ctx, q.locked)
+			select {
+			case <-done:
+				t.Fatal("query continued before release or cancellation")
+			case <-time.After(20 * time.Millisecond):
+			}
+			switch exit {
+			case "release":
+				close(q.release)
+			case "query cancellation":
+				cancel()
+			case "cleanup cancellation":
+				close(stop)
+			}
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Fatal("query barrier did not terminate")
+			}
+		})
+	}
+}
+
 func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, trace *queryTrace) *pgxpool.Pool {
 	t.Helper()
+	// Bound the barrier even if a caller supplies a context without a deadline.
+	// Cancel before Close: an early Fatal may leave a connection held in tracing.
+	barrierCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	trace.stop = barrierCtx.Done()
 	cfg := pool.Config()
 	cfg.ConnConfig.Tracer = trace
 	p, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
+		cancel()
 		t.Fatal("traced pool failed")
 	}
-	t.Cleanup(p.Close)
+	t.Cleanup(func() {
+		cancel()
+		p.Close()
+	})
 	return p
 }
 func adminLockSQL(sql string) bool {

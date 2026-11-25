@@ -249,7 +249,8 @@ def smoke():
             expected_permissions = {
                 "content.read", "content.create", "content.update", "content.delete",
                 "content.publish", "roles.read", "roles.manage", "users.roles.read",
-                "users.roles.manage", "categories.read", "categories.manage",
+                "users.roles.manage", "users.read", "users.manage",
+                "users.credentials.manage", "categories.read", "categories.manage",
                 "tags.read", "tags.manage", "media.read", "media.upload",
                 "media.update", "media.delete", "media.restore", "media.publish",
                 "media.manage",
