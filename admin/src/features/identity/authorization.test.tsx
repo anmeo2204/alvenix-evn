@@ -1,3 +1,4 @@
+import {MemoryRouter} from 'react-router-dom'
 import {StrictMode, useEffect} from 'react'
 import {act, render, screen, waitFor} from '@testing-library/react'
 import {describe, expect, it, vi} from 'vitest'
@@ -37,7 +38,9 @@ function mount(strict = false) {
     const content = (
         <LayoutProvider>
             <AuthProvider>
-                <Probe />
+                <MemoryRouter>
+                    <Probe />
+                </MemoryRouter>
             </AuthProvider>
         </LayoutProvider>
     )
@@ -142,7 +145,7 @@ describe('authoritative snapshots and gates', () => {
             second = auth.refresh()
         })
         expect(first).toBe(second)
-        expect(screen.queryByText('Secret')).toBeNull()
+        expect(screen.getByText('Secret').closest('[hidden][inert]')).toBeTruthy()
         expect(screen.queryByText('Manage')).toBeNull()
         await act(async () => {
             pending.resolve(snapshot([]))
@@ -181,7 +184,7 @@ describe('authoritative snapshots and gates', () => {
         expect(auth.permissionsVerified).toBe(false)
         expect(auth.error).toBeTruthy()
         expect(screen.getByText('Known Home')).toBeTruthy()
-        expect(screen.queryByText('Secret')).toBeNull()
+        expect(screen.getByText('Secret').closest('[hidden][inert]')).toBeTruthy()
         expect(fetch).toHaveBeenCalledTimes(2)
         await act(async () => {
             await auth.refresh()

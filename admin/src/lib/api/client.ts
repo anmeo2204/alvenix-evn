@@ -6,6 +6,8 @@ import type {ApiFieldError} from './errors.ts'
 const API_BASE = '/api/v1'
 
 export interface RequestOptions {
+    /** Fail closed when an action requires a specific successful status. */
+    expectedStatus?: number
     /** Identity uses this only for serialized logout after a queued login. */
     identityTransition?: {csrfToken: string | null}
     requiredPermission?: Permission
@@ -149,7 +151,12 @@ async function dispatch<T>(
             credentials: 'same-origin',
             signal,
         })
-        if (response.ok && mode === 'binary') return (await response.arrayBuffer()) as T
+        if (
+            response.ok &&
+            mode === 'binary' &&
+            (options.expectedStatus === undefined || response.status === options.expectedStatus)
+        )
+            return (await response.arrayBuffer()) as T
         text = response.status === 204 ? '' : await response.text()
     } catch (error) {
         if (signal?.aborted || isAbortError(error)) throw error
@@ -160,6 +167,13 @@ async function dispatch<T>(
         const error = toApiError(response, text)
         if (stamp) observer?.error(stamp, path, options.requiredPermission, error)
         throw error
+    }
+    if (options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
+        throw new ApiError({
+            status: response.status,
+            code: 'INVALID_RESPONSE',
+            message: 'Unexpected response status',
+        })
     }
     if (text.trim() === '') return undefined as T
     const payload = parseJson(text)

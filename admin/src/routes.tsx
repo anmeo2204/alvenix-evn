@@ -1,5 +1,8 @@
 import type {Permission} from '@/features/identity/permissions'
 import type {ReactNode} from 'react'
+import {UsersList} from '@/features/users/UsersList'
+import {UserNew} from '@/features/users/UserNew'
+import {UserDetail} from '@/features/users/UserDetail'
 import {LoginRoute} from '@/features/identity/LoginRoute'
 
 /**
@@ -16,7 +19,11 @@ export interface AppRoute {
     fullBleed?: boolean
 }
 
-export const appRoutes: AppRoute[] = []
+export const appRoutes: AppRoute[] = [
+    {path: '/users', element: <UsersList />, requiredPermission: 'users.read'},
+    {path: '/users/new', element: <UserNew />, requiredPermission: 'users.manage'},
+    {path: '/users/:id', element: <UserDetail />, requiredPermission: 'users.read'},
+]
 
 /** Standalone auth routes: rendered outside `AppLayout` and the auth guard. */
 export const authRoutes: Record<string, ReactNode> = {
