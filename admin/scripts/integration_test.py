@@ -10,7 +10,7 @@ import integration
 
 class ReportingTests(unittest.TestCase):
     def exercise(self, browser_status=0, missing_tool=False, orphan_pid=None,
-                 drop_failure=False, create_failure=False):
+                 drop_failure=False, create_failure=False, roles_invariant_failure=False, browser_counts=None, phase='roles', report_failure=False):
         schema = 'admin_acceptance_' + 'a' * 24
         user = 'private_operator'
         statements = []
@@ -57,6 +57,20 @@ class ReportingTests(unittest.TestCase):
                 raise integration.Blocked('SQL failed (output hidden)')
             if input.startswith('DROP SCHEMA') and drop_failure:
                 raise integration.Blocked('SQL failed (output hidden)')
+            if 'roles_users_snapshot' in input:
+                return 'users-ids-and-assignments'
+            if 'roles_admin_snapshot' in input:
+                return 'system-admin-id:true'
+            if input.startswith('WITH changed AS'):
+                return '0' if roles_invariant_failure else '1'
+            if 'bool_or(is_system)' in input:
+                return '1:false'
+            if 'count(DISTINCT u.id)' in input:
+                return '2'
+            if 'string_agg(p.name' in input:
+                return 'roles.manage,roles.read,users.roles.manage,users.roles.read'
+            if input.startswith('SELECT count(*) FROM user_roles'):
+                return '0' if ('-roles-target@' in input or 'LIKE' in input) else '1'
             if 'json_build_object' in input:
                 return json.dumps({'database': 'golang_core_test', 'user': user,
                                    'session_user': user, 'server': '127.0.0.1',
@@ -98,8 +112,12 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration.subprocess, 'Popen', side_effect=popen))
             stack.enter_context(patch.object(integration.urllib.request, 'build_opener', return_value=opener))
             stack.enter_context(patch.object(integration.os, 'killpg', side_effect=killpg))
+            stack.enter_context(patch.object(integration, 'read_browser_report', side_effect=integration.Blocked('report hidden') if report_failure else None, return_value=browser_counts or {
+                'errors': 0, 'tests': 1, 'passed': 0 if browser_status else 1, 'failed': 1 if browser_status else 0,
+                'skipped': 0, 'unexecuted': 0}))
             stack.enter_context(contextlib.redirect_stdout(output))
-            status = integration.main()
+            result = integration.run_phase(phase, ('roles.spec.ts',), {'test-id': {'file': 'roles.spec.ts'}})
+            status = result['exit']
         if not missing_tool and not create_failure:
             self.assertLess(calls.index('Migration Up'), calls.index('Run RBAC bootstrap'))
             self.assertLess(calls.index('Run RBAC bootstrap'), calls.index('Create run actor'))
@@ -116,6 +134,51 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn('role_permissions', category)
         self.assertTrue(any("SELECT count(*) FROM role_permissions" in s for s in statements))
         self.assertTrue(any("INSERT INTO roles(name,is_system) VALUES ('developer',true)" in s for s in statements))
+
+    def test_roles_fixtures_preserve_users_and_initial_admin_invariants(self):
+        status, text, statements, _ = self.exercise()
+        self.assertEqual(status, 0)
+        self.assertIn('Roles fixture invariants: PASS', text)
+        update = next(s for s in statements if s.startswith('WITH changed AS'))
+        self.assertIn("WHERE name='developer' RETURNING id", update)
+        self.assertIn("name='DeVeLoPeR', is_system=false", update)
+        snapshots = [s for s in statements if 'roles_users_snapshot' in s]
+        self.assertEqual(len(snapshots), 2)
+        self.assertEqual(snapshots[0], snapshots[1])
+        mapping = next(s for s in statements if "INSERT INTO roles(name) VALUES ('roles-acceptance-manager')" in s)
+        self.assertIn("p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage')", mapping)
+        self.assertNotIn("r.name='admin'", mapping)
+        self.assertTrue(any('count(DISTINCT u.id)' in s for s in statements))
+        self.assertTrue(any('bool_or(is_system)' in s for s in statements))
+
+    def test_roles_fixture_readback_failure_blocks_before_servers_and_cleans_schema(self):
+        status, text, statements, processes = self.exercise(roles_invariant_failure=True)
+        self.assertEqual(status, 2)
+        self.assertIn('Legacy developer update must affect exactly one role', text)
+        self.assertEqual(processes, [])
+        self.assertTrue(any(s.startswith('DROP SCHEMA') for s in statements))
+
+    def test_existing_phase_retains_original_fixtures_only(self):
+        status, text, statements, _ = self.exercise(phase='session-users')
+        self.assertEqual(status, 0)
+        self.assertNotIn('Roles fixture invariants', text)
+        self.assertFalse(any('roles-acceptance-manager' in s or 'DeVeLoPeR' in s for s in statements))
+
+    def test_phase_exit_zero_cannot_pass_skips_zero_tests_or_global_errors(self):
+        for counts in (dict(tests=1, passed=0, failed=0, skipped=1, unexecuted=0, errors=0),
+                       dict(tests=0, passed=0, failed=0, skipped=0, unexecuted=0, errors=0),
+                       dict(tests=1, passed=1, failed=0, skipped=0, unexecuted=0, errors=1)):
+            with self.subTest(counts=counts):
+                code, text, _, _ = self.exercise(browser_counts=counts)
+                self.assertEqual(code, 2)
+                self.assertIn('Cleanup: PASS', text)
+                self.assertIn(f"skipped={counts['skipped']}", text)
+
+    def test_missing_report_counts_are_unobserved_and_never_reported_as_pass_or_unexecuted(self):
+        code, text, _, _ = self.exercise(report_failure=True)
+        self.assertEqual(code, 2)
+        self.assertIn('passed=0 failed=0 skipped=0 unexecuted=0 unobserved=1 errors=1', text)
+        self.assertIn('Cleanup: PASS', text)
 
     def test_success_retains_reporter_counts_and_cleanup(self):
         status, text, _, _ = self.exercise()
@@ -173,6 +236,117 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('BLOCKED SQL failed', text)
         self.assertIn('orphan schema', text)
         self.assertNotIn('unconfirmed owned child', text)
+
+
+class PhaseTests(unittest.TestCase):
+    def cases(self):
+        return {('session', 'real-chromium'): {'file': 'session.spec.ts'},
+                ('users1', 'real-chromium'): {'file': 'users.spec.ts'},
+                ('users2', 'real-chromium'): {'file': 'users.spec.ts'},
+                ('roles', 'real-chromium'): {'file': 'roles.spec.ts'}}
+
+    def report(self, status='passed', file='roles.spec.ts', results=True):
+        return {'suites': [{'specs': [{'id': 'roles', 'file': file, 'tests': [
+            {'projectId': 'real-chromium', 'results': [{'status': status}] if results else []}]}]}]}
+
+    def test_partition_is_exact_disjoint_nonempty_and_keeps_all_configured_cases(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            phases = integration.partition_cases(self.cases())
+        self.assertEqual([(name, len(cases)) for name, _, cases in phases], [('session-users', 3), ('roles', 1)])
+        self.assertEqual(set().union(*(set(cases) for _, _, cases in phases)), set(self.cases()))
+        self.assertFalse(set(phases[0][2]) & set(phases[1][2]))
+
+    def test_rejects_unknown_missing_duplicate_overlapping_and_empty_assignments(self):
+        variants = [({}, integration.PHASE_FILES),
+                    ({**self.cases(), ('future', 'project'): {'file': 'future.spec.ts'}}, integration.PHASE_FILES),
+                    ({k: v for k, v in self.cases().items() if v['file'] != 'roles.spec.ts'}, integration.PHASE_FILES),
+                    (self.cases(), (('one', ('roles.spec.ts',)), ('two', ('roles.spec.ts',)))),
+                    (self.cases(), (('one', ('session.spec.ts', 'users.spec.ts', 'roles.spec.ts')), ('two', ()))),
+                    (self.cases(), (('same', ('session.spec.ts', 'users.spec.ts')), ('same', ('roles.spec.ts',))))]
+        for cases, phases in variants:
+            with self.subTest(phases=phases), self.assertRaises(integration.Blocked), contextlib.redirect_stdout(io.StringIO()):
+                integration.partition_cases(cases, phases)
+
+    def test_authoritative_discovery_uses_configured_projects_without_file_filters(self):
+        report = self.report(results=False)
+        report['suites'][0]['specs'] += [
+            {'id': name, 'file': name + '.spec.ts', 'tests': [{'projectId': 'real-chromium', 'results': []}]}
+            for name in ('session', 'users')]
+        with patch.object(integration, 'run', return_value=json.dumps(report)) as run, contextlib.redirect_stdout(io.StringIO()):
+            phases = integration.discover_phases()
+        args = run.call_args.args[0]
+        self.assertIn('--list', args)
+        self.assertIn('playwright.integration.config.ts', args)
+        self.assertNotIn('--project', args)
+        self.assertEqual(len(phases), 2)
+
+    def test_report_rejects_zero_duplicates_outside_paths_and_global_discovery_errors(self):
+        for report in ({'suites': []}, {'errors': [{'message': 'hidden'}]}, self.report(file='../outside.spec.ts')):
+            with self.assertRaises(integration.Blocked):
+                integration.report_cases(report, discovery=True)
+        report = self.report()
+        report['suites'].append(report['suites'][0])
+        with self.assertRaises(integration.Blocked):
+            integration.report_cases(report)
+
+    def test_execution_counts_pass_fail_skip_and_unexecuted_without_trusting_exit_zero(self):
+        for status, field in [('passed', 'passed'), ('failed', 'failed'), ('timedOut', 'failed'),
+                              ('interrupted', 'failed'), ('skipped', 'skipped')]:
+            with self.subTest(status=status):
+                path = MagicMock()
+                path.read_text.return_value = json.dumps(self.report(status))
+                counts = integration.read_browser_report(path, {('roles', 'real-chromium'): {'file': 'roles.spec.ts'}})
+                self.assertEqual(counts['tests'], 1)
+                self.assertEqual(counts[field], 1)
+        path.read_text.return_value = json.dumps(self.report(results=False))
+        self.assertEqual(integration.read_browser_report(path, {('roles', 'real-chromium'): {'file': 'roles.spec.ts'}})['unexecuted'], 1)
+        with self.assertRaises(integration.Blocked):
+            integration.read_browser_report(path, {('other', 'real-chromium'): {'file': 'roles.spec.ts'}})
+
+    def main_run(self, first=None, second=None):
+        events = []
+        results = [first or dict(tests=3, passed=3, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True),
+                   second or dict(tests=1, passed=1, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True)]
+        def phase(name, _files, _cases):
+            events.extend([name + ':preflight', name + ':run', name + ':stop', name + ':cleanup'])
+            return results[len(events) // 4 - 1]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            phases = integration.partition_cases(self.cases())
+            with patch.object(integration, 'discover_phases', return_value=phases), patch.object(integration, 'run_phase', side_effect=phase):
+                code = integration.main()
+        return code, output.getvalue(), events
+
+    def test_phases_are_serial_and_cleanup_completes_before_next_preflight(self):
+        code, output, events = self.main_run()
+        self.assertEqual(code, 0)
+        self.assertEqual(events, ['session-users:preflight', 'session-users:run', 'session-users:stop', 'session-users:cleanup',
+                                  'roles:preflight', 'roles:run', 'roles:stop', 'roles:cleanup'])
+        self.assertIn('Aggregate: tests=4 passed=4 failed=0 skipped=0 unexecuted=0 unobserved=0 errors=0 exit=0 cleanup=PASS', output)
+
+    def test_first_failure_skip_zero_and_cleanup_stop_later_phase_and_survive_aggregation(self):
+        for change in ({'exit': 7, 'passed': 2, 'failed': 1}, {'passed': 2, 'skipped': 1},
+                       {'passed': 0, 'tests': 0}, {'cleanup': False}, {'passed': 2, 'unexecuted': 1}):
+            first = dict(tests=3, passed=3, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True)
+            first.update(change)
+            code, output, events = self.main_run(first=first)
+            self.assertNotEqual(code, 0)
+            self.assertEqual(code, change.get('exit', 2))
+            self.assertEqual(len(events), 4)
+            self.assertIn('Phase roles: BLOCKED unexecuted', output)
+
+    def test_later_failure_is_not_overwritten_by_earlier_success(self):
+        second = dict(tests=1, passed=0, failed=1, skipped=0, unexecuted=0, exit=7, cleanup=False)
+        code, output, events = self.main_run(second=second)
+        self.assertEqual(code, 7)
+        self.assertEqual(len(events), 8)
+        self.assertIn('passed=3 failed=1', output)
+        self.assertIn('exit=7 cleanup=FAIL', output)
+
+    def test_discovery_failure_starts_no_stack(self):
+        with patch.object(integration, 'discover_phases', side_effect=integration.Blocked('private error')), patch.object(integration, 'run_phase') as phase, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(integration.main(), 2)
+            phase.assert_not_called()
 
 
 if __name__ == '__main__':
