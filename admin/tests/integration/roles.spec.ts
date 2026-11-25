@@ -50,7 +50,7 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         await page.getByLabel('Email address').fill(manager.email)
         await page.getByLabel('Password', {exact: true}).fill(manager.password)
         await page.getByRole('button', {name: 'Sign in', exact: true}).click()
-        await expect(page.getByRole('heading', {name: 'Roles', exact: true})).toBeVisible()
+        await expect(page.locator('.page-header > div > span').filter({hasText: /^Roles$/})).toBeVisible()
         // The harness renders filtered production menu entries and appRoutes only.
         await expect(page.getByRole('link', {name: 'Roles', exact: true})).toHaveCount(1)
         await expect(page.getByRole('link', {name: 'Permissions', exact: true})).toHaveCount(1)
@@ -107,7 +107,7 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         expect((await target.request.get('/api/v1/roles')).status()).toBe(200)
         const targetPage = await target.newPage()
         await targetPage.goto('/roles')
-        await expect(targetPage.getByRole('heading', {name: 'Roles', exact: true})).toBeVisible()
+        await expect(targetPage.locator('.page-header > div > span').filter({hasText: /^Roles$/})).toBeVisible()
         await expect(targetPage.getByRole('button', {name: 'New role', exact: true})).toHaveCount(0)
         await targetPage.getByRole('link', {name: 'Permissions', exact: true}).click()
         await expect(targetPage.getByText('Read-only permission catalog')).toBeVisible()

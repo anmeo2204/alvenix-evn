@@ -51,7 +51,7 @@ test('a03-3 production routes/menu, lossless confirmation, retained conflict and
         },
     )
     await page.goto('/roles')
-    await expect(page.getByRole('heading', {name: 'Roles', exact: true})).toBeVisible()
+    await expect(page.locator('.page-header > div > span').filter({hasText: /^Roles$/})).toBeVisible()
     await expect(page.getByRole('link', {name: 'Roles', exact: true}).first()).toBeVisible()
     const region = page.getByRole('region', {name: 'Support', exact: true})
     await region.getByLabel('Description').fill('Retained draft')
