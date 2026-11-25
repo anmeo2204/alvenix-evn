@@ -107,7 +107,9 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         expect((await target.request.get('/api/v1/roles')).status()).toBe(200)
         const targetPage = await target.newPage()
         await targetPage.goto('/roles')
-        await expect(targetPage.locator('.page-header > div > span').filter({hasText: /^Roles$/})).toBeVisible()
+        await expect(
+            targetPage.locator('.page-header > div > span').filter({hasText: /^Roles$/}),
+        ).toBeVisible()
         await expect(targetPage.getByRole('button', {name: 'New role', exact: true})).toHaveCount(0)
         await targetPage.getByRole('link', {name: 'Permissions', exact: true}).click()
         await expect(targetPage.getByText('Read-only permission catalog')).toBeVisible()
