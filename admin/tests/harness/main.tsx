@@ -16,9 +16,12 @@ import '@/i18n'
 
 function Categories() {
     const [result, setResult] = useState('Loading categories')
+    const readable = usePermission()('categories.read')
     useEffect(() => {
+        if (!readable) return
         let active = true
-        apiRequest('/categories', {requiredPermission: 'categories.read'})
+        const controller = new AbortController()
+        apiRequest('/categories', {requiredPermission: 'categories.read', signal: controller.signal})
             .then(() => {
                 if (active) setResult('Categories loaded')
             })
@@ -27,8 +30,9 @@ function Categories() {
             })
         return () => {
             active = false
+            controller.abort()
         }
-    }, [])
+    }, [readable])
     async function create() {
         try {
             await apiRequest('/categories', {

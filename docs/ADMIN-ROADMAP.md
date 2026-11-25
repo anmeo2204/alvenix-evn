@@ -259,12 +259,12 @@ Không tự commit/push, sửa source, cài dependency hoặc khởi chạy pipe
 | P00–P09 | Completed (theo User) |
 | A00 | Completed — source audit only |
 | A01–A02 | Completed — merges `ab6f5ec1`, `dbff92eb`, `0d2af41a`, `bc50bfb0`; unit/static/build, configured PostgreSQL race, Chromium fixture and real integration QA gates accepted |
-| A03 | Plan Approved / Backlog — A03.1 implementation awaiting QA; Wave 2 Backlog |
+| A03 | In progress — A03.1 human-confirmed accepted; A03.2 implementation awaiting final QA; A03.3 not started |
 | A04–A07 | Proposed — unchanged |
 | P10–P19 | Planned after Phase A |
 | P20+, CRM, E-commerce | Deferred |
 
-**Next action:** Review A03.1 implementation and run final QA sequentially on an explicitly authorized pinned commit. Do not start A03.2/A03.3 before A03.1 acceptance and merge; stop before A04. No commit/push, bootstrap or heavy execution was performed by the feature developer.
+**Next action:** Complete A03.2 final QA sequentially on the explicitly authorized pinned commit after targeted rework. A03.1 is human-confirmed accepted; A03.3 is not started and has no implementation here. Full A03 completion still requires all three cards and verified final merge; stop before A04. The rework developer performs no commit/push, bootstrap or heavy execution.
 
 ## 13. Revision history
 

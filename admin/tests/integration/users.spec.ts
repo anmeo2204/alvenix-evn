@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto'
+import {setCheckbox} from '../checkbox'
 import {test, expect, type APIRequestContext, type BrowserContext, type Page} from '@playwright/test'
 
 const schema = process.env.ADMIN_INTEGRATION_SCHEMA ?? ''
@@ -32,11 +33,22 @@ async function uiLogin(page: Page, email: string, password: string) {
     await page.getByRole('button', {name: 'Sign in', exact: true}).click()
     await expect(page.getByLabel('Search users')).toBeVisible()
 }
-async function confirm(page: Page) {
-    await page.getByRole('dialog').getByRole('button', {name: 'Confirm', exact: true}).click()
+type ConfirmationTitle =
+    'Save account changes?' | 'Reset password?' | 'Replace role assignments?' | 'Revoke all sessions?'
+
+async function confirm(page: Page, title: ConfirmationTitle) {
+    const dialog = page.getByRole('dialog', {name: title, exact: true})
+    await expect(dialog).toBeVisible()
+    const button = dialog.getByRole('button', {name: 'Confirm', exact: true})
+    await expect(button).toBeEnabled()
+    await button.click()
+    // Completion includes the exit animation; no previous dialog may overlap
+    // the next action. Permission loss/self-revoke may instead unmount the route.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
 }
-async function saved(page: Page) {
-    await expect(page.getByText('Changes saved.', {exact: true})).toBeVisible()
+async function saved(page: Page, section: 'account' | 'roles') {
+    const scope = section === 'roles' ? page.getByRole('region', {name: 'Roles', exact: true}) : page
+    await expect(scope.getByText('Changes saved.', {exact: true})).toBeVisible()
 }
 async function revoked(...contexts: BrowserContext[]) {
     for (const c of contexts) expect((await c.request.get('/api/v1/auth/me')).status()).toBe(401)
@@ -58,6 +70,7 @@ test('C1-C5 real Users lifecycle, two-session revocation, assignment and indepen
     }
     const email = `${schema}-created@example.test`
     const changedEmail = `${schema}-changed@example.test`
+    const statusEmail = `${schema}-status@example.test`
     const password = randomBytes(24).toString('base64url')
     const replacement = randomBytes(24).toString('base64url')
     try {
@@ -75,41 +88,50 @@ test('C1-C5 real Users lifecycle, two-session revocation, assignment and indepen
         await login(second.request, email, password)
         await page.getByLabel('Email', {exact: true}).fill(changedEmail)
         await page.getByRole('button', {name: 'Save changes', exact: true}).click()
-        await confirm(page)
-        await saved(page)
+        await confirm(page, 'Save account changes?')
+        await saved(page, 'account')
         await revoked(first, second)
         await login(first.request, email, password, 401)
         await login(first.request, changedEmail, password)
         await login(second.request, changedEmail, password)
         await page.getByLabel('Password', {exact: true}).fill(replacement)
         await page.getByRole('button', {name: 'Reset password', exact: true}).click()
-        await confirm(page)
-        await saved(page)
+        await confirm(page, 'Reset password?')
+        await saved(page, 'account')
         await revoked(first, second)
         await login(first.request, changedEmail, password, 401)
-        await login(first.request, changedEmail, replacement)
-        await login(second.request, changedEmail, replacement)
-        await page.getByLabel('Active', {exact: true}).uncheck()
+        // The real limiter counts all attempts: changedEmail has used 3 of 5
+        // (two sessions and old-password denial). Give the status phase its own
+        // run-owned email on this same target; no extra logins/IP budget needed.
+        // Password-reset revocation and old-password denial were proved above.
+        await page.getByLabel('Email', {exact: true}).fill(statusEmail)
         await page.getByRole('button', {name: 'Save changes', exact: true}).click()
-        await confirm(page)
-        await saved(page)
+        await confirm(page, 'Save account changes?')
+        await saved(page, 'account')
         await revoked(first, second)
-        await login(first.request, changedEmail, replacement, 401)
-        await page.getByLabel('Active', {exact: true}).check()
+        await login(first.request, statusEmail, replacement)
+        await login(second.request, statusEmail, replacement)
+        await setCheckbox(page, 'Active', false)
         await page.getByRole('button', {name: 'Save changes', exact: true}).click()
-        await confirm(page)
-        await saved(page)
+        await confirm(page, 'Save account changes?')
+        await saved(page, 'account')
         await revoked(first, second)
-        await login(first.request, changedEmail, replacement)
+        await login(first.request, statusEmail, replacement, 401)
+        await setCheckbox(page, 'Active', true)
+        await page.getByRole('button', {name: 'Save changes', exact: true}).click()
+        await confirm(page, 'Save account changes?')
+        await saved(page, 'account')
+        await revoked(first, second)
+        await login(first.request, statusEmail, replacement)
         // Full replacement through the actual picker then live readback.
-        await page.getByLabel('viewer', {exact: true}).check()
+        await setCheckbox(page, 'viewer', true)
         await page.getByRole('button', {name: 'Save roles', exact: true}).click()
-        await confirm(page)
-        await saved(page)
-        await page.getByLabel('editor', {exact: true}).check()
+        await confirm(page, 'Replace role assignments?')
+        await saved(page, 'roles')
+        await setCheckbox(page, 'editor', true)
         await page.getByRole('button', {name: 'Save roles', exact: true}).click()
-        await confirm(page)
-        await saved(page)
+        await confirm(page, 'Replace role assignments?')
+        await saved(page, 'roles')
         const roles = await (await context.request.get(`/api/v1/users/${targetId}/roles`)).json()
         expect(roles.data.map((r: {name: string}) => r.name).sort()).toEqual(['editor', 'viewer'])
         // Backend denies independently of UI controls, DTO flags and snapshot permissions.
@@ -229,9 +251,9 @@ test('C1-C5 real Users lifecycle, two-session revocation, assignment and indepen
             if (request.method() === 'PUT' && request.url().endsWith(`/users/${targetId}/roles`)) writes++
         }
         page.on('request', countWrites)
-        await page.getByLabel('viewer', {exact: true}).uncheck()
+        await setCheckbox(page, 'viewer', false)
         await page.getByRole('button', {name: 'Save roles', exact: true}).click()
-        await confirm(page)
+        await confirm(page, 'Replace role assignments?')
         await expect(page.getByRole('alert')).toContainText('do not have permission')
         expect(writes).toBe(1)
         page.off('request', countWrites)
@@ -249,7 +271,7 @@ test('C1-C5 real Users lifecycle, two-session revocation, assignment and indepen
         await login(otherAdmin.request, admin.email, admin.password)
         await page.goto(`/users/${adminMe.user.id}`)
         await page.getByRole('button', {name: 'Revoke all sessions', exact: true}).click()
-        await confirm(page)
+        await confirm(page, 'Revoke all sessions?')
         await expect(page).toHaveURL('/auth/login')
         await revoked(context, otherAdmin)
     } finally {
@@ -283,16 +305,16 @@ test('C4-C5 isolated final developer actor cannot deactivate or unassign the sol
             ).status(),
         ).toBe(200)
         await page.goto(`/users/${soleId}`)
-        await page.getByLabel('Active', {exact: true}).uncheck()
+        await setCheckbox(page, 'Active', false)
         await page.getByRole('button', {name: 'Save changes', exact: true}).click()
-        await confirm(page)
+        await confirm(page, 'Save account changes?')
         await expect(page.getByRole('alert')).toContainText('Conflict')
         expect((await (await context.request.get(`/api/v1/users/${soleId}`)).json()).data.active).toBe(true)
         expect((await target.request.get('/api/v1/auth/me')).status()).toBe(200)
         await page.reload()
-        await page.getByLabel('admin', {exact: true}).uncheck()
+        await setCheckbox(page, 'admin', false)
         await page.getByRole('button', {name: 'Save roles', exact: true}).click()
-        await confirm(page)
+        await confirm(page, 'Replace role assignments?')
         await expect(page.getByRole('alert')).toContainText('Conflict')
         await expect(page.getByText('Changes saved.', {exact: true})).toHaveCount(0)
         expect(

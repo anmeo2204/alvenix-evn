@@ -1,5 +1,6 @@
 import type {BrowserContext} from '@playwright/test'
-import {test, expect} from './fixtures'
+import {test as base, expect} from './fixtures'
+import {setCheckbox} from './checkbox'
 
 const user = {
     id: 'target',
@@ -28,6 +29,7 @@ const grants = [
     'roles.manage',
 ]
 async function usersApi(context: BrowserContext) {
+    const held = new Set<() => void>()
     const state = {
         user: {...user},
         assignments: [roles[0]],
@@ -37,7 +39,10 @@ async function usersApi(context: BrowserContext) {
         writes: [] as {method: string; body: unknown}[],
         queries: [] as string[],
         hold: false,
-        release: () => {},
+        release: () => {
+            for (const resolve of held) resolve()
+            held.clear()
+        },
     }
     await context.route(
         (url) => url.pathname.startsWith('/api/v1/users') || url.pathname === '/api/v1/roles',
@@ -52,7 +57,7 @@ async function usersApi(context: BrowserContext) {
             }
             if (state.hold)
                 await new Promise<void>((resolve) => {
-                    state.release = resolve
+                    held.add(resolve)
                 })
             if (state.error) {
                 await route.fulfill({
@@ -98,12 +103,25 @@ async function usersApi(context: BrowserContext) {
     return state
 }
 
+// Drain every held callback, including StrictMode requests aborted by the UI, before
+// the auth fixture waits for all routes. Assertion failures still fail the test.
+const test = base.extend<{users: Awaited<ReturnType<typeof usersApi>>}>({
+    users: async ({context}, provide) => {
+        const state = await usersApi(context)
+        try {
+            await provide(state)
+        } finally {
+            state.hold = false
+            state.release()
+        }
+    },
+})
+
 test('C1 guest and forbidden actual Users routes never request protected data', async ({
     page,
-    context,
+    users: api,
     auth,
 }) => {
-    const api = await usersApi(context)
     await page.goto('/users')
     await expect(page).toHaveURL('/auth/login')
     expect(api.reads).toBe(0)
@@ -117,12 +135,11 @@ test('C1 guest and forbidden actual Users routes never request protected data', 
 })
 test('C1 loading, list, query reset, empty, Backend error and detail render', async ({
     page,
-    context,
+    users: api,
     auth,
 }) => {
     auth.authenticated = true
     auth.permissions = grants
-    const api = await usersApi(context)
     api.hold = true
     await page.goto('/users')
     await expect(page.getByText('Loading users…')).toBeVisible()
@@ -145,12 +162,11 @@ test('C1 loading, list, query reset, empty, Backend error and detail render', as
 })
 test('C2 new draft and field error survive failure; confirmation cancel and pending write counts', async ({
     page,
-    context,
+    users: api,
     auth,
 }) => {
     auth.authenticated = true
     auth.permissions = grants
-    const api = await usersApi(context)
     await page.goto('/users/new')
     await expect(page.getByText(/New users are active and have no roles/)).toBeVisible()
     await page.getByLabel('Email', {exact: true}).fill('new@example.test')
@@ -162,7 +178,7 @@ test('C2 new draft and field error survive failure; confirmation cancel and pend
     await expect(page.getByLabel('Password', {exact: true})).toHaveValue('fixture-password-long')
     api.error = 0
     await page.goto('/users/target')
-    await page.getByLabel('Active', {exact: true}).uncheck()
+    await setCheckbox(page, 'Active', false)
     await page.getByRole('button', {name: 'Save changes', exact: true}).click()
     await page.getByRole('dialog').getByRole('button', {name: 'Cancel', exact: true}).click()
     expect(api.writes).toHaveLength(1)
@@ -177,12 +193,11 @@ test('C2 new draft and field error survive failure; confirmation cancel and pend
 })
 test('C3-C4 protected readonly and independent assignment/picker permissions', async ({
     page,
-    context,
+    users: api,
     auth,
 }) => {
     auth.authenticated = true
     auth.permissions = ['users.read']
-    const api = await usersApi(context)
     await page.goto('/users/target')
     await expect(page.getByLabel('Email', {exact: true})).toBeDisabled()
     await expect(page.getByRole('region', {name: 'Roles', exact: true})).toHaveCount(0)
@@ -198,7 +213,7 @@ test('C3-C4 protected readonly and independent assignment/picker permissions', a
     await expect(page.getByLabel('developer', {exact: true})).toHaveCount(0)
     api.user.management_protected = false
     await page.reload()
-    await page.getByLabel('viewer', {exact: true}).check()
+    await setCheckbox(page, 'viewer', true)
     await page.getByRole('button', {name: 'Save roles', exact: true}).click()
     api.error = 409
     await page.getByRole('dialog').getByRole('button', {name: 'Confirm', exact: true}).click()
