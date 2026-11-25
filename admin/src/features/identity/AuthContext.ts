@@ -10,6 +10,8 @@ export interface AuthContextValue {
     permissionsVerified: boolean
     transitioning: boolean
     refresh: () => Promise<void>
+    /** Capture before self-revoke dispatch; stale callbacks cannot clear a newer login. */
+    captureSelfRevocation: (userId: string) => () => void
     status: AuthStatus
     user: IdentityUser | null
     /** Held in memory only; sent as `X-CSRF-Token` on mutations. */

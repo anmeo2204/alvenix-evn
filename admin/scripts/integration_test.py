@@ -14,6 +14,7 @@ class ReportingTests(unittest.TestCase):
         schema = 'admin_acceptance_' + 'a' * 24
         user = 'private_operator'
         statements = []
+        calls = []
         output = io.StringIO()
         processes = []
 
@@ -46,6 +47,7 @@ class ReportingTests(unittest.TestCase):
             raise ProcessLookupError()
 
         def run(_args, _env, label, cwd=None, input=None):
+            calls.append(label)
             if label == 'Chromium prerequisite':
                 return '/stub/chromium'
             if input is None:
@@ -67,6 +69,8 @@ class ReportingTests(unittest.TestCase):
                                  sorted((integration.BACKEND / 'migrations').glob('*.sql')))
             if 'FROM pg_tables' in input:
                 return '7'
+            if input.startswith('SELECT count(*) FROM role_permissions'):
+                return '0'
             if 'FROM users WHERE email=' in input:
                 return '1'
             if input.startswith('SELECT pg_get_userbyid'):
@@ -88,7 +92,7 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration.shutil, 'which', return_value=None if missing_tool else '/stub/tool'))
             stack.enter_context(patch.object(integration.socket, 'socket'))
             stack.enter_context(patch.object(integration, 'run', side_effect=run))
-            stack.enter_context(patch.object(integration, 'create_user'))
+            stack.enter_context(patch.object(integration, 'create_user', side_effect=lambda *_: calls.append('Create run actor')))
             stack.enter_context(patch.object(integration, 'owned_listener'))
             stack.enter_context(patch.object(integration.tempfile, 'TemporaryDirectory', return_value=contextlib.nullcontext('/stub/binaries')))
             stack.enter_context(patch.object(integration.subprocess, 'Popen', side_effect=popen))
@@ -96,10 +100,22 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration.os, 'killpg', side_effect=killpg))
             stack.enter_context(contextlib.redirect_stdout(output))
             status = integration.main()
+        if not missing_tool and not create_failure:
+            self.assertLess(calls.index('Migration Up'), calls.index('Run RBAC bootstrap'))
+            self.assertLess(calls.index('Run RBAC bootstrap'), calls.index('Create run actor'))
         text = output.getvalue()
         for secret in (connection, user, 'private_password', 'private error'):
             self.assertNotIn(secret, text)
         return status, text, statements, processes
+
+    def test_bootstrap_precedes_actor_writes_and_category_actor_remains_unprivileged(self):
+        status, _, statements, _ = self.exercise()
+        self.assertEqual(status, 0)
+        category = next(s for s in statements if "INSERT INTO roles(name) VALUES ('acceptance')" in s)
+        self.assertIn('ON CONFLICT (name) DO NOTHING', category)
+        self.assertNotIn('role_permissions', category)
+        self.assertTrue(any("SELECT count(*) FROM role_permissions" in s for s in statements))
+        self.assertTrue(any("INSERT INTO roles(name,is_system) VALUES ('developer',true)" in s for s in statements))
 
     def test_success_retains_reporter_counts_and_cleanup(self):
         status, text, _, _ = self.exercise()

@@ -50,5 +50,6 @@ export const NAMESPACES = [
     'settings',
     'errors',
     'auth',
+    'users',
     'widgets',
 ] as const

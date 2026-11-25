@@ -323,3 +323,30 @@ C1-C6 unit evidence is `authorization.test.tsx`, `session.test.tsx`, `token.test
 transport tests; fixture evidence adds A01 and guest/denied/grant/revoke. C7 requires the
 actual real suite; C8 requires all gate results, configured Backend regressions and this
 prerequisite/cleanup evidence. Build/fixture success or skipped DB tests never satisfy C7.
+
+## A03.2 Users
+
+`/users` and `/users/:id` require `users.read`; `/users/new` requires `users.manage`.
+The Users menu is permission filtered. Helpers under `src/features/users/api.ts` consume
+[User administration](../docs/user-administration.md) and [RBAC](../docs/rbac.md).
+Every protected request carries its permission context. PATCH checks each supplied field;
+role replacement sends the entire assignment UUID set, including assignments absent from
+the picker. The DTO `management_protected` controls protected writes, independently of
+assignment-read authority. Self email/password/status/role changes remain forbidden.
+
+A previously authorized same-user/same-route permission subtree remains mounted hidden/inert
+during revalidation. Users loaders pause and dialogs unmount while authority is unverified;
+mutation guards and transport refuse new dispatch. Verified restoration retains failed
+drafts without mutation replay; denial, navigation or session/identity changes discard them.
+Self-revoke requires actual HTTP 204 (`expectedStatus`); the captured identity generation
+clears local authority synchronously and fences obsolete snapshots and late old revocations.
+Passwords and credentials remain in memory, never browser storage or evidence artifacts.
+
+The real harness synchronizes full RBAC with the existing bootstrap only after migrations
+and verified run-schema preflight, before API/writers. It preserves the original category
+actor/custom role with zero initial grants and uses separate run-owned admin, developer and
+sole-admin actors. It never provisions a database/role/server installation or bootstraps dev/prod.
+Real Chromium artifacts stay disabled; cleanup stops owned processes before schema removal.
+Fast tests stub all Python harness side effects. Final QA must run the fixture and real suites
+sequentially with Backend database regressions and retain sanitized counts/cleanup evidence.
+See [C1–C6 hand-off](../docs/a03-2-qa-handoff.md); implementation is awaiting QA.
