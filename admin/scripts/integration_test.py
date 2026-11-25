@@ -10,7 +10,7 @@ import integration
 
 class ReportingTests(unittest.TestCase):
     def exercise(self, browser_status=0, missing_tool=False, orphan_pid=None,
-                 drop_failure=False, create_failure=False, roles_invariant_failure=False, browser_counts=None, phase='roles', report_failure=False):
+                 drop_failure=False, create_failure=False, roles_invariant_failure=False, browser_counts=None, phase='roles', report_failure=False, chromium_path=None):
         schema = 'admin_acceptance_' + 'a' * 24
         user = 'private_operator'
         statements = []
@@ -37,6 +37,8 @@ class ReportingTests(unittest.TestCase):
 
         def popen(*_args, **kwargs):
             self.assertTrue(kwargs['start_new_session'])
+            if chromium_path is not None:
+                self.assertEqual(kwargs['env']['ADMIN_CHROMIUM_EXECUTABLE_PATH'], chromium_path)
             process = Process([101, 202, 303][len(processes)])
             processes.append(process)
             return process
@@ -48,6 +50,11 @@ class ReportingTests(unittest.TestCase):
 
         def run(_args, _env, label, cwd=None, input=None):
             calls.append(label)
+            if chromium_path is not None:
+                self.assertEqual(_env['ADMIN_CHROMIUM_EXECUTABLE_PATH'], chromium_path)
+                self.assertNotEqual(label, 'Chromium prerequisite')
+                if label == 'Chromium runtime prerequisite':
+                    self.assertEqual(_args, [chromium_path, '--version'])
             if label == 'Chromium prerequisite':
                 return '/stub/chromium'
             if input is None:
@@ -95,6 +102,8 @@ class ReportingTests(unittest.TestCase):
 
         connection = f'postgresql://{user}:private_password@127.0.0.1:5432/golang_core_test?sslmode=disable'
         env = {'IDENTITY_TEST_DATABASE_URL': connection, 'ADMIN_INTEGRATION_DB_USER': user}
+        if chromium_path is not None:
+            env['ADMIN_CHROMIUM_EXECUTABLE_PATH'] = chromium_path
         response = MagicMock()
         response.__enter__.return_value.status = 200
         opener = MagicMock()
@@ -106,6 +115,8 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration.shutil, 'which', return_value=None if missing_tool else '/stub/tool'))
             stack.enter_context(patch.object(integration.socket, 'socket'))
             stack.enter_context(patch.object(integration, 'run', side_effect=run))
+            stack.enter_context(patch.object(integration.os.path, 'isfile', return_value=True))
+            stack.enter_context(patch.object(integration.os, 'access', return_value=True))
             stack.enter_context(patch.object(integration, 'create_user', side_effect=lambda *_: calls.append('Create run actor')))
             stack.enter_context(patch.object(integration, 'owned_listener'))
             stack.enter_context(patch.object(integration.tempfile, 'TemporaryDirectory', return_value=contextlib.nullcontext('/stub/binaries')))
@@ -134,6 +145,13 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn('role_permissions', category)
         self.assertTrue(any("SELECT count(*) FROM role_permissions" in s for s in statements))
         self.assertTrue(any("INSERT INTO roles(name,is_system) VALUES ('developer',true)" in s for s in statements))
+
+    def test_chromium_override_reaches_both_phase_preflights_and_children(self):
+        for phase in ('session-users', 'roles'):
+            with self.subTest(phase=phase):
+                status, _, _, processes = self.exercise(phase=phase, chromium_path='/stub/approved chromium')
+                self.assertEqual(status, 0)
+                self.assertEqual(len(processes), 3)
 
     def test_roles_fixtures_preserve_users_and_initial_admin_invariants(self):
         status, text, statements, _ = self.exercise()
@@ -236,6 +254,45 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('BLOCKED SQL failed', text)
         self.assertIn('orphan schema', text)
         self.assertNotIn('unconfirmed owned child', text)
+
+
+class ChromiumTests(unittest.TestCase):
+    def test_override_survives_sanitized_discovery_without_secret_environment(self):
+        env = {'ADMIN_CHROMIUM_EXECUTABLE_PATH': '/stub/approved chromium',
+               'DATABASE_URL': 'private', 'NODE_OPTIONS': 'private'}
+        with patch.dict(integration.os.environ, env, clear=True), \
+                patch.object(integration, 'run', return_value='{}') as run, \
+                patch.object(integration, 'report_cases', return_value={}), \
+                patch.object(integration, 'partition_cases', return_value=[]) as partition, \
+                patch.object(integration.Path, 'is_dir', return_value=True):
+            self.assertEqual(integration.discover_phases(), [])
+        self.assertEqual(run.call_args.args[1], {'ADMIN_CHROMIUM_EXECUTABLE_PATH': env['ADMIN_CHROMIUM_EXECUTABLE_PATH']})
+        partition.assert_called_once()
+
+    def test_selected_path_is_checked_and_versioned_for_override_and_default(self):
+        for override in (None, '/stub/approved chromium'):
+            env = {} if override is None else {'ADMIN_CHROMIUM_EXECUTABLE_PATH': override}
+            selected = override or '/stub/bundled'
+            with self.subTest(override=override), \
+                    patch.object(integration, 'run', return_value='/stub/bundled') as run, \
+                    patch.object(integration.os.path, 'isfile', return_value=True) as isfile, \
+                    patch.object(integration.os, 'access', return_value=True) as access:
+                integration.chromium_preflight(env)
+                isfile.assert_called_once_with(selected)
+                access.assert_called_once_with(selected, integration.os.X_OK)
+                self.assertEqual(run.call_args.args, ([selected, '--version'], env, 'Chromium runtime prerequisite'))
+                self.assertEqual(run.call_count, 2 if override is None else 1)
+
+    def test_invalid_override_blocks_without_bundled_fallback_or_version_call(self):
+        for path, exists, executable in (('/stub/missing', False, False),
+                                         ('/stub/nonexecutable', True, False), ('', False, False)):
+            with self.subTest(path=path), \
+                    patch.object(integration, 'run') as run, \
+                    patch.object(integration.os.path, 'isfile', return_value=exists), \
+                    patch.object(integration.os, 'access', return_value=executable):
+                with self.assertRaisesRegex(integration.Blocked, 'Selected Chromium executable missing or not executable'):
+                    integration.chromium_preflight({'ADMIN_CHROMIUM_EXECUTABLE_PATH': path})
+                run.assert_not_called()
 
 
 class PhaseTests(unittest.TestCase):

@@ -137,9 +137,27 @@ def partition_cases(cases, phases=PHASE_FILES):
             for name, files in phases]
 
 
+def child_environment():
+    return {k: v for k, v in os.environ.items()
+            if k in ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'CI', 'SystemRoot',
+                     'ADMIN_CHROMIUM_EXECUTABLE_PATH')}
+
+
+def chromium_preflight(env):
+    if 'ADMIN_CHROMIUM_EXECUTABLE_PATH' in env:
+        executable = env['ADMIN_CHROMIUM_EXECUTABLE_PATH']
+    else:
+        executable = run(['node', '--input-type=module', '-e',
+                          "import {chromium} from '@playwright/test'; console.log(chromium.executablePath())"],
+                         env, 'Chromium prerequisite')
+    require(os.path.isfile(executable) and os.access(executable, os.X_OK),
+            'Selected Chromium executable missing or not executable')
+    run([executable, '--version'], env, 'Chromium runtime prerequisite')
+
+
 def discover_phases():
     require((ADMIN / 'node_modules').is_dir(), 'Existing admin/node_modules required')
-    env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'CI', 'SystemRoot')}
+    env = child_environment()
     output = run([str(ADMIN / 'node_modules/.bin/playwright'), 'test', '--config',
                   'playwright.integration.config.ts', '--list', '--reporter=json'], env, 'Configured Playwright discovery')
     return partition_cases(report_cases(json.loads(output), discovery=True))
@@ -203,8 +221,7 @@ def run_phase(phase, files, expected):
         for tool in ('go', 'goose', 'psql', 'node', 'lsof'):
             require(shutil.which(tool), 'Required tool missing: ' + tool)
         require((ADMIN / 'node_modules').is_dir(), 'Existing admin/node_modules required')
-        env = {k: v for k, v in os.environ.items()
-               if k in ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'CI', 'SystemRoot')}
+        env = child_environment()
         env.update(GOENV='off', GOTOOLCHAIN='local', PGHOST=str(address), PGPORT=str(db_port),
                    PGDATABASE='golang_core_test', PGUSER=user, PGCONNECT_TIMEOUT='3',
                    PGSSLMODE=options.get('sslmode', 'disable'), PGSERVICEFILE=os.devnull,
@@ -212,9 +229,7 @@ def run_phase(phase, files, expected):
         password = urllib.parse.unquote(url.password) if url.password is not None else os.environ.get('PGPASSWORD', '')
         if password:
             env['PGPASSWORD'] = password
-        chromium = run(['node', '--input-type=module', '-e',
-             "import {chromium} from '@playwright/test'; import {accessSync,constants} from 'node:fs'; const p=chromium.executablePath(); accessSync(p,constants.X_OK); console.log(p)"], env, 'Chromium prerequisite')
-        run([chromium, '--version'], env, 'Chromium runtime prerequisite')
+        chromium_preflight(env)
         run(['go', 'version'], env, 'Go prerequisite', BACKEND)
         run(['goose', '-version'], env, 'Goose prerequisite')
         for number in (api_port, web_port):
