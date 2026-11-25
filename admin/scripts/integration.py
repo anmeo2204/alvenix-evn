@@ -190,6 +190,7 @@ def run_phase(phase, files, expected):
     result_code = 2
     env = {}
     sql = None
+    checkpoint = 'preflight'
     def stop_signal(_number, _frame):
         raise Blocked('Interrupted; cleaning owned resources')
     signal.signal(signal.SIGTERM, stop_signal)
@@ -252,6 +253,7 @@ def run_phase(phase, files, expected):
         # All prerequisites above are read-only. Only generated identifiers enter SQL below.
         # A failed SQL invocation may still have created the schema before losing its response.
         schema_created = True
+        checkpoint = 'schema-and-migrations'
         sql('CREATE SCHEMA ' + schema)
         env['PGOPTIONS'] = '-csearch_path=' + schema
         def verify_schema():
@@ -283,12 +285,14 @@ def run_phase(phase, files, expected):
                     "('users','sessions','roles','permissions','user_roles','role_permissions','categories')") == '7',
                 'Required migrated tables missing')
         with tempfile.TemporaryDirectory(prefix='admin-acceptance-') as temp:
+            checkpoint = 'build-and-bootstrap'
             binaries = Path(temp)
             for name in ('api', 'create-user', 'rbac-bootstrap'):
                 run(['go', 'build', '-o', str(binaries / name), './cmd/' + name], env, 'Build ' + name, BACKEND)
             # Sync only the verified run schema, before starting any API/writer.
             run([str(binaries / 'rbac-bootstrap')], env, 'Run RBAC bootstrap', BACKEND)
             email = schema + '@example.test'
+            checkpoint = 'shared-actors'
             secret = secrets.token_urlsafe(24)
             create_user(binaries / 'create-user', env, email, secret)
             require(sql("SELECT count(*) FROM users WHERE email='" + email + "'") == '1', 'Run account readback failed')
@@ -309,31 +313,37 @@ def run_phase(phase, files, expected):
                 "(u.email IN ('" + env['ADMIN_USERS_ADMIN_EMAIL'] + "','" + env['ADMIN_USERS_SOLE_EMAIL'] + "') AND r.name='admin') OR "
                 "(u.email='" + env['ADMIN_USERS_DEVELOPER_EMAIL'] + "' AND r.name='developer')")
             if phase == 'roles':
+                checkpoint = 'roles-users-snapshot'
                 users_snapshot_query = ("SELECT coalesce(json_agg(x ORDER BY x.id)::text,'[]') FROM "
                                         "(SELECT u.id,u.email,array_agg(ur.role_id ORDER BY ur.role_id) AS assignments "
                                         "FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.email IN ('" +
                                         "','".join(env['ADMIN_USERS_' + a + '_EMAIL'] for a in ('ADMIN', 'DEVELOPER', 'SOLE')) +
                                         "') GROUP BY u.id,u.email) x /* roles_users_snapshot */")
                 users_snapshot = sql(users_snapshot_query)
+                checkpoint = 'roles-admin-snapshot'
                 admin_snapshot_query = "SELECT id::text || ':' || is_system::text FROM roles WHERE name='admin' /* roles_admin_snapshot */"
                 admin_snapshot = sql(admin_snapshot_query)
                 # Dedicated Roles actors never share Users lifecycle mutations or system-admin counts.
                 for actor in ('MANAGER', 'TARGET', 'DEVELOPER'):
+                    checkpoint = 'roles-actor-' + actor.lower()
                     actor_email = schema + '-roles-' + actor.lower() + '@example.test'
                     actor_secret = secrets.token_urlsafe(24)
                     create_user(binaries / 'create-user', env, actor_email, actor_secret)
                     env['ADMIN_ROLES_' + actor + '_EMAIL'] = actor_email
                     env['ADMIN_ROLES_' + actor + '_PASSWORD'] = actor_secret
+                checkpoint = 'roles-legacy-developer'
                 require(sql("WITH changed AS (UPDATE roles SET name='DeVeLoPeR', is_system=false WHERE name='developer' RETURNING id) "
                             "SELECT count(*) FROM changed") == '1', 'Legacy developer update must affect exactly one role')
                 sql("INSERT INTO user_roles SELECT u.id,r.id FROM users u CROSS JOIN roles r WHERE "
                     "(u.email='" + env['ADMIN_ROLES_DEVELOPER_EMAIL'] + "' AND lower(r.name)='developer')")
                 # Legacy privileged fixture role: API forbids adding protected mappings.
+                checkpoint = 'roles-manager-mapping'
                 sql("INSERT INTO roles(name) VALUES ('roles-acceptance-manager'); "
                     "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r CROSS JOIN permissions p "
                     "WHERE r.name='roles-acceptance-manager' AND p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage'); "
                     "INSERT INTO user_roles SELECT u.id,r.id FROM users u CROSS JOIN roles r "
                     "WHERE u.email='" + env['ADMIN_ROLES_MANAGER_EMAIL'] + "' AND r.name='roles-acceptance-manager'")
+                checkpoint = 'roles-invariant-readbacks'
                 require(sql(users_snapshot_query) == users_snapshot and bool(users_snapshot), 'Users actor IDs or assignments changed')
                 require(sql(admin_snapshot_query) == admin_snapshot and bool(admin_snapshot), 'System admin identity changed')
                 require(sql("SELECT count(*)::text || ':' || bool_or(is_system)::text FROM roles WHERE lower(name)='developer'") == '1:false',
@@ -352,6 +362,7 @@ def run_phase(phase, files, expected):
                 require(sql("SELECT count(*) FROM user_roles ur JOIN users u ON u.id=ur.user_id JOIN roles r ON r.id=ur.role_id "
                             "WHERE u.email LIKE '" + schema + "-roles-%' AND r.name='admin' AND r.is_system") == '0', 'Roles actors must not hold system admin')
                 print('Roles fixture invariants: PASS (Users IDs/assignments, developer, manager, zero-grant target, two active admins)')
+            checkpoint = 'category-invariant-and-servers'
             require(sql("SELECT count(*) FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE name='acceptance')") == '0',
                     'Original category actor must start with zero grants')
             api = subprocess.Popen([str(binaries / 'api')], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -384,6 +395,7 @@ def run_phase(phase, files, expected):
             processes.append(browser)
             counts['unexecuted'] = 0
             counts['unobserved'] = len(expected)
+            checkpoint = 'browser-execution'
             result_code = browser.wait(timeout=300)
             try:
                 counts = read_browser_report(report_path, expected)
@@ -401,8 +413,13 @@ def run_phase(phase, files, expected):
     except Blocked as error:
         print('BLOCKED ' + str(error), flush=True)
         result_code = 2
-    except Exception:
-        print('BLOCKED integration runtime failure (details hidden)', flush=True)
+    except Exception as error:
+        # Only fixed checkpoints and allowlisted class names; never exception text/args.
+        kind = type(error).__name__
+        if kind not in ('OSError', 'TimeoutExpired', 'ValueError', 'TypeError', 'KeyError',
+                        'NameError', 'RuntimeError', 'FileNotFoundError', 'PermissionError'):
+            kind = 'Exception'
+        print(f'BLOCKED integration runtime failure at {checkpoint} ({kind}; details hidden)', flush=True)
         result_code = 2
     finally:
         # Restore signal defaults so a second signal cannot interrupt ordered teardown.

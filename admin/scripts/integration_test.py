@@ -10,7 +10,7 @@ import integration
 
 class ReportingTests(unittest.TestCase):
     def exercise(self, browser_status=0, missing_tool=False, orphan_pid=None,
-                 drop_failure=False, create_failure=False, roles_invariant_failure=False, browser_counts=None, phase='roles', report_failure=False, chromium_path=None):
+                 drop_failure=False, create_failure=False, roles_invariant_failure=False, browser_counts=None, phase='roles', report_failure=False, chromium_path=None, runtime_failure=None):
         schema = 'admin_acceptance_' + 'a' * 24
         user = 'private_operator'
         statements = []
@@ -65,10 +65,14 @@ class ReportingTests(unittest.TestCase):
             if input.startswith('DROP SCHEMA') and drop_failure:
                 raise integration.Blocked('SQL failed (output hidden)')
             if 'roles_users_snapshot' in input:
+                if runtime_failure == 'snapshot':
+                    raise ValueError('private error ' + connection)
                 return 'users-ids-and-assignments'
             if 'roles_admin_snapshot' in input:
                 return 'system-admin-id:true'
             if input.startswith('WITH changed AS'):
+                if runtime_failure == 'legacy':
+                    raise TypeError('private error ' + connection)
                 return '0' if roles_invariant_failure else '1'
             if 'bool_or(is_system)' in input:
                 return '1:false'
@@ -100,6 +104,11 @@ class ReportingTests(unittest.TestCase):
                 return '0'
             return ''
 
+        def create_actor(_binary, _env, email, _password):
+            calls.append('Create run actor')
+            if runtime_failure == 'actor' and '-roles-manager@' in email:
+                raise OSError('private error ' + connection)
+
         connection = f'postgresql://{user}:private_password@127.0.0.1:5432/golang_core_test?sslmode=disable'
         env = {'IDENTITY_TEST_DATABASE_URL': connection, 'ADMIN_INTEGRATION_DB_USER': user}
         if chromium_path is not None:
@@ -117,7 +126,7 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration, 'run', side_effect=run))
             stack.enter_context(patch.object(integration.os.path, 'isfile', return_value=True))
             stack.enter_context(patch.object(integration.os, 'access', return_value=True))
-            stack.enter_context(patch.object(integration, 'create_user', side_effect=lambda *_: calls.append('Create run actor')))
+            stack.enter_context(patch.object(integration, 'create_user', side_effect=create_actor))
             stack.enter_context(patch.object(integration, 'owned_listener'))
             stack.enter_context(patch.object(integration.tempfile, 'TemporaryDirectory', return_value=contextlib.nullcontext('/stub/binaries')))
             stack.enter_context(patch.object(integration.subprocess, 'Popen', side_effect=popen))
@@ -175,6 +184,19 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('Legacy developer update must affect exactly one role', text)
         self.assertEqual(processes, [])
         self.assertTrue(any(s.startswith('DROP SCHEMA') for s in statements))
+
+    def test_roles_runtime_diagnostics_are_bounded_secret_safe_and_preserve_cleanup(self):
+        for failure, checkpoint, kind in (('snapshot', 'roles-users-snapshot', 'ValueError'),
+                                           ('actor', 'roles-actor-manager', 'OSError'),
+                                           ('legacy', 'roles-legacy-developer', 'TypeError')):
+            with self.subTest(failure=failure):
+                status, text, statements, processes = self.exercise(runtime_failure=failure)
+                self.assertEqual(status, 2)
+                self.assertIn(f'runtime failure at {checkpoint} ({kind}; details hidden)', text)
+                self.assertIn('unexecuted=1', text)
+                self.assertIn('Cleanup: PASS', text)
+                self.assertEqual(processes, [])
+                self.assertTrue(any(s.startswith('DROP SCHEMA') for s in statements))
 
     def test_existing_phase_retains_original_fixtures_only(self):
         status, text, statements, _ = self.exercise(phase='session-users')
