@@ -12,6 +12,7 @@ import {usePermission} from '@/features/identity/PermissionGate'
 import {apiRequest, ApiError, classifyForbidden} from '@/lib/api'
 import {LayoutProvider} from '@/context/LayoutContext'
 import {appRoutes} from '@/routes'
+import {menu} from '@/data/menu'
 import '@/i18n'
 
 function Categories() {
@@ -84,7 +85,10 @@ function Shell() {
         <>
             <p>Identity: {auth.user?.email}</p>
             <Link to="/">Home</Link>
-            {sections.flatMap((s) =>
+            {[
+                ...filterMenu(menu, can).map((s) => ({...s, items: s.items.filter((i) => i.to !== '/')})),
+                ...sections,
+            ].flatMap((s) =>
                 s.items.map((i) => (
                     <Link key={i.key} to={i.to!}>
                         {i.label}
