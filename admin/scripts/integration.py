@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Final-QA only: isolated Admin/Go/Postgres/Chromium acceptance, no API mocks."""
+import errno
 import ipaddress
 import json
 import os
@@ -79,6 +80,15 @@ def owned_listener(pid, port_number, env):
                   '-sTCP:LISTEN', '-Fn'], env, 'Owned listener check')
     require('n127.0.0.1:' + str(port_number) in output,
             'Expected owned loopback listener missing')
+
+
+def probe_port(number):
+    with socket.socket() as listener:
+        # Match server restart semantics: closed connections may remain in TIME_WAIT.
+        # No SO_REUSEPORT: an active listener must still prevent bind/listen.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', number))
+        listener.listen(1)
 
 
 # Explicit phase assignment: new configured specs require a reviewed assignment.
@@ -230,15 +240,20 @@ def run_phase(phase, files, expected):
         password = urllib.parse.unquote(url.password) if url.password is not None else os.environ.get('PGPASSWORD', '')
         if password:
             env['PGPASSWORD'] = password
+        checkpoint = 'chromium-preflight'
         chromium_preflight(env)
+        checkpoint = 'go-version'
         run(['go', 'version'], env, 'Go prerequisite', BACKEND)
+        checkpoint = 'goose-version'
         run(['goose', '-version'], env, 'Goose prerequisite')
-        for number in (api_port, web_port):
-            with socket.socket() as listener:
-                listener.bind(('127.0.0.1', number))
+        checkpoint = 'api-port-probe'
+        probe_port(api_port)
+        checkpoint = 'web-port-probe'
+        probe_port(web_port)
         def execute(statement):
             return run(['psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], env, 'SQL', input=statement)
         sql = execute
+        checkpoint = 'database-identity-readonly'
         actual = json.loads(sql("SELECT json_build_object('database',current_database(),'user',current_user,"
             "'session_user',session_user,'server',inet_server_addr(),'client',inet_client_addr(),"
             "'port',inet_server_port(),'recovery',pg_is_in_recovery(),"
@@ -419,7 +434,9 @@ def run_phase(phase, files, expected):
         if kind not in ('OSError', 'TimeoutExpired', 'ValueError', 'TypeError', 'KeyError',
                         'NameError', 'RuntimeError', 'FileNotFoundError', 'PermissionError'):
             kind = 'Exception'
-        print(f'BLOCKED integration runtime failure at {checkpoint} ({kind}; details hidden)', flush=True)
+        code = error.errno if isinstance(error, OSError) else None
+        detail = f'; errno={code} {errno.errorcode[code]}' if type(code) is int and code in errno.errorcode else ''
+        print(f'BLOCKED integration runtime failure at {checkpoint} ({kind}{detail}; details hidden)', flush=True)
         result_code = 2
     finally:
         # Restore signal defaults so a second signal cannot interrupt ordered teardown.

@@ -1,7 +1,9 @@
-"""Runner reporting tests only; all subprocess, network, signal and socket effects are stubbed."""
+"""Runner tests: stubbed stacks and isolated ephemeral loopback socket probes only."""
 import contextlib
+import errno
 import io
 import json
+import socket
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -122,7 +124,10 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(patch.object(integration.signal, 'signal'))
             stack.enter_context(patch.object(integration.secrets, 'token_hex', return_value='a' * 24))
             stack.enter_context(patch.object(integration.shutil, 'which', return_value=None if missing_tool else '/stub/tool'))
-            stack.enter_context(patch.object(integration.socket, 'socket'))
+            fake_socket = stack.enter_context(patch.object(integration.socket, 'socket'))
+            if runtime_failure == 'api-port':
+                fake_socket.return_value.__enter__.return_value.bind.side_effect = OSError(
+                    errno.EADDRINUSE, 'private error ' + connection)
             stack.enter_context(patch.object(integration, 'run', side_effect=run))
             stack.enter_context(patch.object(integration.os.path, 'isfile', return_value=True))
             stack.enter_context(patch.object(integration.os, 'access', return_value=True))
@@ -138,7 +143,7 @@ class ReportingTests(unittest.TestCase):
             stack.enter_context(contextlib.redirect_stdout(output))
             result = integration.run_phase(phase, ('roles.spec.ts',), {'test-id': {'file': 'roles.spec.ts'}})
             status = result['exit']
-        if not missing_tool and not create_failure:
+        if not missing_tool and not create_failure and runtime_failure != 'api-port':
             self.assertLess(calls.index('Migration Up'), calls.index('Run RBAC bootstrap'))
             self.assertLess(calls.index('Run RBAC bootstrap'), calls.index('Create run actor'))
         text = output.getvalue()
@@ -197,6 +202,15 @@ class ReportingTests(unittest.TestCase):
                 self.assertIn('Cleanup: PASS', text)
                 self.assertEqual(processes, [])
                 self.assertTrue(any(s.startswith('DROP SCHEMA') for s in statements))
+
+    def test_busy_port_reports_safe_errno_before_database_or_servers(self):
+        status, text, statements, processes = self.exercise(runtime_failure='api-port')
+        self.assertEqual(status, 2)
+        self.assertIn(f'at api-port-probe (OSError; errno={errno.EADDRINUSE} EADDRINUSE; details hidden)', text)
+        self.assertIn('unexecuted=1', text)
+        self.assertIn('Cleanup: PASS', text)
+        self.assertEqual(statements, [])
+        self.assertEqual(processes, [])
 
     def test_existing_phase_retains_original_fixtures_only(self):
         status, text, statements, _ = self.exercise(phase='session-users')
@@ -276,6 +290,37 @@ class ReportingTests(unittest.TestCase):
         self.assertIn('BLOCKED SQL failed', text)
         self.assertIn('orphan schema', text)
         self.assertNotIn('unconfirmed owned child', text)
+
+
+class PortProbeTests(unittest.TestCase):
+    def test_closed_server_connection_does_not_block_next_phase_probe(self):
+        with socket.socket() as server, socket.socket() as client:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(('127.0.0.1', 0))
+            address = server.getsockname()
+            server.listen(1)
+            client.settimeout(2)
+            client.connect(address)
+            accepted, _ = server.accept()
+            accepted.close()  # Server actively closes, leaving its connection in TIME_WAIT.
+            self.assertEqual(client.recv(1), b'')
+        with socket.socket() as old_probe:
+            with self.assertRaises(OSError) as raised:
+                old_probe.bind(address)
+            self.assertEqual(raised.exception.errno, errno.EADDRINUSE)
+        integration.probe_port(address[1])
+        integration.probe_port(address[1])
+
+    def test_active_listener_still_blocks_probe_with_and_without_reuseaddr(self):
+        for reuse in (False, True):
+            with self.subTest(reuse=reuse), socket.socket() as server:
+                if reuse:
+                    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                server.bind(('127.0.0.1', 0))
+                server.listen(1)
+                with self.assertRaises(OSError) as raised:
+                    integration.probe_port(server.getsockname()[1])
+                self.assertEqual(raised.exception.errno, errno.EADDRINUSE)
 
 
 class ChromiumTests(unittest.TestCase):
