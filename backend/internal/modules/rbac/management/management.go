@@ -46,6 +46,7 @@ type PermissionItem struct {
 // rbac.Repository.InTx because one PostgreSQL type implements both.
 type Repository interface {
 	InManagementTx(ctx context.Context, fn func(Tx) error) error
+	InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(Tx) error) error
 }
 
 // Tx is the set of operations the service needs inside one transaction. Ids
@@ -79,12 +80,12 @@ type Tx interface {
 	ReplaceRolePermissions(ctx context.Context, roleID string, names []string) error
 
 	// LockAdminRole locks the system admin role FOR UPDATE and returns its id,
-	// or "" when it does not exist. Every user-role mutation takes this lock
+	// or a configuration conflict when it does not exist. Every mutation takes this lock
 	// first, which serializes the last-admin check.
 	LockAdminRole(ctx context.Context) (adminID string, err error)
-	// LockUser locks the user FOR SHARE, or returns ErrUserNotFound.
+	// LockUser locks the user FOR UPDATE, or returns ErrUserNotFound.
 	LockUser(ctx context.Context, id string) error
-	// LockRoles locks the existing roles among ids FOR SHARE and returns how
+	// LockRoles locks the existing roles among ids FOR UPDATE and returns how
 	// many exist.
 	LockRoles(ctx context.Context, ids []string) (found int, err error)
 	// HasPermission reports whether the user holds the permission through any

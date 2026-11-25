@@ -299,3 +299,11 @@ type failingRepo struct{ err error }
 func (f failingRepo) InManagementTx(context.Context, func(Tx) error) error { return f.err }
 
 var errDriver = errors.New("SECRET-DRIVER-TEXT select password_hash from users")
+
+func (db *fakeDB) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(Tx) error) error {
+	return db.InManagementTx(ctx, fn)
+}
+
+func (f failingRepo) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(Tx) error) error {
+	return f.err
+}

@@ -71,3 +71,7 @@ Mỗi lần gọi đọc quyền hiện hành bằng `AuthorizationService.HasPe
 Role có tên `developer` không phân biệt hoa/thường được mọi quyền trong catalog kể cả khi không có mapping; không có role-name bypass khác và không trả quyền ngoài catalog.
 Session thiếu, sai hoặc hết hạn trả 401; lỗi đọc identity/quyền trả 500 `INTERNAL_ERROR` với thông báo `Internal server error`, không trả snapshot một phần.
 Login vẫn chỉ trả user và CSRF token; logout, cookie và middleware giữ nguyên contract.
+
+## A03.1 user administration
+
+See [User administration API, lifecycle and deployment](user-administration.md) for the dedicated six-field DTO, routes, permissions, generation migration, shared writer locking and final-QA hand-off. Auth/me user fields remain unchanged.

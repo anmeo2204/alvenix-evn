@@ -44,6 +44,16 @@ func TestPostgresIntegration(t *testing.T) {
 	if err = admin.Ping(ctx); err != nil {
 		t.Fatal("test database connection failed (details hidden)")
 	}
+
+	var actualDB, server, client, account, sessionAccount string
+	var actualPort int
+	var canCreate, recovery, readOnly bool
+	if err = admin.QueryRow(ctx, `SELECT current_database(),host(inet_server_addr()),host(inet_client_addr()),inet_server_port(),current_user,session_user,has_database_privilege(current_user,current_database(),'CREATE'),pg_is_in_recovery(),current_setting('transaction_read_only')='on'`).Scan(&actualDB, &server, &client, &actualPort, &account, &sessionAccount, &canCreate, &recovery, &readOnly); err != nil {
+		t.Fatal("cannot verify actual test connection (details hidden)")
+	}
+	if actualDB != "golang_core_test" || !local(server) || !local(client) || actualPort != int(cfg.ConnConfig.Port) || account != cfg.ConnConfig.User || sessionAccount != account || !canCreate || recovery || readOnly {
+		t.Fatal("actual test connection identity or schema rights refused")
+	}
 	schema := pgx.Identifier{"identity_test_" + strings.ToLower(rand.Text())}.Sanitize()
 	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal("test schema creation failed")
@@ -72,6 +82,14 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if _, err = pool.Exec(ctx, strings.Replace(up, "-- +goose Up", "", 1)); err != nil {
 		t.Fatal("migration Up failed (details hidden)")
+	}
+	rawGeneration, err := os.ReadFile("../../../../migrations/20261125000100_auth_generation.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generationUp, _, _ := strings.Cut(string(rawGeneration), "-- +goose Down")
+	if _, err = pool.Exec(ctx, generationUp); err != nil {
+		t.Fatal("generation migration failed")
 	}
 	repo := New(pool)
 	service := identity.NewService(repo, time.Hour)

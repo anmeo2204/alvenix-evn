@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/shared/apperror"
 )
@@ -84,7 +85,7 @@ func (s *Service) CreateRole(ctx context.Context, in RoleInput) (Role, error) {
 		return Role{}, nameConflict(nil)
 	}
 	var out Role
-	err := s.repo.InManagementTx(ctx, func(tx Tx) error {
+	err := s.repo.InMutationTx(ctx, "", []rbac.Permission{rbac.RolesManage}, func(tx Tx) error {
 		id, err := tx.InsertRole(ctx, name, description)
 		if err != nil {
 			return err
@@ -122,7 +123,7 @@ func (s *Service) UpdateRole(ctx context.Context, id string, in RoleInput) (Role
 		return Role{}, invalid(fields)
 	}
 	var out Role
-	err = s.repo.InManagementTx(ctx, func(tx Tx) error {
+	err = s.repo.InMutationTx(ctx, "", []rbac.Permission{rbac.RolesManage}, func(tx Tx) error {
 		if err := lockCustomRole(ctx, tx, id, "System roles cannot be modified"); err != nil {
 			return err
 		}
@@ -147,7 +148,7 @@ func (s *Service) DeleteRole(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	err = s.repo.InManagementTx(ctx, func(tx Tx) error {
+	err = s.repo.InMutationTx(ctx, "", []rbac.Permission{rbac.RolesManage}, func(tx Tx) error {
 		if err := lockCustomRole(ctx, tx, id, "System roles cannot be deleted"); err != nil {
 			return err
 		}
@@ -169,6 +170,9 @@ func (s *Service) DeleteRole(ctx context.Context, id string) error {
 // ReplaceRolePermissions replaces the permissions of a custom role the actor
 // does not hold. An empty list is valid.
 func (s *Service) ReplaceRolePermissions(ctx context.Context, actorID, id string, permissions []string) (Role, error) {
+	if p, ok := identity.PrincipalFromContext(ctx); ok && !strings.EqualFold(p.User.ID, actorID) {
+		return Role{}, apperror.New(apperror.Forbidden, "Actor does not match session", nil)
+	}
 	id, err := NormalizeID(id)
 	if err != nil {
 		return Role{}, err
@@ -177,7 +181,7 @@ func (s *Service) ReplaceRolePermissions(ctx context.Context, actorID, id string
 		return Role{}, invalid(fields)
 	}
 	var out Role
-	err = s.repo.InManagementTx(ctx, func(tx Tx) error {
+	err = s.repo.InMutationTx(ctx, "", []rbac.Permission{rbac.RolesManage}, func(tx Tx) error {
 		if err := lockCustomRole(ctx, tx, id, "System roles cannot be modified"); err != nil {
 			return err
 		}
@@ -226,12 +230,13 @@ func (s *Service) UserRoles(ctx context.Context, userID string) ([]Role, error) 
 
 // ReplaceUserRoles replaces the roles of a user and returns the new list.
 //
-// Order in one transaction, with a fixed lock order: (1) the system admin role
-// FOR UPDATE, which serializes every user-role mutation; (2) the user FOR
-// SHARE; (3) the requested roles FOR SHARE; then the actor rule for the admin
-// role, the unknown-role check, the replacement, and last the check that an
-// active admin remains. Any failure rolls the transaction back.
+// The repository first locks system admin, then ordered actor/target users and
+// revalidates the exact principal session and live permissions. Requested roles
+// are locked in UUID order before replacement and the shared post-write invariant.
 func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, roleIDs []string) ([]Role, error) {
+	if p, ok := identity.PrincipalFromContext(ctx); ok && !strings.EqualFold(p.User.ID, actorID) {
+		return nil, apperror.New(apperror.Forbidden, "Actor does not match session", nil)
+	}
 	userID, err := NormalizeID(userID)
 	if err != nil {
 		return nil, err
@@ -246,10 +251,13 @@ func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, 
 		return nil, apperror.New(apperror.Forbidden, "You cannot change your own roles", nil)
 	}
 	var out []Role
-	err = s.repo.InManagementTx(ctx, func(tx Tx) error {
+	err = s.repo.InMutationTx(ctx, userID, []rbac.Permission{rbac.UsersRolesManage}, func(tx Tx) error {
 		adminID, err := tx.LockAdminRole(ctx)
 		if err != nil {
 			return err
+		}
+		if adminID == "" {
+			return apperror.New(apperror.Conflict, "Administration is not initialized", nil)
 		}
 		if err := tx.LockUser(ctx, userID); err != nil {
 			return err
@@ -271,6 +279,19 @@ func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, 
 		}
 		if found < len(ids) {
 			return invalid([]apperror.FieldError{{Field: "roles", Code: "exists"}})
+		}
+		roles, err := tx.ListRoles(ctx)
+		if err != nil {
+			return err
+		}
+		current, err := tx.UserRoles(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for _, role := range append(current, roles...) {
+			if strings.EqualFold(role.Name, rbac.RoleDeveloper) && (slices.Contains(ids, role.ID) || slices.ContainsFunc(current, func(r Role) bool { return r.ID == role.ID })) {
+				return apperror.New(apperror.Forbidden, "Developer accounts and roles cannot be managed", nil)
+			}
 		}
 		if err := tx.ReplaceUserRoles(ctx, userID, ids); err != nil {
 			return err
@@ -298,7 +319,11 @@ func lockCustomRole(ctx context.Context, tx Tx, id, forbiddenMessage string) err
 	if err != nil {
 		return err
 	}
-	if isSystem {
+	role, err := tx.RoleByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if isSystem || strings.EqualFold(role.Name, rbac.RoleDeveloper) {
 		return apperror.New(apperror.Forbidden, forbiddenMessage, nil)
 	}
 	return nil
@@ -359,7 +384,7 @@ func checkPermissions(permissions []string) []apperror.FieldError {
 		}
 		seen[name] = true
 		p := rbac.Permission(name)
-		if !rbac.IsCataloged(p) || p == rbac.RolesManage || p == rbac.UsersRolesManage {
+		if !rbac.IsCataloged(p) || p == rbac.RolesManage || p == rbac.UsersRolesManage || p == rbac.UsersManage || p == rbac.UsersCredentialsManage {
 			add("oneof")
 		}
 	}

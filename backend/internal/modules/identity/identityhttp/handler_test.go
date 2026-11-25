@@ -36,14 +36,14 @@ func (r *testRepo) UserByEmail(_ context.Context, email string) (identity.UserRe
 	}
 	return r.user, nil
 }
-func (r *testRepo) ReplaceSession(_ context.Context, s identity.Session, old *[32]byte) error {
+func (r *testRepo) ReplaceSession(_ context.Context, s *identity.Session, old *[32]byte) error {
 	if r.failure != nil {
 		return r.failure
 	}
 	if old != nil {
 		delete(r.sessions, *old)
 	}
-	r.sessions[s.TokenHash] = s
+	r.sessions[s.TokenHash] = *s
 	return nil
 }
 func (r *testRepo) SessionByHash(_ context.Context, h [32]byte) (identity.Session, error) {
@@ -336,5 +336,19 @@ func TestLimiterBoundAndExpiration(t *testing.T) {
 	now = now.Add(time.Minute)
 	if ok, _ := limiter.allow("three", 1); !ok || len(limiter.entries) != 1 {
 		t.Fatal("expired entries not swept")
+	}
+}
+
+type rejectedGeneration struct{ *testRepo }
+
+func (r rejectedGeneration) ReplaceSession(context.Context, *identity.Session, *[32]byte) error {
+	return identity.ErrNotFound
+}
+func TestLoginGenerationMismatchHasNoCookieOrDisclosure(t *testing.T) {
+	f := setup(t, false)
+	f.handler.service = identity.NewService(rejectedGeneration{f.repo}, time.Hour)
+	response := f.request("POST", "/api/v1/auth/login", `{"email":"user@example.com","password":"test-only password 123!"}`, "https://app.example.test", "", nil, "127.0.0.1")
+	if response.Code != 401 || len(response.Result().Cookies()) != 0 || strings.Contains(response.Body.String(), "generation") || len(f.repo.sessions) != 0 {
+		t.Fatalf("fenced login=%d %s", response.Code, response.Body.String())
 	}
 }

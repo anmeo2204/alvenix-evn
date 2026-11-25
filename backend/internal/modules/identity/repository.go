@@ -16,24 +16,27 @@ type User struct {
 
 type UserRecord struct {
 	User
-	PasswordHash string `json:"-"`
-	Active       bool   `json:"-"`
+	AuthGeneration int64  `json:"-"`
+	PasswordHash   string `json:"-"`
+	Active         bool   `json:"-"`
 }
 
 type Session struct {
-	TokenHash [32]byte
-	User      User
-	Active    bool
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	CSRFToken string
+	AuthGeneration int64 `json:"-"`
+	TokenHash      [32]byte
+	User           User
+	Active         bool
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	CSRFToken      string
 }
 
 type Repository interface {
 	CreateUser(context.Context, UserRecord) error
 	UserByEmail(context.Context, string) (UserRecord, error)
-	// ReplaceSession inserts and revokes the previous token atomically.
-	ReplaceSession(context.Context, Session, *[32]byte) error
+	// ReplaceSession fences the captured generation and inserts/revokes tokens
+	// atomically, returning the fresh locked email in the supplied session.
+	ReplaceSession(context.Context, *Session, *[32]byte) error
 	SessionByHash(context.Context, [32]byte) (Session, error)
 	DeleteSession(context.Context, [32]byte) error
 	CleanupSessions(context.Context) (int64, error)

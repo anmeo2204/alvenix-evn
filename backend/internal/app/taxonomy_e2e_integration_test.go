@@ -119,8 +119,8 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 	t.Run("setup/bootstrap catalog and system roles", func(t *testing.T) {
 		var permissions []struct{ Name string }
 		env.do(admin, http.MethodGet, "/permissions", nil).want(t, http.StatusOK).data(t, &permissions)
-		if len(permissions) != 20 || len(rbac.Catalog()) != 20 {
-			t.Fatalf("catalog has %d permissions in the API and %d in code, want 20", len(permissions), len(rbac.Catalog()))
+		if len(permissions) != 23 || len(rbac.Catalog()) != 23 {
+			t.Fatalf("catalog has %d permissions in the API and %d in code, want 23", len(permissions), len(rbac.Catalog()))
 		}
 		for _, p := range permissions {
 			if !rbac.IsCataloged(rbac.Permission(p.Name)) {
@@ -702,7 +702,7 @@ func TestIntegrationTaxonomyConcurrentReparent(t *testing.T) {
 				r.wantError(t, http.StatusConflict, "CONFLICT", "", "")
 				conflict++
 			default:
-				t.Fatalf("round %d: PATCH answered %d, want 200 or 409", i, r.status)
+				t.Fatalf("round %d: PATCH answered %d, want 230 or 409", i, r.status)
 			}
 		}
 		if ok != 1 || conflict != 1 {

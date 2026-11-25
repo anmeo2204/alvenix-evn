@@ -60,6 +60,16 @@ func newSchemaPool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	if err = admin.Ping(ctx); err != nil {
 		t.Fatal("test database connection failed (details hidden)")
 	}
+
+	var actualDB, server, client, account, sessionAccount string
+	var actualPort int
+	var canCreate, recovery, readOnly bool
+	if err = admin.QueryRow(ctx, `SELECT current_database(),host(inet_server_addr()),host(inet_client_addr()),inet_server_port(),current_user,session_user,has_database_privilege(current_user,current_database(),'CREATE'),pg_is_in_recovery(),current_setting('transaction_read_only')='on'`).Scan(&actualDB, &server, &client, &actualPort, &account, &sessionAccount, &canCreate, &recovery, &readOnly); err != nil {
+		t.Fatal("cannot verify actual test connection (details hidden)")
+	}
+	if actualDB != "golang_core_test" || !local(server) || !local(client) || actualPort != int(cfg.ConnConfig.Port) || account != cfg.ConnConfig.User || sessionAccount != account || !canCreate || recovery || readOnly {
+		t.Fatal("actual test connection identity or schema rights refused")
+	}
 	schema := pgx.Identifier{"rbac_test_" + strings.ToLower(rand.Text())}.Sanitize()
 	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal("test schema creation failed")
@@ -102,7 +112,7 @@ func migrationSQL(t *testing.T, path, section string) string {
 func newDB(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{identityMigration, contentMigration, softDeleteMigr, rbacMigration} {
+	for _, path := range []string{identityMigration, contentMigration, softDeleteMigr, rbacMigration, "../../../../migrations/20261125000100_auth_generation.sql"} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatalf("migration Up failed for %s: %v", path, err)
 		}
@@ -498,7 +508,7 @@ func TestIntegrationSyncCreatesCatalogAndRolesWithoutAssigningUsers(t *testing.T
 	if err := service.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 20, "roles": 3, "role_permissions": 20 + 11 + 4, "user_roles": 0, "users": 3})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 23 + 11 + 4, "user_roles": 0, "users": 3})
 	requireMatrix(t, ctx, pool)
 	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM roles WHERE is_system AND name IN ('admin', 'editor', 'viewer')`); n != "3" {
 		t.Fatalf("system roles = %s, want 3", n)
@@ -518,7 +528,7 @@ func TestIntegrationSyncCreatesCatalogAndRolesWithoutAssigningUsers(t *testing.T
 		t.Fatal(err)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), first)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 20, "roles": 3, "role_permissions": 35, "user_roles": 0})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 38, "user_roles": 0})
 }
 
 func TestIntegrationSyncLeavesCustomDataAlone(t *testing.T) {
@@ -553,8 +563,8 @@ func TestIntegrationSyncLeavesCustomDataAlone(t *testing.T) {
 			t.Errorf("%s changed:\n before %q\n after  %q", k, before[k], after[k])
 		}
 	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 21, "roles": 4, "role_permissions": 35 + 2})
-	if got := rolePermissions(t, ctx, pool)["admin"]; slices.Contains(got, "reports.view") || len(got) != 20 {
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 24, "roles": 4, "role_permissions": 38 + 2})
+	if got := rolePermissions(t, ctx, pool)["admin"]; slices.Contains(got, "reports.view") || len(got) != 23 {
 		t.Errorf("admin mappings = %v", got)
 	}
 }
@@ -573,7 +583,7 @@ func TestIntegrationSyncHealsDriftInSystemRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireMatrix(t, ctx, pool)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 20, "roles": 3, "role_permissions": 35})
+	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 38})
 }
 
 func TestIntegrationSyncKeepsExistingSystemRoleNameAndTouchesRowOnlyOnChange(t *testing.T) {
@@ -663,7 +673,7 @@ func TestIntegrationGrantAdminToTheNamedUserOnly(t *testing.T) {
 	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM user_roles WHERE user_id = $1`, other); n != "0" {
 		t.Fatalf("other user has %s roles", n)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"user_roles": 1, "roles": 3, "permissions": 20, "role_permissions": 35})
+	requireCounts(t, ctx, pool, map[string]int{"user_roles": 1, "roles": 3, "permissions": 23, "role_permissions": 38})
 }
 
 func TestIntegrationUnknownOrInactiveAdminEmailCommitsNothing(t *testing.T) {

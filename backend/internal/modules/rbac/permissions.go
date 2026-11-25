@@ -8,26 +8,29 @@ import "slices"
 type Permission string
 
 const (
-	ContentRead      Permission = "content.read"
-	ContentCreate    Permission = "content.create"
-	ContentUpdate    Permission = "content.update"
-	ContentDelete    Permission = "content.delete"
-	ContentPublish   Permission = "content.publish"
-	RolesRead        Permission = "roles.read"
-	RolesManage      Permission = "roles.manage"
-	UsersRolesRead   Permission = "users.roles.read"
-	UsersRolesManage Permission = "users.roles.manage"
-	CategoriesRead   Permission = "categories.read"
-	CategoriesManage Permission = "categories.manage"
-	TagsRead         Permission = "tags.read"
-	TagsManage       Permission = "tags.manage"
-	MediaRead        Permission = "media.read"
-	MediaUpload      Permission = "media.upload"
-	MediaUpdate      Permission = "media.update"
-	MediaDelete      Permission = "media.delete"
-	MediaRestore     Permission = "media.restore"
-	MediaPublish     Permission = "media.publish"
-	MediaManage      Permission = "media.manage"
+	UsersRead              Permission = "users.read"
+	UsersManage            Permission = "users.manage"
+	UsersCredentialsManage Permission = "users.credentials.manage"
+	ContentRead            Permission = "content.read"
+	ContentCreate          Permission = "content.create"
+	ContentUpdate          Permission = "content.update"
+	ContentDelete          Permission = "content.delete"
+	ContentPublish         Permission = "content.publish"
+	RolesRead              Permission = "roles.read"
+	RolesManage            Permission = "roles.manage"
+	UsersRolesRead         Permission = "users.roles.read"
+	UsersRolesManage       Permission = "users.roles.manage"
+	CategoriesRead         Permission = "categories.read"
+	CategoriesManage       Permission = "categories.manage"
+	TagsRead               Permission = "tags.read"
+	TagsManage             Permission = "tags.manage"
+	MediaRead              Permission = "media.read"
+	MediaUpload            Permission = "media.upload"
+	MediaUpdate            Permission = "media.update"
+	MediaDelete            Permission = "media.delete"
+	MediaRestore           Permission = "media.restore"
+	MediaPublish           Permission = "media.publish"
+	MediaManage            Permission = "media.manage"
 )
 
 // System role names. Bootstrap owns these roles and their mappings.
@@ -66,6 +69,7 @@ var catalog = []PermissionDef{
 	{RolesManage, "Create, update and delete custom roles"},
 	{UsersRolesRead, "Read the roles assigned to users"},
 	{UsersRolesManage, "Assign and revoke user roles"},
+	{UsersRead, "Read users"}, {UsersManage, "Create users and manage account status"}, {UsersCredentialsManage, "Manage user credentials and revoke sessions"},
 	{CategoriesRead, "Read categories"},
 	{CategoriesManage, "Create, update and delete categories"},
 	{TagsRead, "Read tags"},
@@ -82,7 +86,7 @@ var catalog = []PermissionDef{
 var systemRoles = []SystemRole{
 	{RoleAdmin, "Full access to content, roles and user roles", []Permission{
 		ContentRead, ContentCreate, ContentUpdate, ContentDelete, ContentPublish,
-		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage,
+		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage, UsersRead, UsersManage, UsersCredentialsManage,
 		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
 		MediaRead, MediaUpload, MediaUpdate, MediaDelete, MediaRestore, MediaPublish, MediaManage,
 	}},
