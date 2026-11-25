@@ -18,6 +18,7 @@ import (
 	"golang-core/backend/internal/modules/content/contenthttp"
 	contentpg "golang-core/backend/internal/modules/content/postgres"
 	"golang-core/backend/internal/modules/identity"
+	"golang-core/backend/internal/modules/identity/administrationhttp"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	identitypg "golang-core/backend/internal/modules/identity/postgres"
 	"golang-core/backend/internal/modules/media"
@@ -98,6 +99,7 @@ func run() int {
 	defer mediaService.Close()
 	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz).WithLibrary(media.NewLibrary(mediapg.New(pool), stores))
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
+	usersAPI := administrationhttp.New(identity.NewAdministrationService(identitypg.New(pool)), auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
 	categoryService := taxonomy.NewCategoryService(taxonomypg.New(pool))
 	categoryAPI := taxonomyhttp.NewCategoryHandler(categoryService, auth.Auth(), auth.CSRF(), authz)
@@ -126,7 +128,7 @@ func run() int {
 		}
 	}()
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI, mediaAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, usersAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI, mediaAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),

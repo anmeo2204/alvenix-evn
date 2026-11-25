@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestListPermissionsIsTheSortedCatalog(t *testing.T) {
 		"content.create", "content.delete", "content.publish", "content.read", "content.update",
 		"media.delete", "media.manage", "media.publish", "media.read", "media.restore", "media.update", "media.upload",
 		"roles.manage", "roles.read", "tags.manage", "tags.read",
-		"users.roles.manage", "users.roles.read",
+		"users.credentials.manage", "users.manage", "users.read", "users.roles.manage", "users.roles.read",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("permissions = %v, want %v", got, want)
@@ -507,7 +508,7 @@ func TestReplaceUserRolesCheckOrderAndLockOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"LockAdminRole", "LockUser", "LockRoles", "HasPermission", "HasPermission",
-		"ReplaceUserRoles", "ActiveAdminCount", "UserRoles"}
+		"ListRoles", "UserRoles", "ReplaceUserRoles", "ActiveAdminCount", "UserRoles"}
 	if !slices.Equal(db.calls, want) {
 		t.Fatalf("calls = %v, want %v", db.calls, want)
 	}
@@ -616,4 +617,40 @@ func TestRepositoryErrorsAreInternalAndKeepTheCause(t *testing.T) {
 	check("user roles", err)
 	_, err = svc.ReplaceUserRoles(ctx, uid(1), uid(5), nil)
 	check("replace user roles", err)
+}
+
+func TestDeveloperProtectionAndNewProtectedPermissions(t *testing.T) {
+	for _, actorDeveloper := range []bool{false, true} {
+		t.Run(fmt.Sprint(actorDeveloper), func(t *testing.T) {
+			db := newFakeDB()
+			dev := db.addRole("DeVeLoPeR")
+			actor := db.addUser(1, true, adminRole)
+			if actorDeveloper {
+				db.userRoles[actor][dev] = true
+			}
+			target := db.addUser(2, true, dev)
+			db.addUser(3, true, adminRole)
+			svc := NewService(db)
+			for _, ids := range [][]string{{dev}, {}, {viewerRole}} {
+				_, err := svc.ReplaceUserRoles(ctx, actor, target, ids)
+				requireKind(t, err, apperror.Forbidden)
+			}
+			ordinary := db.addUser(4, true)
+			_, err := svc.ReplaceUserRoles(ctx, actor, ordinary, []string{dev})
+			requireKind(t, err, apperror.Forbidden)
+			_, err = svc.UpdateRole(ctx, dev, RoleInput{Description: str("changed")})
+			requireKind(t, err, apperror.Forbidden)
+			requireKind(t, svc.DeleteRole(ctx, dev), apperror.Forbidden)
+			_, err = svc.ReplaceRolePermissions(ctx, actor, dev, []string{})
+			requireKind(t, err, apperror.Forbidden)
+			role := db.addRole("support")
+			for _, p := range []string{"users.manage", "users.credentials.manage"} {
+				_, err = svc.ReplaceRolePermissions(ctx, actor, role, []string{p})
+				requireKind(t, err, apperror.Validation)
+			}
+			if _, err = svc.ReplaceRolePermissions(ctx, actor, role, []string{"users.read"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

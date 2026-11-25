@@ -30,9 +30,11 @@ backend/
         postgres/             adapter PostgreSQL: Repository cho bốn bảng taxonomy (cây category, liên kết với content), một advisory lock cho reparent và các khóa dòng
         taxonomyhttp/         adapter HTTP: mười lăm route (/categories, /categories/tree, /tags, /contents/:id/categories, /contents/:id/tags), nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
+        administrationhttp/  adapter HTTP: administration DTO and user lifecycle routes
+        managementpg/        shared PostgreSQL management writer lock/live-authority protocol, reused by RBAC persistence
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 13 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
+      rbac/                   catalog 23 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
         management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
         postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc

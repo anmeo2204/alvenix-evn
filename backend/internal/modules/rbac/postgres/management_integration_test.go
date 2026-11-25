@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
 	"golang-core/backend/internal/shared/apperror"
@@ -27,6 +29,8 @@ func newManagement(t *testing.T) (context.Context, *pgxpool.Pool, *management.Se
 	if err := rbac.NewService(New(pool)).Sync(ctx); err != nil {
 		t.Fatalf("bootstrap failed: %v", err)
 	}
+	actor := mgmtAdminUser(t, ctx, pool, "fixture-actor@example.test", true)
+	ctx = mgmtPrincipal(t, ctx, pool, actor)
 	return ctx, pool, management.NewService(New(pool))
 }
 
@@ -156,7 +160,7 @@ func TestIntegrationManagementRolesCreateListPatch(t *testing.T) {
 		}
 	}
 	adminRole := roles[3]
-	if adminRole.Name != "admin" || !adminRole.IsSystem || len(adminRole.Permissions) != 20 {
+	if adminRole.Name != "admin" || !adminRole.IsSystem || len(adminRole.Permissions) != 23 {
 		t.Fatalf("admin = %#v", adminRole)
 	}
 
@@ -192,9 +196,9 @@ func TestIntegrationManagementSystemRoleImmutable(t *testing.T) {
 		_, err = svc.UpdateRole(ctx, id, management.RoleInput{Name: mgmtStr("renamed")})
 		mgmtKind(t, err, apperror.Forbidden)
 		mgmtKind(t, svc.DeleteRole(ctx, id), apperror.Forbidden)
-		_, err = svc.ReplaceRolePermissions(ctx, actor, id, []string{"content.read"})
+		_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, id, []string{"content.read"})
 		mgmtKind(t, err, apperror.Forbidden)
-		_, err = svc.ReplaceRolePermissions(ctx, actor, id, []string{})
+		_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, id, []string{})
 		mgmtKind(t, err, apperror.Forbidden)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
@@ -209,7 +213,7 @@ func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := svc.ReplaceRolePermissions(ctx, actor, role.ID, []string{"roles.read", "content.update", "content.create"})
+	got, err := svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, role.ID, []string{"roles.read", "content.update", "content.create"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +221,7 @@ func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 		t.Fatalf("permissions = %v, want %v", got.Permissions, want)
 	}
 	// Replacing keeps the overlap, adds the new and removes the rest.
-	got, err = svc.ReplaceRolePermissions(ctx, actor, role.ID, []string{"content.update", "content.read"})
+	got, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, role.ID, []string{"content.update", "content.read"})
 	if err != nil || !slices.Equal(got.Permissions, []string{"content.read", "content.update"}) {
 		t.Fatalf("second replace = %#v, %v", got, err)
 	}
@@ -230,7 +234,7 @@ func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 	exec(t, ctx, pool, `DELETE FROM permissions WHERE name = 'content.delete'`)
 	permissionRows := count(t, ctx, pool, "permissions")
 	before := snapshot(t, ctx, pool)
-	_, err = svc.ReplaceRolePermissions(ctx, actor, role.ID, []string{"roles.read", "content.delete"})
+	_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, role.ID, []string{"roles.read", "content.delete"})
 	appErr := mgmtKind(t, err, apperror.Internal)
 	if !errors.Is(appErr, management.ErrPermissionMissing) {
 		t.Fatalf("cause = %v", appErr.Cause)
@@ -241,14 +245,14 @@ func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 	}
 
 	// An empty list clears the role.
-	got, err = svc.ReplaceRolePermissions(ctx, actor, role.ID, []string{})
+	got, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, role.ID, []string{})
 	if err != nil || got.Permissions == nil || len(got.Permissions) != 0 {
 		t.Fatalf("empty replace = %#v, %v", got, err)
 	}
 	if n := count(t, ctx, pool, "role_permissions WHERE role_id = '"+role.ID+"'"); n != 0 {
 		t.Fatalf("role_permissions rows = %d, want 0", n)
 	}
-	_, err = svc.ReplaceRolePermissions(ctx, actor, "00000000-0000-4000-8000-000000000999", []string{})
+	_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, "00000000-0000-4000-8000-000000000999", []string{})
 	mgmtKind(t, err, apperror.NotFound)
 }
 
@@ -257,14 +261,14 @@ func TestIntegrationManagementReplacePermissionsActorHeldRole(t *testing.T) {
 	actor := mgmtManager(t, ctx, pool, "manager@example.com", "roles.manage", "roles.read")
 	held := mgmtRoleID(t, ctx, pool, "manager-manager@example.com")
 	before := snapshot(t, ctx, pool)
-	_, err := svc.ReplaceRolePermissions(ctx, actor, held, []string{"roles.read"})
+	_, err := svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, held, []string{"roles.read"})
 	mgmtKind(t, err, apperror.Forbidden)
-	_, err = svc.ReplaceRolePermissions(ctx, actor, held, []string{})
+	_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, held, []string{})
 	mgmtKind(t, err, apperror.Forbidden)
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
 	// Another user may change it.
-	other := insertUser(t, ctx, pool, "other@example.com", true)
-	if _, err := svc.ReplaceRolePermissions(ctx, other, held, []string{"content.read"}); err != nil {
+	other := mgmtManager(t, ctx, pool, "other@example.com", "roles.manage")
+	if _, err := svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, other), other, held, []string{"content.read"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -314,7 +318,7 @@ func TestIntegrationManagementUserRolesReplaceAndGet(t *testing.T) {
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("user without roles = %#v, %v", empty, err)
 	}
-	put, err := svc.ReplaceUserRoles(ctx, actor, strings.ToUpper(target), []string{strings.ToUpper(custom.ID), editor})
+	put, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, strings.ToUpper(target), []string{strings.ToUpper(custom.ID), editor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,17 +333,17 @@ func TestIntegrationManagementUserRolesReplaceAndGet(t *testing.T) {
 		t.Fatalf("GET %v != PUT %v (%v)", get, put, err)
 	}
 	// Replace keeps the overlap, adds and removes.
-	put, err = svc.ReplaceUserRoles(ctx, actor, target, []string{editor, viewer})
+	put, err = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{editor, viewer})
 	if err != nil || !slices.Equal(mgmtNames(put), []string{"editor", "viewer"}) {
 		t.Fatalf("second replace = %v, %v", mgmtNames(put), err)
 	}
-	put, err = svc.ReplaceUserRoles(ctx, actor, target, []string{})
+	put, err = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{})
 	if err != nil || put == nil || len(put) != 0 || len(mgmtUserRoleIDs(t, ctx, pool, target)) != 0 {
 		t.Fatalf("empty replace = %#v, %v", put, err)
 	}
 	_, err = svc.UserRoles(ctx, "00000000-0000-4000-8000-000000000999")
 	mgmtKind(t, err, apperror.NotFound)
-	_, err = svc.ReplaceUserRoles(ctx, actor, "00000000-0000-4000-8000-000000000999", []string{viewer})
+	_, err = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, "00000000-0000-4000-8000-000000000999", []string{viewer})
 	mgmtKind(t, err, apperror.NotFound)
 	requireSystemMatrix(t, ctx, pool)
 }
@@ -351,7 +355,7 @@ func TestIntegrationManagementUserRolesUnknownRoleChangesNothing(t *testing.T) {
 	viewer := mgmtRoleID(t, ctx, pool, "viewer")
 	grantRole(t, ctx, pool, target, viewer)
 	before := snapshot(t, ctx, pool)
-	_, err := svc.ReplaceUserRoles(ctx, actor, target, []string{mgmtRoleID(t, ctx, pool, "editor"), "00000000-0000-4000-8000-000000000999"})
+	_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{mgmtRoleID(t, ctx, pool, "editor"), "00000000-0000-4000-8000-000000000999"})
 	appErr := mgmtKind(t, err, apperror.Validation)
 	if !slices.Equal(appErr.Fields, []apperror.FieldError{{Field: "roles", Code: "exists"}}) {
 		t.Fatalf("fields = %v", appErr.Fields)
@@ -366,7 +370,7 @@ func TestIntegrationManagementUserRolesSelfIsForbidden(t *testing.T) {
 	before := snapshot(t, ctx, pool)
 	admin := mgmtRoleID(t, ctx, pool, "admin")
 	for _, roles := range [][]string{{admin}, {}, {mgmtRoleID(t, ctx, pool, "viewer")}} {
-		_, err := svc.ReplaceUserRoles(ctx, actor, actor, roles)
+		_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, actor, roles)
 		mgmtKind(t, err, apperror.Forbidden)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
@@ -388,7 +392,7 @@ func TestIntegrationManagementUserRolesAssigningAdminNeedsBothPermissions(t *tes
 		t.Run(tc.email, func(t *testing.T) {
 			actor := mgmtManager(t, ctx, pool, tc.email, tc.perms...)
 			target := insertUser(t, ctx, pool, "target-"+tc.email, true)
-			_, err := svc.ReplaceUserRoles(ctx, actor, target, []string{admin})
+			_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{admin})
 			if tc.ok {
 				if err != nil || !slices.Equal(mgmtUserRoleIDs(t, ctx, pool, target), []string{admin}) {
 					t.Fatalf("err = %v, roles = %v", err, mgmtUserRoleIDs(t, ctx, pool, target))
@@ -404,13 +408,14 @@ func TestIntegrationManagementUserRolesAssigningAdminNeedsBothPermissions(t *tes
 	// Without the admin role in the requested set only users.roles.manage is needed.
 	actor := mgmtManager(t, ctx, pool, "plain@example.com", "users.roles.manage")
 	target := insertUser(t, ctx, pool, "plain-target@example.com", true)
-	if _, err := svc.ReplaceUserRoles(ctx, actor, target, []string{mgmtRoleID(t, ctx, pool, "viewer")}); err != nil {
+	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{mgmtRoleID(t, ctx, pool, "viewer")}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestIntegrationManagementLastAdminSequential(t *testing.T) {
 	ctx, pool, svc := newManagement(t)
+	exec(t, ctx, pool, `DELETE FROM user_roles WHERE user_id=(SELECT id FROM users WHERE email='fixture-actor@example.test')`)
 	actor := mgmtManager(t, ctx, pool, "manager@example.com", "users.roles.manage")
 	only := mgmtAdminUser(t, ctx, pool, "admin@example.com", true)
 	inactive := mgmtAdminUser(t, ctx, pool, "inactive@example.com", false)
@@ -419,23 +424,23 @@ func TestIntegrationManagementLastAdminSequential(t *testing.T) {
 
 	// The inactive admin does not count, so the only active admin is protected.
 	for _, roles := range [][]string{{}, {viewer}} {
-		_, err := svc.ReplaceUserRoles(ctx, actor, only, roles)
+		_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, only, roles)
 		mgmtKind(t, err, apperror.Conflict)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
 
 	// A second active admin releases the protection; the inactive one never did.
 	second := mgmtAdminUser(t, ctx, pool, "second@example.com", true)
-	if _, err := svc.ReplaceUserRoles(ctx, actor, only, []string{}); err != nil {
+	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, only, []string{}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.ReplaceUserRoles(ctx, actor, second, []string{viewer})
+	_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, second, []string{viewer})
 	mgmtKind(t, err, apperror.Conflict)
 	if got := mgmtUserRoleIDs(t, ctx, pool, second); !slices.Equal(got, []string{mgmtRoleID(t, ctx, pool, "admin")}) {
 		t.Fatalf("second admin roles = %v", got)
 	}
 	// Removing the role from the inactive admin is fine while an active one remains.
-	if _, err := svc.ReplaceUserRoles(ctx, actor, inactive, []string{}); err != nil {
+	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, inactive, []string{}); err != nil {
 		t.Fatal(err)
 	}
 	requireSystemMatrix(t, ctx, pool)
@@ -446,6 +451,7 @@ func TestIntegrationManagementLastAdminSequential(t *testing.T) {
 // the transactions, so exactly one succeeds and an active admin remains.
 func TestIntegrationManagementLastAdminConcurrent(t *testing.T) {
 	ctx, pool, svc := newManagement(t)
+	exec(t, ctx, pool, `DELETE FROM user_roles WHERE user_id=(SELECT id FROM users WHERE email='fixture-actor@example.test')`)
 	a := mgmtAdminUser(t, ctx, pool, "a@example.com", true)
 	b := mgmtAdminUser(t, ctx, pool, "b@example.com", true)
 	admin := mgmtRoleID(t, ctx, pool, "admin")
@@ -463,7 +469,7 @@ func TestIntegrationManagementLastAdminConcurrent(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				_, errs[i] = svc.ReplaceUserRoles(ctx, pair[0], pair[1], []string{})
+				_, errs[i] = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, pair[0]), pair[0], pair[1], []string{})
 			}()
 		}
 		close(start)
@@ -475,7 +481,7 @@ func TestIntegrationManagementLastAdminConcurrent(t *testing.T) {
 			case err == nil:
 				succeeded++
 			default:
-				mgmtKind(t, err, apperror.Conflict)
+				mgmtKind(t, err, apperror.Forbidden)
 			}
 		}
 		active := count(t, ctx, pool, `user_roles ur JOIN users u ON u.id = ur.user_id WHERE ur.role_id = '`+admin+`' AND u.active`)
@@ -509,7 +515,7 @@ func TestIntegrationManagementAssignVersusDeleteConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, assignErr = svc.ReplaceUserRoles(ctx, actor, target, []string{role.ID})
+			_, assignErr = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{role.ID})
 		}()
 		go func() {
 			defer wg.Done()
@@ -539,4 +545,12 @@ func TestIntegrationManagementAssignVersusDeleteConcurrent(t *testing.T) {
 			t.Fatalf("round %d: assign error = %v, delete error = %v; want exactly one to fail", round, assignErr, deleteErr)
 		}
 	}
+}
+
+// mgmtPrincipal persists a deterministic real session before the operation.
+func mgmtPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string) context.Context {
+	t.Helper()
+	h := sha256.Sum256([]byte("management-test:" + id))
+	exec(t, ctx, pool, `INSERT INTO sessions(token_hash,user_id,created_at,expires_at,csrf_token) VALUES($1,$2::uuid,clock_timestamp(),clock_timestamp()+interval '1 hour',$3) ON CONFLICT(token_hash) DO NOTHING`, h[:], id, strings.Repeat("s", 43))
+	return identity.WithPrincipal(ctx, identity.Principal{User: identity.User{ID: id}, SessionHash: h})
 }

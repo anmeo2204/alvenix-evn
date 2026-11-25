@@ -746,3 +746,7 @@ func TestManagementRoleObjectTimestampsAreUTC(t *testing.T) {
 		}
 	}
 }
+
+func (r mgmtFaultRepo) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
+	return r.InManagementTx(ctx, fn)
+}

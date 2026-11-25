@@ -111,12 +111,12 @@ func (s *Service) Login(ctx context.Context, email, password, oldToken string) (
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	token := randomToken()
-	session := Session{TokenHash: sha256.Sum256([]byte(token)), User: record.User, Active: true, CreatedAt: now, ExpiresAt: now.Add(s.ttl), CSRFToken: randomToken()}
+	session := Session{AuthGeneration: record.AuthGeneration, TokenHash: sha256.Sum256([]byte(token)), User: record.User, Active: true, CreatedAt: now, ExpiresAt: now.Add(s.ttl), CSRFToken: randomToken()}
 	var previous *[32]byte
 	if h, ok := tokenHash(oldToken); ok {
 		previous = &h
 	}
-	if err := s.repo.ReplaceSession(ctx, session, previous); err != nil {
+	if err := s.repo.ReplaceSession(ctx, &session, previous); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return Session{}, "", unauthorized()
 		}

@@ -7,8 +7,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang-core/backend/internal/modules/identity/managementpg"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
+	"golang-core/backend/internal/shared/apperror"
 )
 
 // InManagementTx commits when fn returns nil. Any error, including a failed
@@ -100,7 +102,7 @@ func (t *managementTx) UserExists(ctx context.Context, id string) (bool, error) 
 
 func (t *managementTx) LockRole(ctx context.Context, id string) (bool, error) {
 	var isSystem bool
-	err := t.tx.QueryRow(ctx, `SELECT is_system FROM roles WHERE id = $1::uuid FOR UPDATE`, id).Scan(&isSystem)
+	err := t.tx.QueryRow(ctx, `SELECT (is_system OR lower(name)='developer') FROM roles WHERE id = $1::uuid FOR UPDATE`, id).Scan(&isSystem)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, management.ErrRoleNotFound
 	}
@@ -200,7 +202,7 @@ func (t *managementTx) LockAdminRole(ctx context.Context) (string, error) {
 	var id string
 	err := t.tx.QueryRow(ctx, `SELECT id::text FROM roles WHERE is_system AND lower(name) = 'admin' FOR UPDATE`).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", apperror.New(apperror.Conflict, "Administration is not initialized", nil)
 	}
 	if err != nil {
 		return "", fmt.Errorf("lock admin role: %w", err)
@@ -210,7 +212,7 @@ func (t *managementTx) LockAdminRole(ctx context.Context) (string, error) {
 
 func (t *managementTx) LockUser(ctx context.Context, id string) error {
 	var locked string
-	err := t.tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id = $1::uuid FOR SHARE`, id).Scan(&locked)
+	err := t.tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id = $1::uuid FOR UPDATE`, id).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return management.ErrUserNotFound
 	}
@@ -226,7 +228,7 @@ func (t *managementTx) LockRoles(ctx context.Context, ids []string) (int, error)
 	}
 	// Ordered by id so concurrent transactions lock the same rows in the same order.
 	rows, err := t.tx.Query(ctx,
-		`SELECT roles.id::text FROM roles WHERE roles.id = ANY($1::text[]::uuid[]) ORDER BY roles.id FOR SHARE`, ids)
+		`SELECT roles.id::text FROM roles WHERE roles.id = ANY($1::text[]::uuid[]) ORDER BY roles.id FOR UPDATE`, ids)
 	if err != nil {
 		return 0, fmt.Errorf("lock roles: %w", err)
 	}
@@ -282,4 +284,25 @@ func (t *managementTx) ActiveAdminCount(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("count active admins: %w", err)
 	}
 	return n, nil
+}
+
+// InMutationTx uses the same serialization and actor-validation protocol as
+// account writes. Read-only transactions do not require a principal.
+func (r *Repository) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	names := make([]string, len(permissions))
+	for i, p := range permissions {
+		names[i] = string(p)
+	}
+	if err = managementpg.Lock(ctx, tx, target, names...); err != nil {
+		return err
+	}
+	if err = fn(&managementTx{tx: tx}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
