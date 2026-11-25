@@ -200,3 +200,23 @@ it('keeps signal cancellation distinct even for a nonstandard Fetch rejection', 
     )
     await expect(apiRequest('/items', {signal: controller.signal})).rejects.toBe(error)
 })
+
+it.each(['json', 'upload', 'binary'] as const)(
+    'enforces expectedStatus for %s before resolving a success',
+    async (mode) => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(ok()))
+        vi.stubGlobal('fetch', fetchMock)
+        const options = {expectedStatus: 204}
+        const call = () =>
+            mode === 'json'
+                ? apiRequest('/items', options)
+                : mode === 'upload'
+                  ? apiUpload('/items', file(), options)
+                  : apiDownload('/items', options)
+        await expect(call()).rejects.toMatchObject({status: 200, code: 'INVALID_RESPONSE'})
+        fetchMock.mockResolvedValueOnce(new Response(null, {status: 204}))
+        if (mode === 'binary') expect(((await call()) as ArrayBuffer).byteLength).toBe(0)
+        else expect(await call()).toBeUndefined()
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+    },
+)

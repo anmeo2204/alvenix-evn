@@ -236,9 +236,26 @@ export function AuthProvider({children}: {children: ReactNode}) {
     const retry = useCallback(() => {
         void refresh()
     }, [refresh])
+    const captureSelfRevocation = useCallback(
+        (userId: string) => {
+            const gen = generation.current
+            const owner = current.current.user?.id
+            return () => {
+                if (
+                    mounted.current &&
+                    !current.current.transitioning &&
+                    gen === generation.current &&
+                    owner === userId &&
+                    current.current.user?.id === userId
+                )
+                    clear()
+            }
+        },
+        [clear],
+    )
     const value = useMemo<AuthContextValue>(
-        () => ({...state, login, logout, retry, refresh}),
-        [state, login, logout, retry, refresh],
+        () => ({...state, login, logout, retry, refresh, captureSelfRevocation}),
+        [state, login, logout, retry, refresh, captureSelfRevocation],
     )
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

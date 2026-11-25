@@ -2,8 +2,8 @@
 
 - Project: `golang-core`
 - Updated: 2026-11-25
-- Revision: 3 — approved A03 delivery and A03.1 implementation hand-off
-- Status: A01–A02 Completed; A03 Plan Approved / Backlog; A03.1 implementation awaiting QA
+- Revision: 4 — A03.1 human-confirmed accepted; A03.2 implementation hand-off
+- Status: A01–A02 Completed; A03 in progress; A03.1 human-confirmed accepted; A03.2 implementation awaiting QA; A03.3 not started
 - Baseline: P00–P09 completed; A00 source audit at `master` commit `34ee384`.
 - Target location: `docs/ADMIN-ROADMAP.md`
 
@@ -103,13 +103,13 @@ Gộp Authentication & Integration QA vào card này.
 
 A01–A02 gồm bốn card đề xuất chính thức sau A00 Review. A01.1 trước A02.1/A02.2 (có thể song song); A02.3 tích hợp cả hai. Chỉ mở A03 sau khi nghiệm thu A02.3.
 
-### A03 — User & RBAC Management [Plan Approved / Backlog]
+### A03 — User & RBAC Management [In progress]
 
 Dependency: A01–A02 accepted and merged. Approved delivery: three cards, two waves.
 
-- **A03.1 — User Administration API & Security (Wave 1):** Backend list/detail/create/PATCH/password/revoke, session fencing, shared last-admin and developer protection, permission catalog parity and approved documentation. Implementation prepared in the feature worktree; configured PostgreSQL and final QA remain pending. No Admin screens delivered by this card.
-- **A03.2 — User Management Admin (Wave 2, Backlog):** User list/detail/create/edit/status/credential/session controls against the accepted A03.1 contract.
-- **A03.3 — Role & Permission Management Admin (Wave 2, Backlog):** Role CRUD, permission assignment and User Role Assignment; preserve Backend business restrictions.
+- **A03.1 — User Administration API & Security (Wave 1):** Backend list/detail/create/PATCH/password/revoke, session fencing, shared last-admin and developer protection, permission catalog parity and approved documentation. Human-confirmed accepted in this run (Lead prerequisite hold cleared). No Admin screens delivered by this card.
+- **A03.2 — User Management Admin (Wave 2, implementation awaiting QA):** User list/detail/create/edit/status/credential/session controls against the accepted A03.1 contract.
+- **A03.3 — Role & Permission Management Admin (Wave 2, not started):** Role CRUD and permission assignment; preserve Backend business restrictions. A03.2 owns User Role Assignment in this run.
 
 Wave 2 starts only after A03.1 QA acceptance and merge. This is not full A03 completion.
 
@@ -123,7 +123,7 @@ Five approved business decisions (2026-11-25), with the locked security clarific
 
 The six-field administration DTO includes Backend-computed `management_protected`; it reveals no role IDs/names, credentials, sessions or permissions and does not imply `users.roles.read`. Backend rechecks protection for every write. Login/me user representation remains unchanged. No automatic bootstrap; deployment bootstrap/seed is explicit maintenance with management writers quiesced.
 
-Acceptance remains open until C1–C7 evidence is verified on the accepted commit, including configured PostgreSQL concurrency and final integration checks. Only Backend and catalog parity are in A03.1 scope.
+A03.1 acceptance was human-confirmed in this run. A03.2 C1–C6 and full-A03 acceptance remain open until final QA verifies the authorized commit, including configured PostgreSQL and real integration evidence. A03.3 is not started.
 
 ### A04 — Taxonomy Management
 
@@ -259,12 +259,12 @@ Không tự commit/push, sửa source, cài dependency hoặc khởi chạy pipe
 | P00–P09 | Completed (theo User) |
 | A00 | Completed — source audit only |
 | A01–A02 | Completed — merges `ab6f5ec1`, `dbff92eb`, `0d2af41a`, `bc50bfb0`; unit/static/build, configured PostgreSQL race, Chromium fixture and real integration QA gates accepted |
-| A03 | Plan Approved / Backlog — A03.1 implementation awaiting QA; Wave 2 Backlog |
+| A03 | In progress — A03.1 human-confirmed accepted; A03.2 implementation awaiting final QA; A03.3 not started |
 | A04–A07 | Proposed — unchanged |
 | P10–P19 | Planned after Phase A |
 | P20+, CRM, E-commerce | Deferred |
 
-**Next action:** Review A03.1 implementation and run final QA sequentially on an explicitly authorized pinned commit. Do not start A03.2/A03.3 before A03.1 acceptance and merge; stop before A04. No commit/push, bootstrap or heavy execution was performed by the feature developer.
+**Next action:** Complete A03.2 final QA sequentially on the explicitly authorized pinned commit after targeted rework. A03.1 is human-confirmed accepted; A03.3 is not started and has no implementation here. Full A03 completion still requires all three cards and verified final merge; stop before A04. The rework developer performs no commit/push, bootstrap or heavy execution.
 
 ## 13. Revision history
 
@@ -273,3 +273,15 @@ Không tự commit/push, sửa source, cài dependency hoặc khởi chạy pipe
 
 
 - Rev 3 — 2026-11-25: Record accepted A01–A02 merges and QA gates, approved three-card/two-wave A03 delivery and five decisions; document A03.1 Backend implementation awaiting QA. Preserve A04–A07 and unrelated decisions; no claim of screens or full A03 completion.
+
+## A03.2 implementation hand-off (2026-11-25)
+
+Users list/new/detail, independent credential/status/assignment actions and Users-only route/menu
+registration are implemented in the pipeline worktree, awaiting final QA. Colocated RTL,
+`admin/tests/users.spec.ts` fixture and `admin/tests/integration/users.spec.ts` real scenarios
+are authored. Browser/database execution is final-QA work; authorship is not acceptance evidence.
+See [Users QA hand-off](a03-2-qa-handoff.md) for C1–C6, commands and cleanup obligations.
+No commit is authorized yet, so no criterion is pinned or declared complete. A03.3 has not
+started: no Roles screen/import/registration is included. When a sibling actually exists,
+confirm its registration exports and append once on the actual merged QA build. Full A03
+completion requires all three cards and verified final merge. A04 remains unopened.

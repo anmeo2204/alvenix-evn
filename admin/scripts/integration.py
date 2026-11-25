@@ -187,17 +187,32 @@ def main():
                 'Required migrated tables missing')
         with tempfile.TemporaryDirectory(prefix='admin-acceptance-') as temp:
             binaries = Path(temp)
-            for name in ('api', 'create-user'):
+            for name in ('api', 'create-user', 'rbac-bootstrap'):
                 run(['go', 'build', '-o', str(binaries / name), './cmd/' + name], env, 'Build ' + name, BACKEND)
+            # Sync only the verified run schema, before starting any API/writer.
+            run([str(binaries / 'rbac-bootstrap')], env, 'Run RBAC bootstrap', BACKEND)
             email = schema + '@example.test'
             secret = secrets.token_urlsafe(24)
             create_user(binaries / 'create-user', env, email, secret)
             require(sql("SELECT count(*) FROM users WHERE email='" + email + "'") == '1', 'Run account readback failed')
-            # Custom role only; never seed developer/system role authority.
+            # Keep the original category actor/custom role initially without any grants.
             sql("INSERT INTO roles(name) VALUES ('acceptance'); INSERT INTO permissions(name) VALUES "
-                "('categories.read'),('categories.manage'); INSERT INTO user_roles SELECT u.id,r.id FROM users u "
+                "('categories.read'),('categories.manage') ON CONFLICT (name) DO NOTHING; INSERT INTO user_roles SELECT u.id,r.id FROM users u "
                 "CROSS JOIN roles r WHERE u.email='" + email + "' AND r.name='acceptance'")
             env.update(ADMIN_INTEGRATION_EMAIL=email, ADMIN_INTEGRATION_PASSWORD=secret)
+            # Separate run-owned actors; credentials exist only in child environment/memory.
+            for actor in ('ADMIN', 'DEVELOPER', 'SOLE'):
+                actor_email = schema + '-' + actor.lower() + '@example.test'
+                actor_secret = secrets.token_urlsafe(24)
+                create_user(binaries / 'create-user', env, actor_email, actor_secret)
+                env['ADMIN_USERS_' + actor + '_EMAIL'] = actor_email
+                env['ADMIN_USERS_' + actor + '_PASSWORD'] = actor_secret
+            sql("INSERT INTO roles(name,is_system) VALUES ('developer',true); "
+                "INSERT INTO user_roles SELECT u.id,r.id FROM users u CROSS JOIN roles r WHERE "
+                "(u.email IN ('" + env['ADMIN_USERS_ADMIN_EMAIL'] + "','" + env['ADMIN_USERS_SOLE_EMAIL'] + "') AND r.name='admin') OR "
+                "(u.email='" + env['ADMIN_USERS_DEVELOPER_EMAIL'] + "' AND r.name='developer')")
+            require(sql("SELECT count(*) FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE name='acceptance')") == '0',
+                    'Original category actor must start with zero grants')
             api = subprocess.Popen([str(binaries / 'api')], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             processes.append(api)
             web = subprocess.Popen([str(ADMIN / 'node_modules/.bin/vite'), '--config', 'vite.acceptance.config.ts',
@@ -222,7 +237,7 @@ def main():
             browser = subprocess.Popen([str(ADMIN / 'node_modules/.bin/playwright'), 'test',
                                         '--config', 'playwright.integration.config.ts'], cwd=ADMIN, env=env, start_new_session=True)
             processes.append(browser)
-            result_code = browser.wait(timeout=180)
+            result_code = browser.wait(timeout=300)
             if result_code != 0:
                 print(f'FAIL real browser suite exited with status {result_code}; '
                       'see Playwright pass/fail/skip counts above', flush=True)

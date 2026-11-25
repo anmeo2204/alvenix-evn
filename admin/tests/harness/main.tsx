@@ -11,13 +11,17 @@ import {filterMenu} from '@/features/identity/usePermissionMenu'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {apiRequest, ApiError, classifyForbidden} from '@/lib/api'
 import {LayoutProvider} from '@/context/LayoutContext'
+import {appRoutes} from '@/routes'
 import '@/i18n'
 
 function Categories() {
     const [result, setResult] = useState('Loading categories')
+    const readable = usePermission()('categories.read')
     useEffect(() => {
+        if (!readable) return
         let active = true
-        apiRequest('/categories', {requiredPermission: 'categories.read'})
+        const controller = new AbortController()
+        apiRequest('/categories', {requiredPermission: 'categories.read', signal: controller.signal})
             .then(() => {
                 if (active) setResult('Categories loaded')
             })
@@ -26,8 +30,9 @@ function Categories() {
             })
         return () => {
             active = false
+            controller.abort()
         }
-    }, [])
+    }, [readable])
     async function create() {
         try {
             await apiRequest('/categories', {
@@ -93,6 +98,17 @@ function Shell() {
                 Logout
             </button>
             <Routes>
+                {appRoutes.map((route) => (
+                    <Route
+                        key={route.path}
+                        path={route.path}
+                        element={
+                            <RequirePermission requiredPermission={route.requiredPermission}>
+                                {route.element}
+                            </RequirePermission>
+                        }
+                    />
+                ))}
                 <Route
                     path="/__acceptance/categories"
                     element={

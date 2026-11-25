@@ -1,6 +1,6 @@
 import type {Permission} from '@/features/identity/permissions'
 import type {LucideIcon} from 'lucide-react'
-import {Home} from 'lucide-react'
+import {Home, Users} from 'lucide-react'
 import type {LayoutConfig} from '@/context/LayoutContext'
 
 export interface MenuItem {
@@ -34,6 +34,9 @@ export const menu: MenuSection[] = [
         key: 'dashboard',
         heading: 'Dashboard',
         icon: Home,
-        items: [{key: 'home', label: 'Home', icon: Home, to: '/'}],
+        items: [
+            {key: 'home', label: 'Home', icon: Home, to: '/'},
+            {key: 'users', label: 'Users', icon: Users, to: '/users', requiredPermission: 'users.read'},
+        ],
     },
 ]
