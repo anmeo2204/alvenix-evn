@@ -416,8 +416,8 @@ func TestManagementListPermissions(t *testing.T) {
 	requireAuthTestNoStore(t, response)
 	var raw []map[string]string
 	decodeAuthTestData(t, response, &raw)
-	if len(raw) != 20 {
-		t.Fatalf("%d permissions, want 20", len(raw))
+	if len(raw) != 23 {
+		t.Fatalf("%d permissions, want 23", len(raw))
 	}
 	var got []string
 	for _, item := range raw {

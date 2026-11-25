@@ -309,3 +309,11 @@ func (f mgmtFailingRepo) InManagementTx(context.Context, func(management.Tx) err
 }
 
 var mgmtErrDriver = errors.New("SECRET-DRIVER-TEXT select password_hash from users")
+
+func (db *mgmtDB) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
+	return db.InManagementTx(ctx, fn)
+}
+
+func (f mgmtFailingRepo) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
+	return f.err
+}

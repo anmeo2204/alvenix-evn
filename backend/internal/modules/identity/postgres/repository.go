@@ -24,13 +24,13 @@ func (r *Repository) CreateUser(ctx context.Context, u identity.UserRecord) erro
 }
 func (r *Repository) UserByEmail(ctx context.Context, email string) (identity.UserRecord, error) {
 	var u identity.UserRecord
-	err := r.pool.QueryRow(ctx, `SELECT id::text,email,password_hash,active FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Active)
+	err := r.pool.QueryRow(ctx, `SELECT id::text,email,password_hash,active,auth_generation FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Active, &u.AuthGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, identity.ErrNotFound
 	}
 	return u, err
 }
-func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, previous *[32]byte) error {
+func (r *Repository) ReplaceSession(ctx context.Context, s *identity.Session, previous *[32]byte) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -38,11 +38,16 @@ func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, pre
 	defer tx.Rollback(ctx)
 	// Lock the user until commit so an inactive user cannot create a new session.
 	var active bool
-	err = tx.QueryRow(ctx, `SELECT active FROM users WHERE id=$1 FOR SHARE`, s.User.ID).Scan(&active)
+	var generation int64
+	var email string
+	err = tx.QueryRow(ctx, `SELECT active,auth_generation,email FROM users WHERE id=$1 FOR SHARE`, s.User.ID).Scan(&active, &generation, &email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if !active {
+	if !active || generation != s.AuthGeneration {
 		return identity.ErrNotFound
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO sessions (token_hash,user_id,created_at,expires_at,csrf_token) VALUES ($1,$2,$3,$4,$5)`, s.TokenHash[:], s.User.ID, s.CreatedAt, s.ExpiresAt, s.CSRFToken)
@@ -54,7 +59,11 @@ func (r *Repository) ReplaceSession(ctx context.Context, s identity.Session, pre
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.User.Email = email
+	return nil
 }
 func (r *Repository) SessionByHash(ctx context.Context, hash [32]byte) (identity.Session, error) {
 	s := identity.Session{TokenHash: hash}

@@ -100,3 +100,7 @@ httpapi.Success(c, http.StatusOK, input)
 ```
 
 Service nhận `c.Request.Context()` và không import Gin. Khi service trả lỗi: `httpapi.Fail(c, err)` rồi `return`.
+
+## A03.1 user administration
+
+See [User administration API, lifecycle and deployment](user-administration.md) for the dedicated six-field DTO, routes, permissions, generation migration, shared writer locking and final-QA hand-off. Auth/me user fields remain unchanged.

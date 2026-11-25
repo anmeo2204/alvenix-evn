@@ -38,14 +38,14 @@ func (r *memoryRepo) UserByEmail(ctx context.Context, email string) (UserRecord,
 	}
 	return r.user, nil
 }
-func (r *memoryRepo) ReplaceSession(ctx context.Context, s Session, old *[32]byte) error {
+func (r *memoryRepo) ReplaceSession(ctx context.Context, s *Session, old *[32]byte) error {
 	if r.failure != nil {
 		return r.failure
 	}
 	if old != nil {
 		delete(r.sessions, *old)
 	}
-	r.sessions[s.TokenHash] = s
+	r.sessions[s.TokenHash] = *s
 	return nil
 }
 func (r *memoryRepo) SessionByHash(ctx context.Context, h [32]byte) (Session, error) {
@@ -224,5 +224,27 @@ func TestHashConcurrencyRespectsContext(t *testing.T) {
 	}
 	for range cap(service.hashSlots) {
 		<-service.hashSlots
+	}
+}
+
+type generationMismatchRepo struct {
+	*memoryRepo
+	captured int64
+}
+
+func (r *generationMismatchRepo) ReplaceSession(_ context.Context, s *Session, _ *[32]byte) error {
+	r.captured = s.AuthGeneration
+	return ErrNotFound
+}
+func TestLoginCapturesGenerationBeforeVerificationAndSanitizesFenceFailure(t *testing.T) {
+	hash, err := HashPassword("a long password for generation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &generationMismatchRepo{memoryRepo: &memoryRepo{user: UserRecord{User: User{ID: "user", Email: "user@example.test"}, Active: true, PasswordHash: hash, AuthGeneration: 17}, sessions: map[[32]byte]Session{}}}
+	_, raw, err := NewService(r, time.Hour).Login(context.Background(), r.user.Email, "a long password for generation", "")
+	requireKind(t, err, apperror.Unauthorized)
+	if raw != "" || r.captured != 17 || len(r.sessions) != 0 {
+		t.Fatal("generation fence contract broken")
 	}
 }

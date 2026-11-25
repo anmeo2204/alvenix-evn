@@ -51,3 +51,7 @@ P09.7 adds nullable `media.purged_at` and a due tombstone index in
 API and schedule `go run ./cmd/recover-media -limit 100`. Do not run Down against
 data. A Local-to-S3 default change does not migrate stored bytes; keep both
 historical backends reachable for restore, purge and recovery.
+
+## A03.1 authentication generation
+
+`20261125000100_auth_generation.sql` adds internal `users.auth_generation bigint NOT NULL DEFAULT 0` with a nonnegative constraint. Apply Up explicitly before the upgraded API. Credential/status/session mutations increment it atomically with session revocation; login fences insertion against the captured generation. Down discards fencing history: do not run it on dev/production or databases with data. Coordinate explicit RBAC catalog bootstrap/seed with management writers quiesced; neither API startup nor migration runs bootstrap. See [User administration deployment](../../docs/user-administration.md).

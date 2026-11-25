@@ -44,11 +44,11 @@ func (r *authTestIdentityRepo) UserByEmail(_ context.Context, email string) (ide
 	}
 	return r.user, nil
 }
-func (r *authTestIdentityRepo) ReplaceSession(_ context.Context, s identity.Session, old *[32]byte) error {
+func (r *authTestIdentityRepo) ReplaceSession(_ context.Context, s *identity.Session, old *[32]byte) error {
 	if old != nil {
 		delete(r.sessions, *old)
 	}
-	r.sessions[s.TokenHash] = s
+	r.sessions[s.TokenHash] = *s
 	return nil
 }
 func (r *authTestIdentityRepo) SessionByHash(_ context.Context, h [32]byte) (identity.Session, error) {
