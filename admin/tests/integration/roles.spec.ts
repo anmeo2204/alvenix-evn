@@ -40,10 +40,16 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
     test.setTimeout(150_000)
     const target = await browser.newContext({baseURL: origin, serviceWorkers: 'block'})
     const developer = await browser.newContext({baseURL: origin, serviceWorkers: 'block'})
+    for (const current of [context, target, developer]) {
+        // BrowserContext and its APIRequestContext share this finite default.
+        current.setDefaultTimeout(10_000)
+        current.setDefaultNavigationTimeout(10_000)
+    }
     let id: string | undefined, heldId: string | undefined
     let headers: Record<string, string> = {}
     let targetId = ''
     let managerRoleId = ''
+    let primaryFailed = false
     try {
         const manager = actor('MANAGER')
         await page.goto('/roles')
@@ -92,7 +98,14 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
             'Changed description',
         )
         const readCheckbox = region.getByRole('checkbox', {name: 'roles.read', exact: true})
-        await region.locator('label').filter({has: readCheckbox}).click()
+        await test.step('Select custom role read permission', async () => {
+            // `has` starts at each label; its inner locator must not include the region ancestor.
+            await region
+                .locator('label')
+                .filter({has: page.getByRole('checkbox', {name: 'roles.read', exact: true})})
+                .click()
+            await expect(readCheckbox).toBeChecked()
+        })
         await region.getByRole('button', {name: 'Save permissions', exact: true}).click()
         await confirm(page, 'Replace permissions?')
         expect((await roles(context.request)).find((r) => r.id === id)?.permissions).toEqual(['roles.read'])
@@ -115,7 +128,13 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         await expect(targetPage.getByText('Read-only permission catalog')).toBeVisible()
         // Same existing target session gains another effective permission, then refreshes UI.
         const selected = region.getByRole('checkbox', {name: 'categories.read', exact: true})
-        await region.locator('label').filter({has: selected}).click()
+        await test.step('Select live category grant', async () => {
+            await region
+                .locator('label')
+                .filter({has: page.getByRole('checkbox', {name: 'categories.read', exact: true})})
+                .click()
+            await expect(selected).toBeChecked()
+        })
         await region.getByRole('button', {name: 'Save permissions', exact: true}).click()
         await confirm(page, 'Replace permissions?')
         expect((await me(target.request)).permissions).toContain('categories.read')
@@ -239,7 +258,11 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         await expect(region).toHaveCount(0)
         expect((await roles(context.request)).some((r) => r.id === id)).toBe(false)
         id = undefined
+    } catch (error) {
+        primaryFailed = true
+        throw error
     } finally {
+        for (const current of [context, target, developer]) current.setDefaultTimeout(5_000)
         try {
             // API cleanup is scoped to this test's custom IDs; runner owns full schema teardown.
             if (targetId && headers['X-CSRF-Token'])
@@ -268,9 +291,18 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
                     204,
                 )
             }
+        } catch (error) {
+            if (!primaryFailed) throw error
+            // Record cleanup failure without replacing the original failed action/assertion.
+            expect.soft(false, 'Roles API cleanup failed; primary failure retained').toBe(true)
         } finally {
-            await target.close()
-            await developer.close()
+            const closed = await Promise.allSettled([target.close(), developer.close()])
+            expect
+                .soft(
+                    closed.map((result) => result.status),
+                    'Roles contexts closed',
+                )
+                .toEqual(['fulfilled', 'fulfilled'])
         }
     }
 })
