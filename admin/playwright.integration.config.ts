@@ -10,6 +10,7 @@ export default defineConfig({
     timeout: 60_000,
     reporter: [['list']],
     use: {
+        launchOptions: {executablePath: process.env.ADMIN_CHROMIUM_EXECUTABLE_PATH},
         baseURL: `http://127.0.0.1:${process.env.ADMIN_INTEGRATION_WEB_PORT}`,
         serviceWorkers: 'block',
         trace: 'off',
