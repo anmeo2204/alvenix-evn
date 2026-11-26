@@ -44,9 +44,18 @@ for (const path of ['/roles', '/permissions']) {
                     await expect(page.getByRole('link', {name, exact: true})).toHaveCount(0)
                 }
             }
-            const expectedRoles = access === 'read' && path === '/roles' ? 1 : 0
-            await expect.poll(() => calls.roles).toBe(expectedRoles)
-            await expect.poll(() => calls.permissions).toBe(access === 'read' ? 1 : 0)
+            // These production routes run under Vite dev with the root StrictMode:
+            // useRoleLoad aborts the first effect request before replaying it. The
+            // fixture may intercept that aborted GET as well as the successful GET.
+            for (const endpoint of ['roles', 'permissions'] as const) {
+                const allowed = access === 'read' && (endpoint === 'permissions' || path === '/roles')
+                if (allowed) {
+                    await expect.poll(() => calls[endpoint]).toBeGreaterThan(0)
+                    expect(calls[endpoint]).toBeLessThanOrEqual(2)
+                } else {
+                    await expect.poll(() => calls[endpoint]).toBe(0)
+                }
+            }
         })
     }
 }
