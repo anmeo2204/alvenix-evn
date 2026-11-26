@@ -49,7 +49,6 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
     let headers: Record<string, string> = {}
     let targetId = ''
     let managerRoleId = ''
-    let primaryFailed = false
     try {
         const manager = actor('MANAGER')
         await page.goto('/roles')
@@ -258,9 +257,6 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         await expect(region).toHaveCount(0)
         expect((await roles(context.request)).some((r) => r.id === id)).toBe(false)
         id = undefined
-    } catch (error) {
-        primaryFailed = true
-        throw error
     } finally {
         for (const current of [context, target, developer]) current.setDefaultTimeout(5_000)
         try {
@@ -291,10 +287,9 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
                     204,
                 )
             }
-        } catch (error) {
-            if (!primaryFailed) throw error
+        } catch {
             // Record cleanup failure without replacing the original failed action/assertion.
-            expect.soft(false, 'Roles API cleanup failed; primary failure retained').toBe(true)
+            expect.soft(false, 'Roles API cleanup failed').toBe(true)
         } finally {
             const closed = await Promise.allSettled([target.close(), developer.close()])
             expect
