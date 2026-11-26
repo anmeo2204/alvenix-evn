@@ -1,0 +1,170 @@
+import {render, screen, waitFor, within} from '@testing-library/react'
+import {MemoryRouter} from 'react-router-dom'
+import {afterEach, describe, expect, it, vi} from 'vitest'
+import App from '@/App'
+import {ToastProvider} from '@/components/ui'
+import {MotionProvider} from '@/components/motion'
+import {LayoutProvider} from '@/context/LayoutContext'
+import {menu, type MenuItem} from '@/data/menu'
+import {LoginRoute} from '@/features/identity/LoginRoute'
+import type {Permission} from '@/features/identity/permissions'
+import {filterMenu} from '@/features/identity/usePermissionMenu'
+import {rolesMenuItems, rolesRoutes} from '@/features/roles/registration'
+import {appRoutes, authRoutes, routePresentation} from '@/routes'
+
+function flatten(items: MenuItem[]): MenuItem[] {
+    return items.flatMap((item) => [item, ...flatten(item.children ?? [])])
+}
+const scenarios: {name: string; authenticated: boolean; permissions: Permission[]}[] = [
+    {name: 'guest', authenticated: false, permissions: []},
+    {name: 'denied', authenticated: true, permissions: []},
+    {name: 'manage alone', authenticated: true, permissions: ['roles.manage']},
+    {name: 'read', authenticated: true, permissions: ['roles.read']},
+]
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+afterEach(() => {
+    if (originalScrollIntoView) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView)
+    } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+})
+
+describe('combined production registration', () => {
+    it('keeps Users followed by the original Roles route objects exactly once', () => {
+        expect(appRoutes.map(({path, requiredPermission}) => [path, requiredPermission])).toEqual([
+            ['/users', 'users.read'],
+            ['/users/new', 'users.manage'],
+            ['/users/:id', 'users.read'],
+            ['/roles', 'roles.read'],
+            ['/permissions', 'roles.read'],
+        ])
+        for (const route of rolesRoutes) {
+            expect(appRoutes.filter((entry) => entry === route)).toHaveLength(1)
+        }
+        expect(Object.keys(authRoutes)).toEqual(['/auth/login'])
+        expect(authRoutes['/auth/login']).toEqual(<LoginRoute />)
+        expect([...routePresentation]).toEqual(
+            appRoutes
+                .filter((r) => r.headerOnly || r.fixedFooter || r.hideWidgets || r.fullBleed)
+                .map((r) => [
+                    r.path,
+                    {
+                        headerOnly: r.headerOnly,
+                        fixedFooter: r.fixedFooter,
+                        hideWidgets: r.hideWidgets,
+                        fullBleed: r.fullBleed,
+                    },
+                ]),
+        )
+        expect(routePresentation.size).toBe(0)
+    })
+
+    it('keeps Home/Users and each original Roles menu item once with its explicit gate', () => {
+        const items = flatten(menu.flatMap((section) => section.items))
+        expect(items.map(({key, to, requiredPermission}) => [key, to, requiredPermission])).toEqual([
+            ['home', '/', undefined],
+            ['users', '/users', 'users.read'],
+            ['roles', '/roles', 'roles.read'],
+            ['permissions', '/permissions', 'roles.read'],
+        ])
+        for (const item of rolesMenuItems) {
+            expect(items.filter((entry) => entry === item)).toHaveLength(1)
+        }
+    })
+
+    for (const path of ['/roles', '/permissions']) {
+        it.each(scenarios)(
+            `${path}: $name uses production guards, menu and transport`,
+            async ({authenticated, permissions}) => {
+                vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+                Object.defineProperty(Element.prototype, 'scrollIntoView', {
+                    configurable: true,
+                    value: vi.fn(),
+                })
+                // jsdom has no viewport observer; route/permission behavior remains real.
+                vi.stubGlobal(
+                    'IntersectionObserver',
+                    class {
+                        observe() {}
+                        unobserve() {}
+                        disconnect() {}
+                    },
+                )
+                const fetch = vi.fn(async (url: string) => {
+                    if (url === '/api/v1/auth/me') {
+                        return authenticated
+                            ? new Response(
+                                  JSON.stringify({
+                                      data: {
+                                          user: {id: 'fixture-user', email: 'person@example.test'},
+                                          csrf_token: 'fixture-csrf',
+                                          permissions,
+                                      },
+                                  }),
+                              )
+                            : new Response(
+                                  JSON.stringify({
+                                      error: {code: 'UNAUTHENTICATED', message: 'Sign in required'},
+                                  }),
+                                  {status: 401},
+                              )
+                    }
+                    if (url === '/api/v1/roles' || url === '/api/v1/permissions') {
+                        return new Response(JSON.stringify({data: []}))
+                    }
+                    throw new Error(`Unexpected request: ${url}`)
+                })
+                vi.stubGlobal('fetch', fetch)
+                render(
+                    <MemoryRouter initialEntries={[path]}>
+                        <LayoutProvider>
+                            <MotionProvider>
+                                <ToastProvider>
+                                    <App />
+                                </ToastProvider>
+                            </MotionProvider>
+                        </LayoutProvider>
+                    </MemoryRouter>,
+                )
+                const allowed = permissions.includes('roles.read')
+                if (!authenticated) {
+                    expect(await screen.findByLabelText('Email address')).toBeTruthy()
+                } else if (!allowed) {
+                    const alert = await screen.findByRole('alert')
+                    expect(alert.textContent).toContain('do not have permission')
+                } else {
+                    expect(
+                        await screen.findByText(path === '/roles' ? 'No roles.' : 'No permissions.'),
+                    ).toBeTruthy()
+                    const navigation = within(screen.getByRole('navigation', {name: 'Main'}))
+                    expect(navigation.getAllByRole('link', {name: 'Home'}).length).toBeGreaterThan(0)
+                    for (const name of ['Roles', 'Permissions']) {
+                        expect(navigation.getAllByRole('link', {name})).toHaveLength(1)
+                    }
+                }
+                const sections = filterMenu(
+                    menu,
+                    (permission) => authenticated && permissions.includes(permission),
+                )
+                const visible = flatten(sections.flatMap((section) => section.items))
+                for (const to of ['/roles', '/permissions']) {
+                    expect(visible.filter((item) => item.to === to)).toHaveLength(allowed ? 1 : 0)
+                }
+                if (!allowed) {
+                    expect(screen.queryByText('No roles.')).toBeNull()
+                    expect(screen.queryByText('Read-only permission catalog')).toBeNull()
+                    expect(screen.queryByRole('link', {name: 'Roles'})).toBeNull()
+                    expect(screen.queryByRole('link', {name: 'Permissions'})).toBeNull()
+                }
+                await waitFor(() => {
+                    const paths = fetch.mock.calls.map(([url]) => url)
+                    expect(paths.filter((url) => url === '/api/v1/roles')).toHaveLength(
+                        allowed && path === '/roles' ? 1 : 0,
+                    )
+                    expect(paths.filter((url) => url === '/api/v1/permissions')).toHaveLength(allowed ? 1 : 0)
+                })
+            },
+        )
+    }
+})
