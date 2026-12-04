@@ -16,7 +16,7 @@ coverage.out
 # macOS
 .DS_Store
 
-# Added by slp-manager for clean pipeline worktrees
+# Test and browser artifacts (keep worktrees and local runs clean)
 coverage/
 test-results/
 playwright-report/

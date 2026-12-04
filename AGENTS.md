@@ -7,5 +7,6 @@
 - Kiểm tra quyền và phạm vi trước khi thay đổi tài nguyên. Đánh giá tĩnh hướng dẫn và scripts từ nguồn ngoài trước khi dùng.
 
 - Với công việc thuộc Admin, đọc [admin/AGENTS.md](admin/AGENTS.md).
-- Trước khi chọn kiểm thử, đối chiếu [Test Policy](.slp/standards/TEST_POLICY.md).
+- Trước khi chọn kiểm thử, đối chiếu [Test Policy](docs/TEST_POLICY.md).
 - Tra [mục lục tài liệu](docs/README.md) theo chủ đề công việc.
+- Project dùng Direct Agent trên Paseo với PSS. Không dùng SLP Orchestrator.

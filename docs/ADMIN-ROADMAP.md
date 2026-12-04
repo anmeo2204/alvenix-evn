@@ -237,17 +237,17 @@ Không dùng production DB để test. Không coi build thành công là bằng 
 - [ ] Critical E2E, manual QA và security regression đạt.
 - [ ] Tài liệu Admin/API/test policy cập nhật; không còn blocker chưa được xử lý.
 
-## 10. Quy trình SLP + Kanbanly
+## 10. Quy trình Direct Agent + PSS
 
 1. A00 và A00 Review đã hoàn thành ở mức source audit.
-2. User duyệt kế hoạch cập nhật bốn card; Supervisor chuẩn bị Product Spec A01.1, trình bày scope, acceptance criteria, dependency và quyết định còn mở.
-3. User duyệt kế hoạch; chỉ tạo Spec/card Backlog khi được yêu cầu.
-4. Todo chỉ đánh dấu sẵn sàng. Approve & Run mới submit/approve đúng Spec version.
+2. User duyệt kế hoạch / phạm vi card; agent chuẩn bị spec tối thiểu (goal, scope, acceptance, dependency, quyết định còn mở) trong chat hoặc card theo yêu cầu.
+3. Chỉ tạo hoặc cập nhật card Backlog khi được yêu cầu tường minh.
+4. Triển khai bằng Direct Agent trên Paseo theo PSS: đọc `AGENTS.md`, `docs/TEST_POLICY.md` và docs/module liên quan trước khi đổi code.
 5. Triển khai A01 → A02; nghiệm thu đợt foundation trước A03.
-6. A03 → A04/A05 → A06 → A07; lập Spec từng phase theo kết quả thực tế, không tạo toàn bộ card trước.
+6. A03 → A04/A05 → A06 → A07; lập phạm vi từng phase theo kết quả thực tế, không tạo toàn bộ card trước.
 7. Nghiệm thu Phase A rồi tiếp tục P10.
 
-Không tự commit/push, sửa source, cài dependency hoặc khởi chạy pipeline trong bước lập kế hoạch. Task nhỏ ít rủi ro có thể dùng `#slp-skip` theo workflow hiện có; security/lifecycle ưu tiên SLP đầy đủ.
+Không tự commit/push, sửa source, cài dependency hoặc chạy heavy QA trong bước lập kế hoạch trừ khi được duyệt. Security/lifecycle và heavy gates theo [Test Policy](TEST_POLICY.md). SLP Orchestrator không còn dùng.
 
 ## 11. Liên kết CMS roadmap
 

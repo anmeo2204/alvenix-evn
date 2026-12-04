@@ -14,8 +14,10 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [Content](content.md) | Module content: vòng đời bốn trạng thái và quyết định K1, bảng `contents` và giới hạn Down, mười một route Admin (tạo, chi tiết, danh sách, sửa, xóa mềm và sáu route chuyển trạng thái `publish`/`schedule`/`cancel-schedule`/`unpublish`/`archive`/`restore`), phân quyền, hai route đọc công khai (`/public/contents`), worker đăng theo lịch (chu kỳ, lô, shutdown), lỗi, test |
 | [Taxonomy](taxonomy.md) | Module taxonomy: bốn bảng (category có cây, tag, liên kết với content), mười lăm route, body và code lỗi, thứ tự kiểm tra, tree, chiến lược đồng thời, ngoại lệ X1, bước bootstrap sau deploy, test |
 | [Mở rộng core](extending.md) | Quy ước ba lớp, ví dụ customers (chỉ là tài liệu), checklist giao card module, migration, test |
+| [Test Policy](TEST_POLICY.md) | Tier fast/engine/integration, lệnh đo được, DB isolation, blocked≠pass, heavy resources |
 | [Implementation plan](GOLANG_CORE_IMPLEMENTATION_PLAN.md) | Lộ trình API-only P00–P15: ranh giới module, identity, vận hành, thứ tự làm |
 | [P00 audit](golang-core-P00-audit.md) | Báo cáo baseline và gap P01–P15, chụp tại `163957e` (trước module content); không cập nhật theo code |
+| [SLP decommission](slp-decommission-closure-2026-12-04.md) | Báo cáo đóng SLP → Direct Agent / PSS (2026-12-04) |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP của shell nằm ở `admin/src/lib/api/` và theo hợp đồng ở [Hợp đồng HTTP](http.md) và [Identity](identity.md).
 

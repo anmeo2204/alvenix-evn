@@ -799,7 +799,7 @@ Final QA runs `cd admin && npm run test:smoke` (isolated API fixtures) and separ
 no API mocks). Neither fixture success nor database skips prove real integration.
 
 See [Admin acceptance prerequisites and cleanup](admin/README.md#a023-live-permission-authority)
-and [test resource policy](.slp/standards/TEST_POLICY.md). Real integration needs an
+and [test resource policy](docs/TEST_POLICY.md). Real integration needs an
 operator-provisioned `golang_core_test`, numeric loopback URL in `IDENTITY_TEST_DATABASE_URL`,
 explicit matching `ADMIN_INTEGRATION_DB_USER`, schema CREATE privilege, existing Node/Chromium,
 Python/Go/psql/Goose/lsof, and unused API/web ports (defaults 4181/4180). It sanitizes configuration,
