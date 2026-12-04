@@ -20,6 +20,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [SLP decommission](slp-decommission-closure-2026-12-04.md) | Báo cáo đóng SLP → Direct Agent / PSS (2026-12-04) |
 | [UAT-03 golang-security audit](uat03-golang-security-static-audit-2026-12-04.md) | Static audit + installation plan cho `samber/...@golang-security` |
 | [UAT-03 golang-security install](uat03-golang-security-installation-closure-2026-12-04.md) | Closure cài `.agents/skills/golang-security` (CONDITIONAL GO) |
+| [UAT-04 backend login security](uat04-backend-login-security-review-2026-12-04.md) | Review security đăng nhập Backend (validation, SQLi, hash, cookie, CSRF, rate limit, bypass) |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP của shell nằm ở `admin/src/lib/api/` và theo hợp đồng ở [Hợp đồng HTTP](http.md) và [Identity](identity.md).
 
