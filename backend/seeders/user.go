@@ -2,23 +2,31 @@ package seeders
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
 
 	"golang-core/backend/internal/modules/identity"
 )
 
-// Local login created by UserSeeder. The password stays in this file, the
-// same way a Laravel UserSeeder keeps a local password. create-user still
-// refuses passwords shorter than 15 characters; login accepts this hash.
-const (
-	adminEmail    = "admin@alvenix.vn"
-	adminPassword = "L1nht1nh"
-)
+// PasswordEnv names the explicit configuration for the bootstrap admin
+// password. There is no default: the value never lives in source control.
+const PasswordEnv = "SEED_ADMIN_PASSWORD"
 
-// User inserts the local admin account when that email is absent.
+const adminEmail = "admin@alvenix.vn"
+
+// User inserts the bootstrap admin account when that email is absent. The
+// password comes from SEED_ADMIN_PASSWORD and must satisfy the same policy and
+// hashing as create-user; a missing or weak value fails before any write. An
+// existing account is never changed, so re-running does not reset its password.
 func User(ctx context.Context, db Execer) error {
-	hash, err := identity.HashSeedPassword(adminPassword)
+	password := os.Getenv(PasswordEnv)
+	if password == "" {
+		return errors.New(PasswordEnv + " is required")
+	}
+	hash, err := identity.HashPassword(password)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s rejected by password policy: %w", PasswordEnv, err)
 	}
 	_, err = db.Exec(ctx,
 		`INSERT INTO users (id, email, password_hash, active)

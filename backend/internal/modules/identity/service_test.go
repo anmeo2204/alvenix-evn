@@ -104,16 +104,6 @@ func TestPassword(t *testing.T) {
 			t.Fatal("invalid password accepted")
 		}
 	}
-	seedHash, err := HashSeedPassword("short-seed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := VerifyPassword(seedHash, "short-seed"); err != nil || !ok || strings.Contains(seedHash, "short-seed") {
-		t.Fatal("seed hash did not verify")
-	}
-	if _, err := HashPassword("short-seed"); err == nil {
-		t.Fatal("create-user hash accepted a short password")
-	}
 }
 func TestUserAndSessionLifecycle(t *testing.T) {
 	repo := &memoryRepo{sessions: make(map[[32]byte]Session)}

@@ -36,7 +36,7 @@ Login khớp hợp đồng cookie session + Origin/CSRF + Argon2id + query param
 | Severity | Location | Finding |
 | --- | --- | --- |
 | High | `backend/internal/modules/identity/service.go:162-166` | `randomToken()` gọi `crypto/rand.Read` nhưng **bỏ qua lỗi**. Session token và CSRF dùng hàm này khi login. Nếu `Read` fail, buffer zero vẫn được encode → token yếu/đoán được. `HashPassword` kiểm tra lỗi `rand.Read` đúng cách (`password.go:45-47`). |
-| High | `backend/seeders/user.go:12-15`, `cmd/db-seed/main.go` | Admin seed `admin@alvenix.vn` / `L1nht1nh` (**8 ký tự**, dưới ngưỡng 15 của contract) hardcode trong repo; `HashSeedPassword` bỏ qua min-length; login vẫn verify hash này. `db-seed` không chặn `APP_ENV=production`. |
+| High | `backend/seeders/user.go:12-15`, `cmd/db-seed/main.go` | Admin seed `admin@alvenix.vn` / `[REDACTED]` (**8 ký tự**, dưới ngưỡng 15 của contract) hardcode trong repo; `HashSeedPassword` bỏ qua min-length; login vẫn verify hash này. `db-seed` không chặn `APP_ENV=production`. |
 | Medium | `identityhttp/limiter.go`, `handler.go:38,55-70`; `docs/identity.md` | Rate limit login **in-memory, một process**, capacity 10k, reset khi restart. Multi-instance → mỗi process một quota. Hết capacity → từ chối key mới. Contract đã ghi nhận. |
 | Medium | `handler.go:55` + `routes.go:48`; `docs/identity.md` | IP key dùng `c.RemoteIP()` với `SetTrustedProxies(nil)` (đúng — không tin `X-Forwarded-For`). Sau reverse proxy không forward client IP, mọi user chung một IP quota → 429 chéo / IP limit yếu; vẫn còn email limit 5/15 phút. |
 

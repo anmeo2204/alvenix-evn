@@ -63,6 +63,10 @@ func run() int {
 		slog.Error("invalid configuration", "error", err)
 		return 1
 	}
+	if err := guardEnvironment(os.LookupEnv, cfg.DatabaseURL); err != nil {
+		slog.Error(err.Error())
+		return 1
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	pool, err := database.Open(ctx, cfg)
