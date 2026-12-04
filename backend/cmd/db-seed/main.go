@@ -20,7 +20,7 @@ import (
 )
 
 const usage = "Usage: db-seed [-class <name>]\n" +
-	"  without -class: run DatabaseSeeder (UserSeeder, then RoleSeeder)\n" +
+	"  without -class: run DatabaseSeeder (RoleSeeder, then UserSeeder)\n" +
 	"  with -class: run DatabaseSeeder, UserSeeder or RoleSeeder\n"
 
 type options struct {
