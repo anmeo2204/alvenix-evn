@@ -3,6 +3,7 @@ package seeders
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -85,123 +86,237 @@ func newSchemaPool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	return ctx, pool
 }
 
-func TestIntegrationSeedIdempotentAndNeverOverwrites(t *testing.T) {
+type fixture struct {
+	t    *testing.T
+	ctx  context.Context
+	pool *pgxpool.Pool
+}
+
+func newFixture(t *testing.T) fixture {
 	ctx, pool := newSchemaPool(t)
-	const first, second = "first-test-only-password", "second-test-only-password"
-	t.Setenv(PasswordEnv, first)
-	if err := Database(ctx, pool); err != nil {
+	return fixture{t, ctx, pool}
+}
+
+func (f fixture) exec(sql string, args ...any) {
+	f.t.Helper()
+	if _, err := f.pool.Exec(f.ctx, sql, args...); err != nil {
+		f.t.Fatalf("fixture exec failed: %v", err)
+	}
+}
+
+func (f fixture) str(sql string, args ...any) string {
+	f.t.Helper()
+	var v string
+	if err := f.pool.QueryRow(f.ctx, sql, args...).Scan(&v); err != nil {
+		f.t.Fatalf("fixture query failed: %v", err)
+	}
+	return v
+}
+
+func (f fixture) roles(email string) string {
+	return f.str(`SELECT coalesce(string_agg(r.name,',' ORDER BY r.name),'') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id WHERE u.email=$1`, email)
+}
+
+// snapshot is a stable text image of everything the seeders may touch.
+func (f fixture) snapshot() string {
+	return f.str(`SELECT coalesce((SELECT string_agg(email||'|'||password_hash||'|'||active::text||'|'||updated_at::text, ';' ORDER BY email) FROM users),'')
+	  ||'#'||coalesce((SELECT string_agg(name||'|'||is_system::text||'|'||updated_at::text, ';' ORDER BY name) FROM roles),'')
+	  ||'#'||coalesce((SELECT string_agg(user_id::text||'>'||role_id::text, ';' ORDER BY user_id, role_id) FROM user_roles),'')
+	  ||'#'||(SELECT count(*) FROM role_permissions)::text`)
+}
+
+func (f fixture) hash(password string) string {
+	h, err := identity.HashPassword(password)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return h
+}
+
+func (f fixture) addUser(email string, active bool, password string) {
+	f.exec(`INSERT INTO users (id,email,password_hash,active) VALUES (gen_random_uuid(),$1,$2,$3)`, email, f.hash(password), active)
+}
+
+func (f fixture) assign(email, role string) {
+	f.exec(`INSERT INTO user_roles (user_id,role_id) SELECT u.id,r.id FROM users u, roles r WHERE u.email=$1 AND r.name=$2`, email, role)
+}
+
+func TestIntegrationFreshBootstrap(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv(PasswordEnv, "first-test-only-password")
+	if err := Database(f.ctx, f.pool); err != nil {
 		t.Fatal(err)
 	}
-	var hash string
-	var users, roles, links int
-	read := func() {
-		if err := pool.QueryRow(ctx, `SELECT password_hash,(SELECT count(*) FROM users),(SELECT count(*) FROM roles),(SELECT count(*) FROM user_roles) FROM users WHERE email='admin@alvenix.vn'`).Scan(&hash, &users, &roles, &links); err != nil {
+	hash := f.str(`SELECT password_hash FROM users WHERE email='admin@alvenix.vn'`)
+	if ok, err := identity.VerifyPassword(hash, "first-test-only-password"); err != nil || !ok {
+		t.Fatal("bootstrap hash does not verify")
+	}
+	if got := f.str(`SELECT string_agg(name||':'||is_system::text, ',' ORDER BY name COLLATE "C") FROM roles`); got != "Administrator:false,User:false,developer:true" {
+		t.Fatalf("roles = %s", got)
+	}
+	if got := f.roles("admin@alvenix.vn"); got != "developer" {
+		t.Fatalf("bootstrap account roles = %q", got)
+	}
+	if f.str(`SELECT count(*)::text FROM users`) != "1" || f.str(`SELECT count(*)::text FROM user_roles`) != "1" || f.str(`SELECT count(*)::text FROM role_permissions`) != "0" {
+		t.Fatal("fresh bootstrap wrote more than the contract")
+	}
+}
+
+func TestIntegrationRepeatedSeedingChangesNothing(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv(PasswordEnv, "first-test-only-password")
+	if err := Database(f.ctx, f.pool); err != nil {
+		t.Fatal(err)
+	}
+	before := f.snapshot()
+	t.Setenv(PasswordEnv, "second-test-only-password")
+	for i := 0; i < 2; i++ {
+		if err := Database(f.ctx, f.pool); err != nil {
 			t.Fatal(err)
 		}
 	}
-	read()
-	if ok, err := identity.VerifyPassword(hash, first); err != nil || !ok || users != 1 || roles != 3 || links != 1 {
-		t.Fatalf("unexpected seed result: users=%d roles=%d links=%d", users, roles, links)
+	if f.snapshot() != before {
+		t.Fatal("repeated seeding changed data or reset the password")
 	}
-	stored := hash
+}
 
-	// Re-run with a different valid password: nothing is reset or duplicated.
-	t.Setenv(PasswordEnv, second)
-	if err := Database(ctx, pool); err != nil {
-		t.Fatal(err)
+// Existing accounts keep password, active flag and every role assignment, and
+// receive no role. The account roles below are what the fixture assigned.
+func TestIntegrationExistingAccountsAreUntouched(t *testing.T) {
+	for name, tc := range map[string]struct {
+		active bool
+		setup  func(f fixture)
+		roles  string
+	}{
+		"custom role": {true, func(f fixture) {
+			f.exec(`INSERT INTO roles (name,is_system) VALUES ('CustomRole',false)`)
+			f.assign("admin@alvenix.vn", "CustomRole")
+		}, "CustomRole"},
+		"inactive": {false, func(f fixture) {
+			f.exec(`INSERT INTO roles (name,is_system) VALUES ('CustomRole',false)`)
+			f.assign("admin@alvenix.vn", "CustomRole")
+		}, "CustomRole"},
+		"no role": {true, func(f fixture) {}, ""},
+		"developer account": {true, func(f fixture) {
+			f.exec(`INSERT INTO roles (name,is_system) VALUES ('developer',true)`)
+			f.assign("admin@alvenix.vn", "developer")
+		}, "developer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.addUser("admin@alvenix.vn", tc.active, "existing-test-only-password")
+			f.addUser("other@example.com", true, "other-test-only-password")
+			tc.setup(f)
+			existing := f.str(`SELECT password_hash FROM users WHERE email='admin@alvenix.vn'`)
+			t.Setenv(PasswordEnv, "seed-test-only-password-2")
+			if err := Database(f.ctx, f.pool); err != nil {
+				t.Fatal(err)
+			}
+			if f.str(`SELECT password_hash FROM users WHERE email='admin@alvenix.vn'`) != existing {
+				t.Fatal("password hash changed")
+			}
+			if f.str(`SELECT active::text FROM users WHERE email='admin@alvenix.vn'`) != fmt.Sprint(tc.active) {
+				t.Fatal("active status changed")
+			}
+			if got := f.roles("admin@alvenix.vn"); got != tc.roles {
+				t.Fatalf("existing account roles = %q, want %q", got, tc.roles)
+			}
+			if f.roles("other@example.com") != "" || f.str(`SELECT count(*)::text FROM users`) != "2" {
+				t.Fatal("another user changed")
+			}
+		})
 	}
-	read()
-	if hash != stored || users != 1 || roles != 3 || links != 1 {
-		t.Fatalf("re-run changed data: users=%d roles=%d links=%d", users, roles, links)
-	}
-	if ok, _ := identity.VerifyPassword(hash, second); ok {
-		t.Fatal("existing account password was overwritten")
-	}
+}
 
-	// A pre-existing account with a custom role set keeps its roles and hash.
-	if _, err := pool.Exec(ctx, `DELETE FROM user_roles`); err != nil {
+func TestIntegrationStandaloneRolesAssignNothing(t *testing.T) {
+	f := newFixture(t)
+	f.addUser("admin@alvenix.vn", true, "existing-test-only-password")
+	f.exec(`INSERT INTO roles (name,is_system) VALUES ('CustomRole',false)`)
+	f.assign("admin@alvenix.vn", "CustomRole")
+	if err := Roles(f.ctx, f.pool); err != nil {
 		t.Fatal(err)
 	}
-	if err := User(ctx, pool); err != nil {
+	if got := f.roles("admin@alvenix.vn"); got != "CustomRole" {
+		t.Fatalf("standalone RoleSeeder changed assignments: %q", got)
+	}
+	if f.str(`SELECT count(*)::text FROM roles`) != "4" || f.str(`SELECT count(*)::text FROM user_roles`) != "1" {
+		t.Fatal("standalone RoleSeeder wrote more than the three roles")
+	}
+	// An existing system developer role is accepted and stays as it is.
+	before := f.snapshot()
+	if err := Roles(f.ctx, f.pool); err != nil || f.snapshot() != before {
+		t.Fatal("second RoleSeeder run changed data")
+	}
+}
+
+// Roles that do not match the contract make the seeder fail without editing
+// them, and the surrounding transaction rolls everything back.
+func TestIntegrationConflictingRolesFailClosedAndRollBack(t *testing.T) {
+	for name, setup := range map[string]string{
+		"non-system developer":      `INSERT INTO roles (name,is_system) VALUES ('developer',false)`,
+		"non-system Developer":      `INSERT INTO roles (name,is_system) VALUES ('Developer',false)`,
+		"system Administrator":      `INSERT INTO roles (name,is_system) VALUES ('Administrator',true)`,
+		"system user":               `INSERT INTO roles (name,is_system) VALUES ('user',true)`,
+		"developer with permission": `WITH r AS (INSERT INTO roles (name,is_system) VALUES ('developer',true) RETURNING id), p AS (INSERT INTO permissions (name) VALUES ('x.y') RETURNING id) INSERT INTO role_permissions (role_id,permission_id) SELECT r.id,p.id FROM r,p`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec(setup)
+			before := f.snapshot()
+			t.Setenv(PasswordEnv, "seed-test-only-password-3")
+			for _, run := range []func(context.Context, Execer) error{Database, Roles} {
+				tx, err := f.pool.Begin(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := run(f.ctx, tx); err == nil {
+					t.Fatal("conflicting role accepted")
+				}
+				// A failed statement aborts the transaction, as main does.
+				if err := tx.Rollback(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+				if f.snapshot() != before {
+					t.Fatal("conflict left changes behind")
+				}
+			}
+			// Checked before any insert, so even without a transaction nothing is written.
+			if err := Database(f.ctx, f.pool); err == nil || f.snapshot() != before {
+				t.Fatal("conflict wrote data outside a transaction")
+			}
+		})
+	}
+}
+
+func TestIntegrationTransactionRollbackLeavesNothing(t *testing.T) {
+	f := newFixture(t)
+	before := f.snapshot()
+	t.Setenv(PasswordEnv, "first-test-only-password")
+	tx, err := f.pool.Begin(f.ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	read()
-	if hash != stored || links != 0 {
-		t.Fatal("UserSeeder alone must not touch roles or hash")
+	if err := Database(f.ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.snapshot() != before {
+		t.Fatal("rolled back seed left data")
 	}
 }
 
 func TestIntegrationInvalidPasswordWritesNothing(t *testing.T) {
-	ctx, pool := newSchemaPool(t)
+	f := newFixture(t)
+	before := f.snapshot()
 	for _, password := range []string{"", "short"} {
 		t.Setenv(PasswordEnv, password)
-		if err := Database(ctx, pool); err == nil {
+		if err := Database(f.ctx, f.pool); err == nil {
 			t.Fatal("seed accepted a missing or weak password")
 		}
 	}
-	var users, roles int
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM users),(SELECT count(*) FROM roles)`).Scan(&users, &roles); err != nil || users != 0 || roles != 0 {
-		t.Fatalf("rows written despite failure: users=%d roles=%d err=%v", users, roles, err)
-	}
-}
-
-// An account that already exists keeps its password hash, active flag and its
-// own roles, and other users are untouched. Observed, not endorsed: RoleSeeder
-// still adds the developer role to the existing admin@alvenix.vn row (see the
-// SEC-01 closure report); this test only pins the guarantees that hold.
-func TestIntegrationExistingAccountKeepsCredentialStatusAndRoles(t *testing.T) {
-	ctx, pool := newSchemaPool(t)
-	existing, err := identity.HashPassword("existing-test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := identity.HashPassword("other-test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,email,password_hash,active) VALUES (gen_random_uuid(),'admin@alvenix.vn',$1,false)`, existing); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,email,password_hash,active) VALUES (gen_random_uuid(),'other@example.com',$1,true)`, other); err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{
-		`INSERT INTO roles (name,description,is_system) VALUES ('CustomRole','custom',false)`,
-		`INSERT INTO user_roles (user_id,role_id) SELECT u.id,r.id FROM users u, roles r WHERE r.name='CustomRole'`,
-	} {
-		if _, err := pool.Exec(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	roles := func(email string) string {
-		var s string
-		if err := pool.QueryRow(ctx, `SELECT coalesce(string_agg(r.name,',' ORDER BY r.name),'') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id WHERE u.email=$1`, email).Scan(&s); err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	t.Setenv(PasswordEnv, "seed-test-only-password-2")
-	if err := Database(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
-	var hash string
-	var active bool
-	if err := pool.QueryRow(ctx, `SELECT password_hash,active FROM users WHERE email='admin@alvenix.vn'`).Scan(&hash, &active); err != nil {
-		t.Fatal(err)
-	}
-	if hash != existing || active {
-		t.Fatal("existing account password hash or active flag changed")
-	}
-	got := roles("admin@alvenix.vn")
-	if !strings.Contains(got, "CustomRole") {
-		t.Fatalf("existing custom role assignment lost: %q", got)
-	}
-	t.Logf("OBSERVED roles of existing admin@alvenix.vn after seeding: %s", got)
-	if roles("other@example.com") != "CustomRole" {
-		t.Fatal("another user's role assignment changed")
-	}
-	var users int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 2 {
-		t.Fatalf("user count changed: %d %v", users, err)
+	if f.snapshot() != before {
+		t.Fatal("rows written despite failure")
 	}
 }

@@ -36,14 +36,19 @@ func ByName(name string) (func(context.Context, Execer) error, error) {
 	}
 }
 
-// Database runs UserSeeder and then RoleSeeder. Calling it again is safe:
-// an existing email or role name is left in place.
+// Database validates the bootstrap password, creates the roles, then the admin
+// account, which is the only place a role is assigned. Calling it again is
+// safe: an existing email, role or assignment is left as it is.
 func Database(ctx context.Context, db Execer) error {
-	if err := User(ctx, db); err != nil {
+	hash, err := adminHash()
+	if err != nil {
 		return fmt.Errorf("%s: %w", UserSeeder, err)
 	}
 	if err := Roles(ctx, db); err != nil {
 		return fmt.Errorf("%s: %w", RoleSeeder, err)
+	}
+	if err := insertAdmin(ctx, db, hash); err != nil {
+		return fmt.Errorf("%s: %w", UserSeeder, err)
 	}
 	return nil
 }

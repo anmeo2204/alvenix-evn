@@ -80,7 +80,7 @@ Ba system role (`is_system = true`) có mapping cố định trong code (`rbac.S
 
 System `admin` giữ bốn protected management permissions: `roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`. Developer có toàn catalog nhưng không bypass business restrictions. Custom role có thể nhận `users.read`, không nhận bốn quyền ghi này.
 
-`developer` không nằm trong ma trận trên và không do bootstrap tạo. `RoleSeeder` (`go run ./cmd/db-seed`) tạo role này với `is_system = true`, không gán permission, rồi gán cho user `admin@alvenix.vn` do `UserSeeder` tạo. Cùng seeder còn tạo hai role thường `Administrator` và `User`, không có permission. Kiểm tra quyền (`UserHasPermission`) trả true khi user có role tên `developer`, trước khi xét mapping. Seeder không chạy trong `goose up`.
+`developer` không nằm trong ma trận trên và không do bootstrap tạo. `RoleSeeder` (`go run ./cmd/db-seed`) tạo role này với `is_system = true` và không gán permission; nó không gán role cho user nào và từ chối role cùng tên sai contract. `UserSeeder` gán role cho `admin@alvenix.vn` chỉ khi chính lượt đó tạo tài khoản. Cùng seeder còn tạo hai role thường `Administrator` và `User`, không có permission. Kiểm tra quyền (`UserHasPermission`) trả true khi user có role tên `developer`, trước khi xét mapping. Seeder không chạy trong `goose up`.
 
 System role bất biến qua API: PATCH (kể cả chỉ đổi `description`), DELETE và PUT permissions trả 403. Không tạo hay đổi tên role thành `admin`, `editor`, `viewer` (không phân biệt hoa thường, sau khi trim): 409. Mapping của system role chỉ do bootstrap sửa.
 

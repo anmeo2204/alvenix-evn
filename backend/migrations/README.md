@@ -37,7 +37,7 @@ Seeder không nằm trong thư mục này và không ghi vào `goose_db_version`
 go run ./cmd/db-seed
 ```
 
-Lệnh đó tương đương `php artisan db:seed`: `DatabaseSeeder` gọi `UserSeeder` rồi `RoleSeeder`. `-class UserSeeder` hoặc `-class RoleSeeder` chạy một class. `UserSeeder` cần `SEED_ADMIN_PASSWORD` theo password policy của Identity; `db-seed` chỉ chạy với `APP_ENV=development|test` đặt rõ và database local. Chạy lại không tạo trùng email hay tên role và không đổi tài khoản đã có.
+Lệnh đó tương đương `php artisan db:seed`: `DatabaseSeeder` gọi `UserSeeder` rồi `RoleSeeder`. `-class UserSeeder` hoặc `-class RoleSeeder` chạy một class. `UserSeeder` cần `SEED_ADMIN_PASSWORD` theo password policy của Identity; `db-seed` chỉ chạy với `APP_ENV=development|test` đặt rõ và database local. Chạy lại không tạo trùng email hay tên role và không đổi password, trạng thái hay role của tài khoản đã có. `RoleSeeder` chạy riêng không gán role và thất bại, rollback nếu role cùng tên sai contract.
 
 P09.6 adds private `contents.publish_attempts`, `publish_retry_at`, and
 `publish_error` fields in `20261123000100_content_publish_retry.sql`. These fields
