@@ -75,6 +75,21 @@ func run() int {
 		return 1
 	}
 	defer pool.Close()
+	var dbName string
+	var serverAddr *string
+	if err := pool.QueryRow(ctx, `SELECT current_database(), host(inet_server_addr())`).Scan(&dbName, &serverAddr); err != nil {
+		slog.Error("cannot verify database identity")
+		return 1
+	}
+	appEnv, _ := os.LookupEnv("APP_ENV")
+	addr := ""
+	if serverAddr != nil {
+		addr = *serverAddr
+	}
+	if err := checkServer(appEnv, dbName, addr); err != nil {
+		slog.Error(err.Error())
+		return 1
+	}
 	seed, err := seeders.ByName(opts.class)
 	if err != nil {
 		slog.Error("unknown seeder")

@@ -1,57 +1,79 @@
-# SEC-01: Secure Seeder (2026-12-04)
+# SEC-01: Secure Seeder, báo cáo đóng (2026-12-04)
 
-Kết luận: **GO** để review và merge. Chưa commit, chưa push.
-Baseline `595e705`. Tiếp theo [SEC-00](sec-00-preflight-2026-12-04.md) và [SEC-02A](sec-02a-local-dev-containment-2026-12-04.md). Báo cáo không chứa credential.
+Kết luận: **PASS** cho nội dung SEC-01. **GO** để đóng SEC-01 với hai điều kiện ghi ở mục 5. Chưa commit hay push bản hardening.
+Nền: `6b9297f`. Liên quan: [SEC-00](sec-00-preflight-2026-12-04.md), [SEC-02A](sec-02a-local-dev-containment-2026-12-04.md), [SEC-04](sec-04-exposure-inventory-2026-12-04.md). Báo cáo không chứa credential.
 
-## Thay đổi
+## 1. Thay đổi
+
+SEC-01 ban đầu (`6b9297f`): bỏ password hardcode, `UserSeeder` đọc `SEED_ADMIN_PASSWORD` qua `identity.HashPassword`, xóa `HashSeedPassword`, thêm guard cho `db-seed`, redact docs.
+
+Final hardening (chưa commit):
 
 | File | Nội dung |
 | --- | --- |
-| `backend/seeders/user.go` | Bỏ hằng số password. Đọc `SEED_ADMIN_PASSWORD`, hash bằng `identity.HashPassword` (policy 15 đến 128 byte). Thiếu hoặc sai policy thì trả lỗi trước khi `Exec`. `ON CONFLICT DO NOTHING` giữ nguyên nên tài khoản có sẵn không bị ghi đè |
-| `backend/cmd/db-seed/guard.go` (mới), `main.go` | `guardEnvironment` chạy sau `config.Load` và trước khi mở database |
-| `backend/internal/modules/identity/password.go`, `service_test.go` | Xóa `HashSeedPassword`, đường duy nhất vượt policy, và phần test của nó |
-| `backend/cmd/db-seed/main_test.go` | Test guard (13 trường hợp) |
-| `backend/seeders/seeders_test.go`, `seeders_integration_test.go` (mới) | Test fail-closed, ghi một lần, idempotency, không ghi đè, trên PostgreSQL thật |
-| `docs/uat04-backend-login-security-review-2026-12-04.md` | Thay giá trị bằng `[REDACTED]` |
-| `README.md`, `backend/migrations/README.md`, `docs/baseline.md`, `docs/identity.md` | Mô tả `SEED_ADMIN_PASSWORD` và guard |
+| `backend/cmd/db-seed/guard.go` | Thêm allowlist tên database theo environment (`development` chỉ `golang_core_dev`, `test` chỉ `golang_core_test`) và `checkServer` kiểm tra kết nối thật |
+| `backend/cmd/db-seed/main.go` | Sau khi mở pool, truy vấn `current_database()` và `inet_server_addr()`, gọi `checkServer` trước khi seed |
+| `backend/cmd/db-seed/main_test.go` | Cập nhật test guard, thêm `TestCheckServer` |
+| `backend/seeders/seeders_integration_test.go` | Kiểm tra mọi host chính và dự phòng trước khi kết nối. Thêm test tài khoản có sẵn |
+| `docs/sec-04-exposure-inventory-2026-12-04.md` (mới) | Inventory các bản sao credential, gồm hai lần in ra đầu ra phiên |
+| `docs/sec-01-secure-seeder-2026-12-04.md` | Báo cáo này |
 
-## Production guard
+## 2. Production guard: đánh giá
 
-`config.Load` mặc định `APP_ENV` thiếu thành `development`, nên so sánh chuỗi `production` không đủ. Guard dùng allowlist:
-1. `APP_ENV` phải được đặt rõ và đúng `development` hoặc `test` (phân biệt hoa thường). Thiếu, rỗng, `production`, `staging` hay biến thể đều bị từ chối.
-2. Host trong `DATABASE_URL` phải là loopback (`127.0.0.0/8`, `::1`), `localhost` hoặc unix socket, gồm cả các host dự phòng. `APP_ENV` chỉ là nhãn, nên một shell `development` trỏ vào database từ xa vẫn bị chặn.
-3. Lỗi không chứa connection string.
+Điều kiện hiện có và giới hạn của từng lớp:
 
-Đã chạy binary thật với database giả: thiếu `APP_ENV`, `production` và `staging` bị từ chối, và host `db.example.com` bị từ chối. Không lần nào mở kết nối.
+| Lớp | Chặn được | Không chặn được |
+| --- | --- | --- |
+| `APP_ENV` đặt rõ, chỉ `development` hoặc `test` | Shell chưa cấu hình, `production`, giá trị lạ | `APP_ENV` chỉ là nhãn, ai cũng đặt được |
+| Host trong URL là loopback hoặc unix socket (cả host dự phòng) | URL trỏ thẳng tới host từ xa | Cổng local là tunnel hoặc proxy tới server từ xa |
+| **Mới:** tên database phải khớp contract của environment | Database có tên khác (production thường khác tên) | Database production tình cờ trùng `golang_core_dev` |
+| **Mới:** sau khi kết nối, `current_database()` khớp contract và `inet_server_addr()` rỗng hoặc loopback | Tunnel/proxy tới server mà địa chỉ phía server không phải loopback, tên khác | SSH tunnel kết thúc ngay trên host database (server vẫn báo loopback) |
 
-## Kết quả kiểm chứng
+Contract tên database lấy từ README: dev là `golang_core_dev`, test là `golang_core_test`. Đã xác minh bằng chạy binary: `APP_ENV=development` với URL tới `golang_core_test` bị từ chối trước khi kết nối.
 
-| Yêu cầu | Bằng chứng |
+**Không có bằng chứng về cô lập tuyệt đối với production.** Các kiểm tra trên giảm rủi ro cấu hình nhầm, nhưng không chứng minh được rằng server không phải production khi có tunnel đặc biệt hoặc tên database trùng. Biện pháp mạnh hơn (ví dụ marker trong database, hoặc cấu hình riêng cho môi trường) cần quyết định riêng.
+
+## 3. Tài khoản có sẵn: DatabaseSeeder và RoleSeeder
+
+Đọc toàn bộ `Database`, `User`, `Roles`:
+- `User`: `ON CONFLICT … DO NOTHING`. Không đổi hash, `active`, email của tài khoản có sẵn.
+- `Roles`: chèn ba role nếu chưa có (`ON CONFLICT DO NOTHING`), rồi **`UPDATE roles SET is_system = true` cho role `developer` nếu chưa phải system**, rồi **gán role `developer` cho `admin@alvenix.vn` nếu user đó đã tồn tại**.
+
+Test mới `TestIntegrationExistingAccountKeepsCredentialStatusAndRoles` (schema ngẫu nhiên, tài khoản có sẵn `active = false` kèm custom role, cộng một user khác):
+- Hash và `active` của tài khoản có sẵn không đổi. Verified.
+- Custom role của tài khoản có sẵn còn nguyên. Verified.
+- User khác không đổi role. Số user không đổi. Verified.
+- **Quan sát: sau khi chạy, tài khoản có sẵn có thêm role `developer`** (kết quả `CustomRole,developer`, kể cả khi tài khoản inactive).
+
+**Xung đột với contract, chưa đổi behavior:** README ghi chạy lại seeder không đổi "role" của tài khoản đã tồn tại, nhưng `RoleSeeder` cấp `developer` (toàn quyền) cho bất kỳ tài khoản nào mang email `admin@alvenix.vn`, kể cả khi nó có từ trước hoặc đã inactive. Với một role tên `developer` có sẵn nhưng không phải system, `RoleSeeder` cũng nâng nó thành system. Hai điểm này là mở rộng quyền ngoài những gì đã duyệt. Đề xuất cho bước sau, chờ quyết định: chỉ cấp `developer` khi tài khoản vừa được `UserSeeder` tạo trong cùng lượt, hoặc bỏ cấp role cho tài khoản có sẵn, và không nâng role `developer` có sẵn.
+
+## 4. An toàn của integration test
+
+Helper trong `seeders` kiểm tra host chính và mọi host dự phòng là localhost, loopback hoặc unix socket trước khi tạo kết nối. Giữ nguyên các giới hạn khác: database phải là `golang_core_test`, xác nhận lại bằng `current_database()` sau khi kết nối, chỉ làm việc trong schema ngẫu nhiên và drop schema đó khi xong. Sau test không còn schema `seed_test_*`.
+
+## 5. Kiểm chứng (đã chạy)
+
+| Hạng mục | Kết quả |
 | --- | --- |
-| Thiếu password | `TestUserFailsClosedBeforeWrite/missing`: 0 lần `Exec`, `DatabaseSeeder` cũng không ghi |
-| Password sai policy | Cùng test: quá ngắn, quá dài, không phải UTF-8. Lỗi không chứa password. Integration xác nhận 0 dòng `users` và `roles` |
-| Password hợp lệ | `TestUserValidPasswordWritesOnce`, và integration tạo 1 user, 3 role, 1 liên kết |
-| Production, thiếu, không rõ | `TestGuardEnvironment` (13 trường hợp), cộng chạy binary |
-| Tài khoản có sẵn không bị ghi đè | `TestIntegrationSeedIdempotentAndNeverOverwrites`: chạy lại với password khác, hash không đổi, password mới không verify, số dòng không đổi, `UserSeeder` đơn lẻ không đụng role |
-| Idempotency | Cùng test, số user, role, liên kết giữ nguyên sau lần 2 |
-| Không còn hardcoded credential | `grep -F` trên cây làm việc (không tính `.git`, `node_modules`) và trên `git ls-files`: không có match |
-| Regression và build | `gofmt -l` rỗng, `go vet ./...` sạch, `go test -count=1 ./...` toàn bộ `ok`, build đủ 5 binary (`api`, `create-user`, `cleanup-sessions`, `rbac-bootstrap`, `db-seed`) |
+| `gofmt -l .` | Rỗng |
+| `go vet ./...` | Sạch |
+| `go test -count=1 ./...` (có `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test`) | 28 package `ok`, không có package lỗi |
+| `go test -race ./seeders ./cmd/db-seed` | `ok`. Gồm fail-closed, ghi một lần, idempotency, không ghi đè, tài khoản có sẵn, guard, `checkServer` |
+| Build 5 binary | `api`, `create-user`, `cleanup-sessions`, `rbac-bootstrap`, `db-seed` đều build được |
+| Quét credential cũ trong file tracked và untracked | Không có match |
 
-Integration chạy trong schema ngẫu nhiên của `golang_core_test` (local), không phải `golang_core_dev`. Sau test không còn schema `seed_test_*` hay `rbac_test_*`. Dev DB không bị đụng: `users` vẫn 1 dòng và `updated_at` vẫn là mốc SEC-02A.
+**Verified guarantees**
+- Source hiện hành không chứa password seed và không còn đường hash vượt policy.
+- Thiếu hoặc yếu password thì fail closed trước khi ghi (unit và integration).
+- `db-seed` từ chối khi `APP_ENV` thiếu, `production` hay lạ, tên database sai contract, host không local, hoặc server báo địa chỉ không local.
+- Seeder idempotent. Không ghi đè hash hay `active` của tài khoản có sẵn. Không mất role có sẵn.
 
-## Bảo đảm bảo mật
+**Residual risks**
+- `RoleSeeder` cấp `developer` cho tài khoản `admin@alvenix.vn` có sẵn (mục 3). Cần quyết định.
+- Guard không chứng minh được cô lập production (mục 2).
+- `db-seed` luôn đòi `SEED_ADMIN_PASSWORD` và `APP_ENV` đặt rõ. Lệnh chạy lại cũ thiếu hai biến này sẽ lỗi.
+- Credential cũ còn trong git history, 14 nhánh `kanban/*` và PSS (SEC-04 E1 đến E3). Hai lần credential bị in ra đầu ra phiên agent (E4, E5) chưa cleanup.
+- Staging và production vẫn UNKNOWN.
+- **Sự cố trong phiên hardening:** để thử `checkServer` tôi chạy binary `db-seed` với `APP_ENV=development`, URL tới `golang_core_dev` và password ngắn. Việc này vi phạm ranh giới "không chạy db-seed trên Local Dev". Lệnh dừng trước khi ghi ("nothing was committed"). Đã xác nhận bằng truy vấn chỉ đọc sau đó: `users` vẫn 1 dòng, `updated_at` vẫn là mốc SEC-02A. Không có thay đổi dữ liệu nào, nhưng bạn nên biết rằng một transaction rỗng đã được mở và rollback trên dev.
 
-- Source không còn password seed. Không có đường hash nào bỏ qua policy.
-- Fail closed trước khi ghi database nếu password thiếu hoặc yếu.
-- `db-seed` không chạy khi môi trường chưa xác thực là local.
-- Chạy lại seeder không reset password, đổi role hay sửa tài khoản có sẵn.
-
-## Rủi ro còn lại
-
-- **Hành vi mới:** `db-seed` luôn đòi `SEED_ADMIN_PASSWORD`, kể cả khi tài khoản đã tồn tại và `APP_ENV` phải được đặt rõ. Lệnh chạy lại cũ thiếu hai biến này sẽ thất bại. Đã ghi trong README.
-- **Guard chặn mọi DB dev ở host từ xa.** Đó là chủ ý. Nếu cần seed DB dev dùng chung, cần quyết định riêng.
-- Credential cũ vẫn nằm trong git history của `origin`, 14 nhánh `kanban/*` và các bản PSS. Nó đã INVALID trên dev. Staging và production vẫn UNKNOWN (SEC-00).
-- Tài liệu lịch sử (`docs/seed-credential-remediation-…`, `docs/backend-login-security-review-…`) còn nhắc tên hàm `HashSeedPassword` đã xóa. Đây là bản ghi lịch sử, không sửa.
-- Trong lúc làm, một lệnh `sed` in nguyên dòng chứa credential cũ vào đầu ra phiên làm việc. Credential đó đã INVALID trên dev và không có trong báo cáo hay diff. Nên coi nó đã lộ, chỉ xử lý bằng việc xoay ở mọi nơi khác nếu có.
-
-Chờ duyệt trước khi commit hoặc push.
+**Điều kiện đóng SEC-01:** (1) quyết định hướng xử lý mục 3 (đóng bằng chấp nhận rủi ro hoặc thêm một bước sửa nhỏ); (2) chấp nhận ghi nhận residual risk ở mục 2.
