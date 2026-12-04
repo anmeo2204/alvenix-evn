@@ -19,6 +19,7 @@ Sổ tay lệnh của API (database, biến môi trường, Goose, chạy server
 | [P00 audit](golang-core-P00-audit.md) | Báo cáo baseline và gap P01–P15, chụp tại `163957e` (trước module content); không cập nhật theo code |
 | [SLP decommission](slp-decommission-closure-2026-12-04.md) | Báo cáo đóng SLP → Direct Agent / PSS (2026-12-04) |
 | [UAT-03 golang-security audit](uat03-golang-security-static-audit-2026-12-04.md) | Static audit + installation plan cho `samber/...@golang-security` |
+| [UAT-03 golang-security install](uat03-golang-security-installation-closure-2026-12-04.md) | Closure cài `.agents/skills/golang-security` (CONDITIONAL GO) |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP của shell nằm ở `admin/src/lib/api/` và theo hợp đồng ở [Hợp đồng HTTP](http.md) và [Identity](identity.md).
 
