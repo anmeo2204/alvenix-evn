@@ -2,7 +2,7 @@
 
 Shell UI của repo này. Stack: **Vite 6 + React 19 + TypeScript + Tailwind CSS v4** (npm).
 
-Chưa có trang nghiệp vụ. Admin đăng nhập vào `backend/` bằng cookie session: client gọi `/api/v1` cùng origin, Vite chuyển `/api` sang API. Hợp đồng và mốc hiện tại nằm ở [docs/baseline.md](../docs/baseline.md).
+Admin đăng nhập vào `backend/` bằng cookie session: client gọi `/api/v1` cùng origin, Vite chuyển `/api` sang API. Đã có Users/Roles; chưa có UI content/taxonomy/media. Mốc hiện tại: [docs/baseline.md](../docs/baseline.md).
 
 Phần xác thực:
 
@@ -180,7 +180,7 @@ Use Node 22.23.4 and npm 10.9.9 (CI uses Node 22.23.4), then `cd admin && npm ci
 
 Final QA repeats all gates on the merged branch and installs the browser prerequisite with `npx playwright install --with-deps chromium` in a provisioned environment (CI does this). Missing node_modules, Chromium or OS libraries is blocked, never a pass. Report command exit statuses and pass/fail/skip counts; skipped tests are not evidence of passing criteria.
 
-Chromium is a heavy resource: one worker, one managed Vite server on `127.0.0.1:4173`, strict port, no server reuse. Run at most one admin smoke job locally and serialize it with other heavy resources per [TEST_POLICY](../docs/TEST_POLICY.md). Do not start Vite/browser from default fast-tier work. Playwright owns server/context teardown; after an interrupted run verify its owned server/browser processes stopped before retrying (do not kill unrelated processes). `test-results/` and `playwright-report/` are ignored, replaced on subsequent runs; preserve failure evidence for QA before removing them. CI uploads failure traces, screenshots and HTML reports for seven days and cancels superseded branch runs.
+Chromium is a heavy resource: one worker, one managed Vite server on `127.0.0.1:4173`, strict port, no server reuse. Run at most one admin smoke job locally and serialize it with other heavy resources per [testing](../docs/testing.md). Do not start Vite/browser from default fast-tier work. Playwright owns server/context teardown; after an interrupted run verify its owned server/browser processes stopped before retrying (do not kill unrelated processes). `test-results/` and `playwright-report/` are ignored, replaced on subsequent runs; preserve failure evidence for QA before removing them. CI uploads failure traces, screenshots and HTML reports for seven days and cancels superseded branch runs.
 
 The context-wide fixture is installed before navigation, resets session/counters per test, blocks service workers, asserts login JSON and logout CSRF, and aborts/fails every unexpected `/api/**` request at teardown. No Go API, database or real credentials are needed. This proves UI behavior against controlled envelopes, not real backend authentication/security. Smoke covers guest/login/reload/logout/reprotection, Home, authenticated unknown-route 404, theme/skin changes and narrow sidebar open/close. No visual snapshots or full layout matrix.
 
@@ -349,4 +349,4 @@ sole-admin actors. It never provisions a database/role/server installation or bo
 Real Chromium artifacts stay disabled; cleanup stops owned processes before schema removal.
 Fast tests stub all Python harness side effects. Final QA must run the fixture and real suites
 sequentially with Backend database regressions and retain sanitized counts/cleanup evidence.
-See [C1–C6 hand-off](../docs/a03-2-qa-handoff.md); implementation is awaiting QA.
+Acceptance criteria and cleanup: mục [A02.3](#a023-live-permission-authority) ở trên; tier test ở [docs/testing.md](../docs/testing.md).

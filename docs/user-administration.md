@@ -80,7 +80,7 @@ matrix. Existing logged-in admins see them on their next `/auth/me` after bootst
 viewer and custom-role grants remain unchanged. Never infer deployment bootstrap from this
 feature's tests; no dev/prod bootstrap was run.
 
-Feature checks follow TEST_POLICY with IDENTITY_TEST_DATABASE_URL unset. Required PostgreSQL
+Feature checks follow [testing](testing.md) with IDENTITY_TEST_DATABASE_URL unset. Required PostgreSQL
 suite authorship is in `rbac/postgres/administration_integration_test.go`: verified-login barriers,
 row-lock/commit ordering and rollback; status/status, status/assignment and assignment/assignment;
 actor role/permission/status/session loss, developer target protection and held/assigned races.

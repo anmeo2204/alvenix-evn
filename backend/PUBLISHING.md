@@ -31,7 +31,7 @@ schedule, successful publication or exit from scheduled clears retry fields.
 
 The opt-in PostgreSQL tests in `internal/modules/content/postgres` use disposable
 schemas in the dedicated local `golang_core_test` database. Final QA runs the
-TEST_POLICY engine command with `IDENTITY_TEST_DATABASE_URL` set through its secure
+[docs/testing.md](../docs/testing.md) engine command with `IDENTITY_TEST_DATABASE_URL` set through its secure
 configuration. Feature checks leave it unset; skips do not verify database
 behavior. New concurrency cases observe actual lock queues and check for zero
 invalid published joins after both competitors finish.

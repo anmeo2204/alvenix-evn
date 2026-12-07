@@ -2,7 +2,7 @@
 
 Repo có hai cây: `backend/` là API, `admin/` là shell UI gọi API qua proxy của Vite, cùng origin với trình duyệt. Trạng thái đó nằm ở [Trạng thái chuẩn](baseline.md). Phần dưới mô tả API.
 
-API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp identity, content, taxonomy và rbac rồi mới lắng nghe HTTP. Worker đăng nội dung theo lịch chạy trong cùng process (mục Worker nền). Startup Ping thất bại thì đóng pool và thoát mã 1; listener không mở. SIGINT/SIGTERM ngừng nhận kết nối mới và ngừng lượt worker mới, chờ request và lô worker đang chạy trong một giới hạn chung 10 giây, rồi đóng pool. Shutdown sạch trả mã 0; HTTP hoặc worker không dừng đúng hạn trả mã 1.
+API là một process. `backend/cmd/api` đọc cấu hình, mở pool, lắp identity, content, taxonomy, rbac và media rồi mới lắng nghe HTTP. Worker đăng nội dung theo lịch và image worker của media chạy trong cùng process (mục Worker nền). Startup Ping thất bại thì đóng pool và thoát mã 1; listener không mở. SIGINT/SIGTERM ngừng nhận kết nối mới và ngừng lượt worker mới, chờ request và lô worker đang chạy trong một giới hạn chung 10 giây, rồi đóng pool. Shutdown sạch trả mã 0; HTTP hoặc worker không dừng đúng hạn trả mã 1.
 
 Ứng dụng chỉ đọc biến môi trường của process. Không tự load `.env` và không chạy migration lúc khởi động.
 
@@ -38,6 +38,11 @@ backend/
         management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
         postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
+      media/                  thư viện media: upload, folder, publish, biến thể ảnh; hợp đồng ở backend/docs/media-*.md. Không import Gin ở gói gốc
+        mediahttp/            adapter HTTP /media
+        postgres/             adapter PostgreSQL
+        local/                lưu local disk
+        s3store/              lưu S3 (tùy cấu hình)
     platform/
       database/               Open: tạo pgxpool và Ping khi khởi động
       httpapi/                BindJSON, Success, Fail, Middleware (request ID, log, recovery), MethodNotAllowed
@@ -48,7 +53,7 @@ backend/
   scripts/smoke.py            smoke test, không phải ứng dụng
 ```
 
-Có bốn module: `identity`, `content` (chi tiết ở [Content](content.md)), `taxonomy` (category, tag và liên kết với content, chi tiết ở [Taxonomy](taxonomy.md)) và `rbac` (schema, bootstrap, kiểm tra quyền và API quản lý role, chi tiết ở [RBAC](rbac.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
+Có năm module: `identity`, `content` ([Content](content.md)), `taxonomy` ([Taxonomy](taxonomy.md)), `rbac` ([RBAC](rbac.md)) và `media` ([Media library](../backend/docs/media-library.md)). Module mới thêm `internal/modules/<tên>/` theo cùng hình dạng; cách làm ở [Mở rộng core](extending.md).
 
 ### `internal/platform/` và `internal/shared/`
 
@@ -91,26 +96,16 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 
 ## Worker nền
 
-`content.ScheduledPublisher` (`internal/modules/content/publisher.go`) là goroutine duy nhất ngoài HTTP. `cmd/api` khởi động nó sau khi pool sẵn sàng và dừng nó trước khi đóng pool. Mỗi 30 giây (hằng `DefaultPublishInterval`, không cấu hình được; lượt đầu chạy ngay) nó gọi `PublishDue` theo từng lô tối đa 50 dòng, mỗi lô một transaction, để chuyển `scheduled` đến hạn sang `published`. Lô chọn dòng bằng `FOR UPDATE SKIP LOCKED`, nên nhiều instance API cùng chạy mà mỗi bản ghi chỉ được đăng một lần. Worker chỉ ghi bảng `contents`, không gọi dịch vụ ngoài. Độ trễ đăng là kỳ vọng cỡ một chu kỳ, không phải cam kết tối đa. Chi tiết, log và shutdown ở [Content](content.md), mục "Worker đăng theo lịch".
+Hai goroutine ngoài HTTP, cùng process API, cùng ngân sách shutdown 10 giây:
+
+1. `content.ScheduledPublisher` — mỗi 30 giây (`DefaultPublishInterval`) gọi `PublishDue` theo lô tối đa 50, `FOR UPDATE SKIP LOCKED`. Chi tiết [Content](content.md).
+2. Media image worker — xử lý biến thể ảnh; chi tiết [media worker](../backend/docs/media-worker.md).
 
 ## Composition
 
-`cmd/api` là chỗ duy nhất nối concrete type:
+`cmd/api` là chỗ duy nhất nối concrete type: `config.Load` / `LoadMedia`, `database.Open`, identity + administration HTTP, content (+ public + publisher), rbac management, taxonomy (category/tag/content-link), media (+ image worker), rồi `app.NewRouter(...)` với các handler đó. Xem `backend/cmd/api/main.go`.
 
-- `config.Load`
-- `database.Open`
-- `identity.NewService(identitypg.New(pool), sessionTTL)`
-- `identityhttp.New(service, appOrigin, cookieSecure)`
-- `content.NewService(contentpg.New(pool))`
-- `rbac.NewAuthorizationService(rbacpg.New(pool))`
-- `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
-- `contenthttp.NewPublic(content.NewPublicService(contentRepo))`: hai route đọc công khai, không nhận `auth`, `csrf` hay `authz`
-- `content.NewScheduledPublisher(contentRepo, content.DefaultPublishInterval, logger)`, rồi `Start()` sau khi pool sẵn sàng và `Shutdown(ctx)` trong giới hạn shutdown chung
-- `rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)`
-- `taxonomyhttp.NewCategoryHandler(taxonomy.NewCategoryService(taxonomypg.New(pool)), auth.Auth(), auth.CSRF(), authz)`, tương tự `NewTagHandler` và `NewContentLinkHandler`
-- `app.NewRouter(logger, pool, healthTimeout, auth, contentAPI, rbacAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI)`
-
-`NewRouter` nhận handler HTTP của từng module làm tham số (`auth *identityhttp.Handler`, `contents *contenthttp.Handler` và các `registrars ...Registrar`, trong đó có handler quản lý RBAC, ba handler Taxonomy và handler công khai của Content) và gọi `Register(api)` trên group `/api/v1`. Handler `nil` thì bỏ qua, đó là cách test của `internal/app` dựng router không cần identity. Không có registry hay container DI: thêm module nghĩa là thêm một dòng nối trong `cmd/api/main.go` và một tham số trong `NewRouter`.
+`NewRouter` nhận handler HTTP từng module và gọi `Register(api)` trên `/api/v1`. Handler `nil` thì bỏ qua (test). Không có registry/DI container: thêm module = thêm nối dây trong `cmd/api` và tham số router.
 
 Timeout HTTP của server: `ReadHeaderTimeout` 5s, `ReadTimeout` 15s, `WriteTimeout` 15s, `IdleTimeout` 60s.
 
