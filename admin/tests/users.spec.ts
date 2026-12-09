@@ -147,7 +147,7 @@ test('C1 loading, list, query reset, empty, Backend error and detail render', as
     api.release()
     await expect(page.getByRole('link', {name: user.email})).toBeVisible()
     expect(api.queries[0]).toBe('?page=1&per_page=20')
-    await page.getByRole('button', {name: 'Next', exact: true}).click()
+    await page.getByRole('button', {name: 'Next page', exact: true}).click()
     await expect.poll(() => api.queries.at(-1)).toContain('page=2')
     await page.getByLabel('Search users').fill('target')
     await expect.poll(() => api.queries.at(-1)).toBe('?page=1&per_page=20&q=target')

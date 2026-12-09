@@ -18,6 +18,7 @@
     "allTags": "All tags",
     "updated": "Updated",
     "empty": "No content found.",
+    "total": "{{count}} items",
     "pagination": "Content pagination",
     "previous": "Previous",
     "next": "Next",

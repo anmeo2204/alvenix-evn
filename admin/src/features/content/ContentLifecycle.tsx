@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Input} from '@/components/ui'
+import {Button, Card, CardBody, CardHeader, Field, Input} from '@/components/ui'
 import {ApiError} from '@/lib/api'
 import {ApiErrorAlert} from '@/components/ApiErrorAlert'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -50,30 +50,36 @@ export function ContentLifecycle({
         }
     }
     return (
-        <section aria-label={t('lifecycle')} className="space-y-3">
-            <h2>{t('lifecycle')}</h2>
-            {actions[content.status].includes('schedule') && (
-                <label className="block">
-                    {t('scheduledAt')}
-                    <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
-                </label>
-            )}
-            <div className="flex flex-wrap gap-2">
-                {actions[content.status].map((action) => (
-                    <Button
-                        key={action}
-                        disabled={pending || (action === 'schedule' && !at)}
-                        onClick={() => void run(action)}
-                    >
-                        {t(
-                            action === 'schedule' && content.status === 'scheduled'
-                                ? 'action_reschedule'
-                                : `action_${action}`,
-                        )}
-                    </Button>
-                ))}
-            </div>
-            <ApiErrorAlert error={error} />
-        </section>
+        <Card role="region" aria-label={t('lifecycle')}>
+            <CardHeader title={t('lifecycle')} />
+            <CardBody className="space-y-3">
+                {actions[content.status].includes('schedule') && (
+                    <Field label={t('scheduledAt')} htmlFor="content-schedule-at">
+                        <Input
+                            id="content-schedule-at"
+                            type="datetime-local"
+                            value={at}
+                            onChange={(e) => setAt(e.target.value)}
+                        />
+                    </Field>
+                )}
+                <div className="flex flex-wrap gap-2">
+                    {actions[content.status].map((action) => (
+                        <Button
+                            key={action}
+                            disabled={pending || (action === 'schedule' && !at)}
+                            onClick={() => void run(action)}
+                        >
+                            {t(
+                                action === 'schedule' && content.status === 'scheduled'
+                                    ? 'action_reschedule'
+                                    : `action_${action}`,
+                            )}
+                        </Button>
+                    ))}
+                </div>
+                <ApiErrorAlert error={error} />
+            </CardBody>
+        </Card>
     )
 }

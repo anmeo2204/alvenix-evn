@@ -4,6 +4,12 @@ import type {MediaRef} from '@/features/media/api'
 
 export const contentStatuses = ['draft', 'scheduled', 'published', 'archived'] as const
 export type ContentStatus = (typeof contentStatuses)[number]
+export const statusTone = {
+    draft: 'neutral',
+    scheduled: 'info',
+    published: 'success',
+    archived: 'warning',
+} as const satisfies Record<ContentStatus, string>
 export interface Content {
     id: string
     title: string

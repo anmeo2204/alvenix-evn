@@ -1,6 +1,6 @@
 import {useCallback, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button} from '@/components/ui'
+import {Button, Card, CardBody, CardHeader} from '@/components/ui'
 import {LoadState} from '@/components/ApiErrorAlert'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {mediaFileUrl, type MediaRef} from '@/features/media/api'
@@ -23,26 +23,38 @@ export function ContentMedia({contentId}: {contentId: string}) {
         reload()
     }
     return (
-        <section aria-label={t('media')} className="space-y-3">
-            <h2>{t('media')}</h2>
-            <LoadState loading={loading} error={error} reload={reload} />
-            {data && data.media.length === 0 && <p>{t('none')}</p>}
-            <ul className="space-y-1">
-                {data?.media.map((ref) => (
-                    <li key={`${ref.role}:${ref.media_id}`} className="flex items-center gap-3">
-                        {can('media.read') && (
-                            <img src={mediaFileUrl(ref.media_id)} alt="" className="h-12 w-12 object-cover" />
-                        )}
-                        <span>
-                            {ref.role} #{ref.position} · {ref.media_id}
-                        </span>
-                    </li>
-                ))}
-            </ul>
-            {canPick && data && <Button onClick={() => setPicking(true)}>{t('chooseMedia')}</Button>}
-            {picking && data && (
-                <MediaPicker open value={data.media} onClose={() => setPicking(false)} onSave={save} />
-            )}
-        </section>
+        <Card role="region" aria-label={t('media')}>
+            <CardHeader title={t('media')} />
+            <CardBody className="space-y-3">
+                <LoadState loading={loading} error={error} reload={reload} />
+                {data && data.media.length === 0 && (
+                    <p className="text-sm text-muted-foreground">{t('none')}</p>
+                )}
+                <ul className="space-y-1">
+                    {data?.media.map((ref) => (
+                        <li key={`${ref.role}:${ref.media_id}`} className="flex items-center gap-3">
+                            {can('media.read') && (
+                                <img
+                                    src={mediaFileUrl(ref.media_id)}
+                                    alt=""
+                                    className="h-12 w-12 rounded-md object-cover"
+                                />
+                            )}
+                            <span className="text-sm text-muted-foreground">
+                                {ref.role} #{ref.position} · {ref.media_id}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+                {canPick && data && (
+                    <Button variant="outline" size="sm" onClick={() => setPicking(true)}>
+                        {t('chooseMedia')}
+                    </Button>
+                )}
+                {picking && data && (
+                    <MediaPicker open value={data.media} onClose={() => setPicking(false)} onSave={save} />
+                )}
+            </CardBody>
+        </Card>
     )
 }

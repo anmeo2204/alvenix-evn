@@ -1,7 +1,8 @@
 import {useCallback, useState} from 'react'
-import {Link} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input, Select} from '@/components/ui'
+import {Plus} from 'lucide-react'
+import {Badge, Card, Input, Pagination, Select} from '@/components/ui'
+import {ActionLink, EmptyState, RowLink, Table, Td, Th, THead, Toolbar, Tr} from '@/components/DataTable'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {listUsers, type UserQuery} from './api'
@@ -9,19 +10,29 @@ import {useUserLoad} from './useUserLoad'
 import {LoadState} from './shared'
 
 export function UsersList() {
-    const {t} = useTranslation('users')
+    const {t, i18n} = useTranslation('users')
     const can = usePermission()
     const [query, setQuery] = useState<UserQuery>({q: '', active: '', page: 1})
     const load = useCallback((signal: AbortSignal) => listUsers(query, signal), [query])
     const {data, loading, error, reload} = useUserLoad(load, can('users.read'))
     return (
         <>
-            <PageHeader title={t('title')} />
+            <PageHeader
+                title={t('title')}
+                action={
+                    can('users.manage') && (
+                        <ActionLink to="/users/new">
+                            <Plus aria-hidden className="h-3.5 w-3.5" />
+                            {t('new')}
+                        </ActionLink>
+                    )
+                }
+            />
             <Card>
-                <CardBody className="space-y-4">
-                    {can('users.manage') && <Link to="/users/new">{t('new')}</Link>}
+                <Toolbar>
                     <Input
                         aria-label={t('search')}
+                        placeholder={t('search')}
                         value={query.q}
                         onChange={(e) => setQuery({...query, q: e.target.value, page: 1})}
                     />
@@ -37,56 +48,49 @@ export function UsersList() {
                             onChange={(active) => setQuery({...query, active, page: 1})}
                         />
                     )}
-                    <LoadState loading={loading} error={error} retry={reload} />
-                    {data && (
-                        <>
-                            <p role="status">{t('total', {count: data.pagination.total})}</p>
-                            {data.items.length === 0 ? (
-                                <p>{t('empty')}</p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-sm">
-                                        <thead>
-                                            <tr>
-                                                <th>{t('email')}</th>
-                                                <th>{t('status')}</th>
-                                                <th>{t('created')}</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {data.items.map((user) => (
-                                                <tr key={user.id} className="border-t border-border">
-                                                    <td className="py-3">
-                                                        <Link to={`/users/${user.id}`}>{user.email}</Link>
-                                                    </td>
-                                                    <td>{t(user.active ? 'active' : 'inactive')}</td>
-                                                    <td>{user.created_at}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                            <nav aria-label={t('pagination')} className="flex items-center gap-3">
-                                <Button
-                                    disabled={query.page <= 1 || loading}
-                                    onClick={() => setQuery({...query, page: query.page - 1})}
-                                >
-                                    {t('previous')}
-                                </Button>
-                                <span>
-                                    {t('page', {page: query.page, pages: data.pagination.total_pages})}
-                                </span>
-                                <Button
-                                    disabled={query.page >= data.pagination.total_pages || loading}
-                                    onClick={() => setQuery({...query, page: query.page + 1})}
-                                >
-                                    {t('next')}
-                                </Button>
-                            </nav>
-                        </>
-                    )}
-                </CardBody>
+                </Toolbar>
+                <LoadState loading={loading} error={error} retry={reload} />
+                {data &&
+                    (data.items.length === 0 ? (
+                        <EmptyState message={t('empty')} />
+                    ) : (
+                        <Table>
+                            <THead>
+                                <Th>{t('email')}</Th>
+                                <Th>{t('status')}</Th>
+                                <Th>{t('created')}</Th>
+                            </THead>
+                            <tbody>
+                                {data.items.map((user) => (
+                                    <Tr key={user.id}>
+                                        <Td>
+                                            <RowLink to={`/users/${user.id}`}>{user.email}</RowLink>
+                                        </Td>
+                                        <Td>
+                                            <Badge tone={user.active ? 'success' : 'neutral'} variant="dot">
+                                                {t(user.active ? 'active' : 'inactive')}
+                                            </Badge>
+                                        </Td>
+                                        <Td className="text-muted-foreground">
+                                            {new Date(user.created_at).toLocaleString(i18n.language)}
+                                        </Td>
+                                    </Tr>
+                                ))}
+                            </tbody>
+                        </Table>
+                    ))}
+                {data && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+                        <p role="status" className="text-sm text-muted-foreground">
+                            {t('total', {count: data.pagination.total})}
+                        </p>
+                        <Pagination
+                            page={query.page}
+                            pageCount={data.pagination.total_pages}
+                            onPageChange={(page) => !loading && setQuery({...query, page})}
+                        />
+                    </div>
+                )}
             </Card>
         </>
     )

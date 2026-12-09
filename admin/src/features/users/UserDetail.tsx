@@ -1,7 +1,18 @@
 import {useCallback, useRef, useState, type FormEvent} from 'react'
-import {Link, useParams} from 'react-router-dom'
+import {useParams} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Checkbox, Input, Modal} from '@/components/ui'
+import {
+    Alert,
+    Badge,
+    Button,
+    Card,
+    CardBody,
+    CardHeader,
+    Checkbox,
+    Field,
+    Input,
+    Modal,
+} from '@/components/ui'
 import {PageHeader} from '@/layout/PageHeader'
 import {useAuth} from '@/features/identity/useAuth'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -20,15 +31,17 @@ export function UserDetail() {
     const {t} = useTranslation('users')
     return (
         <>
-            <PageHeader title={t('detail')} />
-            <Link to="/users">{t('title')}</Link>
+            <PageHeader
+                title={load.data?.email ?? t('detail')}
+                breadcrumbs={[{label: t('title'), to: '/users'}, {label: t('detail')}]}
+            />
             <LoadState loading={load.loading} error={load.error} retry={load.reload} />
             {load.data && <UserEditor key={id} initial={load.data} />}
         </>
     )
 }
 function UserEditor({initial}: {initial: User}) {
-    const {t} = useTranslation('users')
+    const {t, i18n} = useTranslation('users')
     const auth = useAuth()
     const can = usePermission()
     const [snapshot, setSnapshot] = useState(initial)
@@ -112,115 +125,163 @@ function UserEditor({initial}: {initial: User}) {
             setPending(false)
         }
     }
+    const notice = (self || user.management_protected) && (
+        <Alert tone={user.management_protected ? 'warning' : 'info'} className="mb-5">
+            {t(user.management_protected ? 'protected' : 'self')}
+        </Alert>
+    )
     return (
-        <Card>
-            <CardBody className="space-y-5">
-                <p>{user.email}</p>
-                <p>{t(user.active ? 'active' : 'inactive')}</p>
-                <p>
-                    {t('created')}: {user.created_at}
-                </p>
-                <p>
-                    {t('updated')}: {user.updated_at}
-                </p>
-                {(self || user.management_protected) && (
-                    <p>{t(user.management_protected ? 'protected' : 'self')}</p>
-                )}
-                <form onSubmit={edit} className="space-y-3">
-                    <label className="block">
-                        {t('email')}
-                        <Input
-                            type="email"
-                            required
-                            value={email}
-                            disabled={!credentials || pending}
-                            onChange={(e) => {
-                                setEmail(e.target.value)
-                                setSuccess(false)
-                            }}
-                        />
-                    </label>
-                    <Checkbox
-                        label={t('active')}
-                        checked={active}
-                        disabled={!status || pending}
-                        onChange={(e) => {
-                            setActive(e.target.checked)
-                            setSuccess(false)
-                        }}
-                    />
-                    {(credentials || status) && (
-                        <Button type="submit" disabled={pending || !Object.keys(body).length}>
-                            {t('save')}
-                        </Button>
+        <>
+            <UserError error={error} />
+            {success && (
+                <Alert tone="success" className="mb-6">
+                    <p role="status">{t('saved')}</p>
+                </Alert>
+            )}
+            <div className="grid gap-6 lg:grid-cols-3">
+                <div className="space-y-6 lg:col-span-2">
+                    <Card>
+                        <CardHeader title={t('account')} />
+                        <CardBody>
+                            {notice}
+                            <form onSubmit={edit} className="space-y-4">
+                                <Field label={t('email')} htmlFor="user-email">
+                                    <Input
+                                        id="user-email"
+                                        type="email"
+                                        required
+                                        value={email}
+                                        disabled={!credentials || pending}
+                                        onChange={(e) => {
+                                            setEmail(e.target.value)
+                                            setSuccess(false)
+                                        }}
+                                    />
+                                </Field>
+                                <Checkbox
+                                    label={t('active')}
+                                    checked={active}
+                                    disabled={!status || pending}
+                                    onChange={(e) => {
+                                        setActive(e.target.checked)
+                                        setSuccess(false)
+                                    }}
+                                />
+                                {(credentials || status) && (
+                                    <div className="flex justify-end">
+                                        <Button type="submit" disabled={pending || !Object.keys(body).length}>
+                                            {t('save')}
+                                        </Button>
+                                    </div>
+                                )}
+                            </form>
+                        </CardBody>
+                    </Card>
+                    {credentials && (
+                        <Card>
+                            <CardHeader title={t('password')} />
+                            <CardBody className="space-y-4">
+                                <Field
+                                    label={t('password')}
+                                    htmlFor="user-password"
+                                    hint={t('passwordPolicy')}
+                                >
+                                    <Input
+                                        id="user-password"
+                                        type="password"
+                                        autoComplete="new-password"
+                                        value={password}
+                                        disabled={pending}
+                                        onChange={(e) => {
+                                            setPassword(e.target.value)
+                                            setSuccess(false)
+                                        }}
+                                    />
+                                </Field>
+                                <div className="flex justify-end">
+                                    <Button
+                                        disabled={pending || !password}
+                                        onClick={() => {
+                                            setSuccess(false)
+                                            setConfirm('password')
+                                        }}
+                                    >
+                                        {t('resetPassword')}
+                                    </Button>
+                                </div>
+                            </CardBody>
+                        </Card>
                     )}
-                </form>
-                {credentials && (
-                    <div className="space-y-3">
-                        <label className="block">
-                            {t('password')}
-                            <Input
-                                type="password"
-                                autoComplete="new-password"
-                                value={password}
-                                disabled={pending}
-                                onChange={(e) => {
-                                    setPassword(e.target.value)
-                                    setSuccess(false)
-                                }}
-                            />
-                        </label>
-                        <p>{t('passwordPolicy')}</p>
-                        <Button
-                            disabled={pending || !password}
-                            onClick={() => {
-                                setSuccess(false)
-                                setConfirm('password')
-                            }}
-                        >
-                            {t('resetPassword')}
-                        </Button>
-                    </div>
-                )}
-                {revocable && (
-                    <Button
-                        disabled={pending}
-                        onClick={() => {
-                            setSuccess(false)
-                            setConfirm('revoke')
-                        }}
-                    >
-                        {t('revoke')}
-                    </Button>
-                )}
-                <UserError error={error} />
-                {success && <p role="status">{t('saved')}</p>}
-                {auth.permissionsVerified && !auth.transitioning && (
-                    <Modal
-                        open={!!confirm}
-                        title={t(
-                            confirm === 'revoke'
-                                ? 'confirmRevoke'
-                                : confirm === 'password'
-                                  ? 'confirmPassword'
-                                  : 'confirmChange',
-                        )}
-                        description={t('sessionWarning')}
-                        onClose={close}
-                        footer={
-                            <>
-                                <Button disabled={pending} onClick={close}>
-                                    {t('cancel')}
+                </div>
+                <div className="space-y-6">
+                    <Card>
+                        <CardHeader title={t('details')} />
+                        <CardBody>
+                            <dl className="space-y-3 text-sm">
+                                <div className="flex items-center justify-between gap-3">
+                                    <dt className="text-muted-foreground">{t('status')}</dt>
+                                    <dd>
+                                        <Badge tone={user.active ? 'success' : 'neutral'} variant="dot">
+                                            {t(user.active ? 'active' : 'inactive')}
+                                        </Badge>
+                                    </dd>
+                                </div>
+                                <div className="flex items-center justify-between gap-3">
+                                    <dt className="text-muted-foreground">{t('created')}</dt>
+                                    <dd>{new Date(user.created_at).toLocaleString(i18n.language)}</dd>
+                                </div>
+                                <div className="flex items-center justify-between gap-3">
+                                    <dt className="text-muted-foreground">{t('updated')}</dt>
+                                    <dd>{new Date(user.updated_at).toLocaleString(i18n.language)}</dd>
+                                </div>
+                            </dl>
+                        </CardBody>
+                    </Card>
+                    {revocable && (
+                        <Card>
+                            <CardHeader title={t('sessions')} subtitle={t('sessionWarning')} />
+                            <CardBody className="flex justify-end">
+                                <Button
+                                    variant="soft"
+                                    tone="danger"
+                                    disabled={pending}
+                                    onClick={() => {
+                                        setSuccess(false)
+                                        setConfirm('revoke')
+                                    }}
+                                >
+                                    {t('revoke')}
                                 </Button>
-                                <Button loading={pending} onClick={() => void mutate()}>
-                                    {t('confirm')}
-                                </Button>
-                            </>
-                        }
-                    />
-                )}
-                <UserRoles key={user.id} user={user} self={self} />
-            </CardBody>
-        </Card>
+                            </CardBody>
+                        </Card>
+                    )}
+                    <UserRoles key={user.id} user={user} self={self} />
+                </div>
+            </div>
+            {auth.permissionsVerified && !auth.transitioning && (
+                <Modal
+                    open={!!confirm}
+                    title={t(
+                        confirm === 'revoke'
+                            ? 'confirmRevoke'
+                            : confirm === 'password'
+                              ? 'confirmPassword'
+                              : 'confirmChange',
+                    )}
+                    description={t('sessionWarning')}
+                    onClose={close}
+                    footer={
+                        <>
+                            <Button variant="outline" disabled={pending} onClick={close}>
+                                {t('cancel')}
+                            </Button>
+                            <Button loading={pending} onClick={() => void mutate()}>
+                                {t('confirm')}
+                            </Button>
+                        </>
+                    }
+                />
+            )}
+        </>
     )
 }

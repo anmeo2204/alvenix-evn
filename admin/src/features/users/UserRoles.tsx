@@ -1,6 +1,6 @@
 import {useCallback, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Checkbox, Modal} from '@/components/ui'
+import {Button, Card, CardBody, CardHeader, Checkbox, Modal} from '@/components/ui'
 import {useAuth} from '@/features/identity/useAuth'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {getAssignments, getRoles, replaceRoles, type User, type Role} from './api'
@@ -64,59 +64,65 @@ export function UserRoles({user, self}: {user: User; self: boolean}) {
     }
     if (!readable && !picker) return null
     return (
-        <section className="space-y-3" aria-label={t('roles')}>
-            <h2>{t('roles')}</h2>
-            {readable && (
-                <LoadState
-                    loading={assignments.loading}
-                    error={assignments.error}
-                    retry={assignments.reload}
-                />
-            )}
-            {readable && current && (
-                <p>
-                    {t('assigned')}: {current.length ? current.map((r) => r.name).join(', ') : t('none')}
-                </p>
-            )}
-            {picker && <LoadState loading={catalog.loading} error={catalog.error} retry={catalog.reload} />}
-            {picker &&
-                catalog.data
-                    ?.filter((r) => r.name.toLowerCase() !== 'developer')
-                    .map((role) => (
-                        <div key={role.id}>
-                            <Checkbox
-                                label={role.name}
-                                checked={selected.includes(role.id)}
-                                disabled={
-                                    !editable ||
-                                    pending ||
-                                    (role.name.toLowerCase() === 'admin' && !can('roles.manage'))
-                                }
-                                onChange={(e) => {
-                                    setSuccess(false)
-                                    setDraft(
-                                        e.target.checked
-                                            ? [...selected, role.id]
-                                            : selected.filter((id) => id !== role.id),
-                                    )
-                                }}
-                            />
-                        </div>
-                    ))}
-            {!editable && <p>{t('rolesReadonly')}</p>}
-            <UserError error={error} />
-            {success && <p role="status">{t('saved')}</p>}
-            {editable && (
-                <Button
-                    disabled={pending || !draft}
-                    onClick={() => {
-                        setSuccess(false)
-                        setConfirm(true)
-                    }}
-                >
-                    {t('saveRoles')}
-                </Button>
-            )}
+        <Card role="region" aria-label={t('roles')}>
+            <CardHeader title={t('roles')} />
+            <CardBody className="space-y-3">
+                {readable && (
+                    <LoadState
+                        loading={assignments.loading}
+                        error={assignments.error}
+                        retry={assignments.reload}
+                    />
+                )}
+                {readable && current && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('assigned')}: {current.length ? current.map((r) => r.name).join(', ') : t('none')}
+                    </p>
+                )}
+                {picker && (
+                    <LoadState loading={catalog.loading} error={catalog.error} retry={catalog.reload} />
+                )}
+                {picker &&
+                    catalog.data
+                        ?.filter((r) => r.name.toLowerCase() !== 'developer')
+                        .map((role) => (
+                            <div key={role.id}>
+                                <Checkbox
+                                    label={role.name}
+                                    checked={selected.includes(role.id)}
+                                    disabled={
+                                        !editable ||
+                                        pending ||
+                                        (role.name.toLowerCase() === 'admin' && !can('roles.manage'))
+                                    }
+                                    onChange={(e) => {
+                                        setSuccess(false)
+                                        setDraft(
+                                            e.target.checked
+                                                ? [...selected, role.id]
+                                                : selected.filter((id) => id !== role.id),
+                                        )
+                                    }}
+                                />
+                            </div>
+                        ))}
+                {!editable && <p>{t('rolesReadonly')}</p>}
+                <UserError error={error} />
+                {success && <p role="status">{t('saved')}</p>}
+                {editable && (
+                    <div className="flex justify-end">
+                        <Button
+                            disabled={pending || !draft}
+                            onClick={() => {
+                                setSuccess(false)
+                                setConfirm(true)
+                            }}
+                        >
+                            {t('saveRoles')}
+                        </Button>
+                    </div>
+                )}
+            </CardBody>
             {editable && auth.permissionsVerified && !auth.transitioning && (
                 <Modal
                     open={confirm}
@@ -127,7 +133,7 @@ export function UserRoles({user, self}: {user: User; self: boolean}) {
                     }}
                     footer={
                         <>
-                            <Button disabled={pending} onClick={() => setConfirm(false)}>
+                            <Button variant="outline" disabled={pending} onClick={() => setConfirm(false)}>
                                 {t('cancel')}
                             </Button>
                             <Button loading={pending} onClick={() => void save()}>
@@ -148,6 +154,6 @@ export function UserRoles({user, self}: {user: User; self: boolean}) {
                     </p>
                 </Modal>
             )}
-        </section>
+        </Card>
     )
 }

@@ -28,3 +28,13 @@ export const protectedPermissions = [
     'users.credentials.manage',
 ]
 export const readonlyRole = (role: Role) => role.is_system || role.name.trim().toLowerCase() === 'developer'
+
+/** Groups permission keys by the resource before the first '.', keeping first-seen order. */
+export function groupByResource<T>(items: T[], key: (item: T) => string) {
+    const groups = new Map<string, T[]>()
+    for (const item of items) {
+        const resource = key(item).split('.')[0]
+        groups.set(resource, [...(groups.get(resource) ?? []), item])
+    }
+    return [...groups]
+}

@@ -1,6 +1,6 @@
 import {useCallback, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Checkbox} from '@/components/ui'
+import {Button, Card, CardBody, CardHeader, Checkbox} from '@/components/ui'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {flattenTree, getCategoryTree, listTags} from '@/features/taxonomy/api'
@@ -24,43 +24,45 @@ export function ContentTaxonomy({contentId}: {contentId: string}) {
     const tree = useLoad(getCategoryTree, can('categories.read'))
     const tags = useLoad(loadTags, can('tags.read'))
     return (
-        <section aria-label={t('taxonomy')} className="space-y-4">
-            <h2>{t('taxonomy')}</h2>
-            <LoadState
-                loading={linkedCategories.loading}
-                error={linkedCategories.error}
-                reload={linkedCategories.reload}
-            />
-            {linkedCategories.data && (
-                <LinkSection
-                    title={t('categories')}
-                    linked={linkedCategories.data.map((c) => ({id: c.id, label: c.name}))}
-                    candidates={
-                        can('categories.read') && tree.data
-                            ? flattenTree(tree.data).map(({category, depth}) => ({
-                                  id: category.id,
-                                  label: `${'— '.repeat(depth)}${category.name}`,
-                              }))
-                            : undefined
-                    }
-                    onSave={(ids) => setContentCategories(contentId, ids)}
+        <Card role="region" aria-label={t('taxonomy')}>
+            <CardHeader title={t('taxonomy')} />
+            <CardBody className="space-y-4">
+                <LoadState
+                    loading={linkedCategories.loading}
+                    error={linkedCategories.error}
+                    reload={linkedCategories.reload}
                 />
-            )}
-            <LoadState loading={linkedTags.loading} error={linkedTags.error} reload={linkedTags.reload} />
-            {linkedTags.data && (
-                <LinkSection
-                    title={t('tags')}
-                    linked={linkedTags.data.map((tag) => ({id: tag.id, label: tag.name}))}
-                    // shortcut: first 100 tags only, add search/paging when a site has more.
-                    candidates={
-                        can('tags.read') && tags.data
-                            ? tags.data.items.map((tag) => ({id: tag.id, label: tag.name}))
-                            : undefined
-                    }
-                    onSave={(ids) => setContentTags(contentId, ids)}
-                />
-            )}
-        </section>
+                {linkedCategories.data && (
+                    <LinkSection
+                        title={t('categories')}
+                        linked={linkedCategories.data.map((c) => ({id: c.id, label: c.name}))}
+                        candidates={
+                            can('categories.read') && tree.data
+                                ? flattenTree(tree.data).map(({category, depth}) => ({
+                                      id: category.id,
+                                      label: `${'— '.repeat(depth)}${category.name}`,
+                                  }))
+                                : undefined
+                        }
+                        onSave={(ids) => setContentCategories(contentId, ids)}
+                    />
+                )}
+                <LoadState loading={linkedTags.loading} error={linkedTags.error} reload={linkedTags.reload} />
+                {linkedTags.data && (
+                    <LinkSection
+                        title={t('tags')}
+                        linked={linkedTags.data.map((tag) => ({id: tag.id, label: tag.name}))}
+                        // shortcut: first 100 tags only, add search/paging when a site has more.
+                        candidates={
+                            can('tags.read') && tags.data
+                                ? tags.data.items.map((tag) => ({id: tag.id, label: tag.name}))
+                                : undefined
+                        }
+                        onSave={(ids) => setContentTags(contentId, ids)}
+                    />
+                )}
+            </CardBody>
+        </Card>
     )
 }
 
@@ -97,9 +99,13 @@ function LinkSection({
         }
     }
     return (
-        <fieldset className="space-y-1">
-            <legend>{title}</legend>
-            {!editable && <p>{current.map((c) => c.label).join(', ') || t('none')}</p>}
+        <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium text-foreground">{title}</legend>
+            {!editable && (
+                <p className="text-sm text-muted-foreground">
+                    {current.map((c) => c.label).join(', ') || t('none')}
+                </p>
+            )}
             {editable &&
                 options.map((o) => (
                     <div key={o.id}>
@@ -116,7 +122,11 @@ function LinkSection({
                         />
                     </div>
                 ))}
-            {editable && <Button onClick={() => void save()}>{t('saveTitle', {title})}</Button>}
+            {editable && (
+                <Button variant="outline" size="sm" onClick={() => void save()}>
+                    {t('saveTitle', {title})}
+                </Button>
+            )}
             {saved && <p role="status">{t('saved')}</p>}
             <ApiErrorAlert error={error} />
         </fieldset>

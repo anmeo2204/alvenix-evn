@@ -1,9 +1,11 @@
 import {useCallback, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Modal} from '@/components/ui'
+import {Button, Modal, Pagination} from '@/components/ui'
+import {EmptyState} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {useLoad} from '@/lib/useLoad'
-import {buildRefs, listMedia, mediaFileUrl, type Media, type MediaRef} from './api'
+import {MediaThumb} from './MediaThumb'
+import {buildRefs, listMedia, type Media, type MediaRef} from './api'
 
 export function MediaPicker({
     open,
@@ -117,12 +119,12 @@ export function MediaPicker({
                     </ol>
                 </section>
                 <LoadState loading={loading} error={error} reload={reload} />
-                {data && data.items.length === 0 && <p>{t('empty')}</p>}
-                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {data && data.items.length === 0 && <EmptyState message={t('empty')} />}
+                <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                     {data?.items.map((m) => (
                         <li key={m.id} className="space-y-1 text-sm">
-                            <img src={mediaFileUrl(m.id)} alt={m.name} className="h-24 w-full object-cover" />
-                            <p className="truncate">{m.name}</p>
+                            <MediaThumb media={m} />
+                            <p className="truncate font-medium text-foreground">{m.name}</p>
                             <Button size="sm" variant="outline" onClick={() => setFeatured(m.id)}>
                                 {t('setFeatured')}
                                 <span className="sr-only"> {m.name}</span>
@@ -140,18 +142,16 @@ export function MediaPicker({
                     ))}
                 </ul>
                 {data && (
-                    <nav aria-label={t('pickerPagination')} className="flex items-center gap-3">
-                        <Button disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>
-                            {t('previous')}
-                        </Button>
-                        <span>{t('page', {page, pages: data.pagination.total_pages})}</span>
-                        <Button
-                            disabled={page >= data.pagination.total_pages || loading}
-                            onClick={() => setPage(page + 1)}
-                        >
-                            {t('next')}
-                        </Button>
-                    </nav>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                        <p role="status" className="text-sm text-muted-foreground">
+                            {t('total', {count: data.pagination.total})}
+                        </p>
+                        <Pagination
+                            page={page}
+                            pageCount={data.pagination.total_pages}
+                            onPageChange={(next) => !loading && setPage(next)}
+                        />
+                    </div>
                 )}
                 <ApiErrorAlert error={saveError} />
             </div>

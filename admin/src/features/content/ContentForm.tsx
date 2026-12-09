@@ -1,13 +1,13 @@
 import {useCallback, useState, type FormEvent} from 'react'
 import {useNavigate, useParams} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input, Modal, Textarea} from '@/components/ui'
+import {Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Textarea} from '@/components/ui'
 import {ApiError} from '@/lib/api'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {useLoad} from '@/lib/useLoad'
-import {createContent, deleteContent, getContent, patchContent, type Content} from './api'
+import {statusTone, createContent, deleteContent, getContent, patchContent, type Content} from './api'
 import {ContentLifecycle} from './ContentLifecycle'
 import {ContentMedia} from './ContentMedia'
 import {ContentTaxonomy} from './ContentTaxonomy'
@@ -18,6 +18,7 @@ export function ContentNew() {
         <>
             <PageHeader title={t('new')} />
             <Card>
+                <CardHeader title={t('form')} />
                 <CardBody>
                     <ContentForm />
                 </CardBody>
@@ -27,7 +28,7 @@ export function ContentNew() {
 }
 
 export function ContentEdit() {
-    const {t} = useTranslation('content')
+    const {t, i18n} = useTranslation('content')
     const {id = ''} = useParams()
     const navigate = useNavigate()
     const can = usePermission()
@@ -53,37 +54,49 @@ export function ContentEdit() {
     return (
         <>
             <PageHeader title={current?.title ?? t('detail')} />
-            <Card>
-                <CardBody className="space-y-6">
-                    <LoadState loading={loading} error={error} reload={reload} />
-                    {current && (
-                        <>
-                            <p>
-                                {t('status')}: {t(`status_${current.status}`)}
-                                {current.scheduled_at && ` · ${t('scheduledAt')}: ${current.scheduled_at}`}
-                            </p>
+            <LoadState loading={loading} error={error} reload={reload} />
+            {current && (
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <Card className="lg:col-span-2">
+                        <CardHeader
+                            title={t('form')}
+                            action={
+                                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <Badge tone={statusTone[current.status]} variant="dot">
+                                        {t(`status_${current.status}`)}
+                                    </Badge>
+                                    {current.scheduled_at &&
+                                        `${t('scheduledAt')}: ${new Date(current.scheduled_at).toLocaleString(i18n.language)}`}
+                                </p>
+                            }
+                        />
+                        <CardBody className="space-y-6">
                             <ContentForm
                                 key={`${current.id}:${current.updated_at}`}
                                 content={current}
                                 onSaved={(value) => setContent({source: data, value})}
                             />
-                            <ContentLifecycle
-                                content={current}
-                                onUpdated={(value) => setContent({source: data, value})}
-                                onStale={reload}
-                            />
-                            <ContentTaxonomy contentId={current.id} />
-                            <ContentMedia contentId={current.id} />
                             {can('content.delete') && (
-                                <Button variant="danger" onClick={() => setConfirming(true)}>
-                                    {t('delete')}
-                                </Button>
+                                <div className="border-t border-border pt-4">
+                                    <Button tone="danger" variant="solid" onClick={() => setConfirming(true)}>
+                                        {t('delete')}
+                                    </Button>
+                                </div>
                             )}
                             <ApiErrorAlert error={deleteError} />
-                        </>
-                    )}
-                </CardBody>
-            </Card>
+                        </CardBody>
+                    </Card>
+                    <div className="space-y-6">
+                        <ContentLifecycle
+                            content={current}
+                            onUpdated={(value) => setContent({source: data, value})}
+                            onStale={reload}
+                        />
+                        <ContentTaxonomy contentId={current.id} />
+                        <ContentMedia contentId={current.id} />
+                    </div>
+                </div>
+            )}
             <Modal
                 open={confirming}
                 title={t('deleteTitle')}
@@ -91,7 +104,7 @@ export function ContentEdit() {
                 footer={
                     <>
                         <Button onClick={() => setConfirming(false)}>{t('cancel')}</Button>
-                        <Button variant="danger" onClick={() => void remove()}>
+                        <Button tone="danger" variant="solid" onClick={() => void remove()}>
                             {t('confirm')}
                         </Button>
                     </>
@@ -130,29 +143,40 @@ function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content:
         }
     }
     return (
-        <form onSubmit={submit} className="space-y-3" aria-label={t('form')}>
-            <label className="block">
-                {t('titleField')}
+        <form onSubmit={submit} className="space-y-4" aria-label={t('form')}>
+            <Field label={t('titleField')} htmlFor="content-title">
                 <Input
+                    id="content-title"
                     required
                     disabled={!editable}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                 />
-            </label>
-            <label className="block">
-                {t('slug')}
-                <Input required disabled={!editable} value={slug} onChange={(e) => setSlug(e.target.value)} />
-            </label>
-            <label className="block">
-                {t('body')}
-                <Textarea disabled={!editable} value={body} onChange={(e) => setBody(e.target.value)} />
-            </label>
+            </Field>
+            <Field label={t('slug')} htmlFor="content-slug">
+                <Input
+                    id="content-slug"
+                    required
+                    disabled={!editable}
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                />
+            </Field>
+            <Field label={t('body')} htmlFor="content-body">
+                <Textarea
+                    id="content-body"
+                    disabled={!editable}
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                />
+            </Field>
             <ApiErrorAlert error={error} />
             {editable && (
-                <Button type="submit" loading={pending}>
-                    {content ? t('save') : t('create')}
-                </Button>
+                <div className="flex justify-end gap-2">
+                    <Button type="submit" loading={pending}>
+                        {content ? t('save') : t('create')}
+                    </Button>
+                </div>
             )}
         </form>
     )

@@ -1,7 +1,7 @@
 import {useRef, useState, type FormEvent} from 'react'
-import {Link, useNavigate} from 'react-router-dom'
+import {useNavigate} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input} from '@/components/ui'
+import {Button, Card, CardBody, CardHeader, Field, Input} from '@/components/ui'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {createUser, validPassword} from './api'
@@ -39,24 +39,27 @@ export function UserNew() {
     }
     return (
         <>
-            <PageHeader title={t('new')} />
-            <Card>
+            <PageHeader
+                title={t('new')}
+                breadcrumbs={[{label: t('title'), to: '/users'}, {label: t('new')}]}
+            />
+            <Card className="mx-auto max-w-2xl">
+                <CardHeader title={t('new')} subtitle={t('initial')} />
                 <CardBody>
                     <form className="space-y-4" onSubmit={(e) => void submit(e)}>
-                        <p>{t('initial')}</p>
-                        <label className="block">
-                            {t('email')}
+                        <Field label={t('email')} htmlFor="user-email">
                             <Input
+                                id="user-email"
                                 type="email"
                                 required
                                 value={email}
                                 disabled={pending}
                                 onChange={(e) => setEmail(e.target.value)}
                             />
-                        </label>
-                        <label className="block">
-                            {t('password')}
+                        </Field>
+                        <Field label={t('password')} htmlFor="user-password" hint={t('passwordPolicy')}>
                             <Input
+                                id="user-password"
                                 type="password"
                                 autoComplete="new-password"
                                 required
@@ -64,15 +67,24 @@ export function UserNew() {
                                 disabled={pending}
                                 onChange={(e) => setPassword(e.target.value)}
                             />
-                        </label>
-                        <p>{t('passwordPolicy')}</p>
+                        </Field>
                         <UserError error={error} />
-                        <Button type="submit" loading={pending}>
-                            {t('create')}
-                        </Button>{' '}
-                        <Link to="/users" onClick={() => setPassword('')}>
-                            {t('cancel')}
-                        </Link>
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={pending}
+                                onClick={() => {
+                                    setPassword('')
+                                    navigate('/users')
+                                }}
+                            >
+                                {t('cancel')}
+                            </Button>
+                            <Button type="submit" loading={pending}>
+                                {t('create')}
+                            </Button>
+                        </div>
                     </form>
                 </CardBody>
             </Card>

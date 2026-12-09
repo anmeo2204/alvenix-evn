@@ -42,5 +42,8 @@
     "confirmRevoke": "Revoke all sessions?",
     "confirmPassword": "Reset password?",
     "confirmChange": "Save account changes?",
-    "sessionWarning": "Email changes, password resets, deactivation and revocation end all sessions. Revoking your own sessions requires signing in again."
+    "sessionWarning": "Email changes, password resets, deactivation and revocation end all sessions. Revoking your own sessions requires signing in again.",
+    "account": "Account",
+    "details": "Details",
+    "sessions": "Sessions"
 }

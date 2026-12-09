@@ -1,6 +1,8 @@
 import {useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input, Modal, Select} from '@/components/ui'
+import {CornerDownRight, Pencil, Plus, Trash2} from 'lucide-react'
+import {Button, Card, Input, Modal, Select} from '@/components/ui'
+import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -39,66 +41,111 @@ export function CategoriesPage() {
     }
     return (
         <>
-            <PageHeader title={t('categories')} />
+            <PageHeader
+                title={t('categories')}
+                action={
+                    manage && (
+                        <Button onClick={() => setEditing({})}>
+                            <Plus aria-hidden className="h-3.5 w-3.5" />
+                            {t('newCategory')}
+                        </Button>
+                    )
+                }
+            />
+            <ApiErrorAlert error={actionError} />
             <Card>
-                <CardBody className="space-y-4">
-                    {manage && <Button onClick={() => setEditing({})}>{t('newCategory')}</Button>}
-                    <LoadState loading={loading} error={error} reload={reload} />
-                    <ApiErrorAlert error={actionError} />
-                    {data && flat.length === 0 && <p>{t('noCategories')}</p>}
-                    <ul className="space-y-1">
-                        {flat.map(({category, depth}) => (
-                            <li
-                                key={category.id}
-                                className="flex items-center gap-3"
-                                style={{paddingLeft: `${depth * 1.5}rem`}}
-                            >
-                                <span>{category.name}</span>
-                                <code className="text-xs text-muted-foreground">{category.slug}</code>
-                                {manage && (
-                                    <>
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => setEditing({category})}
-                                        >
-                                            {t('edit')}
-                                            <span className="sr-only"> {category.name}</span>
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="danger"
-                                            onClick={() => setRemoving(category)}
-                                        >
-                                            {t('delete')}
-                                            <span className="sr-only"> {category.name}</span>
-                                        </Button>
-                                    </>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                    {editing && manage && (
-                        <CategoryForm
-                            key={editing.category?.id ?? 'new'}
-                            category={editing.category}
-                            tree={data ?? []}
-                            onDone={() => {
-                                setEditing(null)
-                                reload()
-                            }}
-                            onCancel={() => setEditing(null)}
-                        />
-                    )}
-                </CardBody>
+                <LoadState loading={loading} error={error} reload={reload} />
+                {data &&
+                    (flat.length === 0 ? (
+                        <EmptyState message={t('noCategories')} />
+                    ) : (
+                        <Table>
+                            <THead>
+                                <Th>{t('name')}</Th>
+                                <Th>{t('slug')}</Th>
+                                {manage && <Th />}
+                            </THead>
+                            <tbody>
+                                {flat.map(({category, depth}) => (
+                                    <Tr key={category.id}>
+                                        <Td>
+                                            <span
+                                                className="flex items-center gap-1.5 font-medium"
+                                                style={{paddingLeft: `${depth * 1.5}rem`}}
+                                            >
+                                                {depth > 0 && (
+                                                    <CornerDownRight
+                                                        aria-hidden
+                                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                                                    />
+                                                )}
+                                                {category.name}
+                                            </span>
+                                        </Td>
+                                        <Td>
+                                            <code className="text-xs text-muted-foreground">
+                                                {category.slug}
+                                            </code>
+                                        </Td>
+                                        {manage && (
+                                            <Td>
+                                                <div className="flex justify-end gap-1">
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => setEditing({category})}
+                                                    >
+                                                        <Pencil aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('edit')}
+                                                        <span className="sr-only"> {category.name}</span>
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        tone="danger"
+                                                        className="text-danger"
+                                                        onClick={() => setRemoving(category)}
+                                                    >
+                                                        <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('delete')}
+                                                        <span className="sr-only"> {category.name}</span>
+                                                    </Button>
+                                                </div>
+                                            </Td>
+                                        )}
+                                    </Tr>
+                                ))}
+                            </tbody>
+                        </Table>
+                    ))}
             </Card>
+            <Modal
+                open={!!editing && manage}
+                title={editing?.category ? t('editCategory') : t('newCategory')}
+                onClose={() => setEditing(null)}
+            >
+                {editing && manage && (
+                    <CategoryForm
+                        key={editing.category?.id ?? 'new'}
+                        category={editing.category}
+                        tree={data ?? []}
+                        onDone={() => {
+                            setEditing(null)
+                            reload()
+                        }}
+                        onCancel={() => setEditing(null)}
+                    />
+                )}
+            </Modal>
             <Modal
                 open={!!removing}
                 title={t('deleteCategory')}
                 onClose={() => setRemoving(null)}
                 footer={
                     <>
-                        <Button onClick={() => setRemoving(null)}>{t('cancel')}</Button>
+                        <Button variant="outline" onClick={() => setRemoving(null)}>
+                            {t('cancel')}
+                        </Button>
                         <Button variant="danger" onClick={() => void confirmDelete()}>
                             {t('confirm')}
                         </Button>
@@ -168,12 +215,14 @@ function CategoryForm({
                 <Select aria-label={t('parent')} value={parent} options={options} onChange={setParent} />
             </div>
             <ApiErrorAlert error={error} />
-            <Button type="submit" loading={pending}>
-                {t('save')}
-            </Button>
-            <Button type="button" onClick={onCancel}>
-                {t('cancel')}
-            </Button>
+            <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={onCancel}>
+                    {t('cancel')}
+                </Button>
+                <Button type="submit" loading={pending}>
+                    {t('save')}
+                </Button>
+            </div>
         </form>
     )
 }

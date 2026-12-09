@@ -1,6 +1,8 @@
 import {useCallback, useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input, Modal} from '@/components/ui'
+import {Pencil, Plus, Trash2} from 'lucide-react'
+import {Button, Card, Input, Modal, Pagination} from '@/components/ui'
+import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -33,67 +35,107 @@ export function TagsPage() {
     }
     return (
         <>
-            <PageHeader title={t('tags')} />
+            <PageHeader
+                title={t('tags')}
+                action={
+                    manage && (
+                        <Button onClick={() => setEditing({})}>
+                            <Plus aria-hidden className="h-3.5 w-3.5" />
+                            {t('newTag')}
+                        </Button>
+                    )
+                }
+            />
+            <ApiErrorAlert error={actionError} />
             <Card>
-                <CardBody className="space-y-4">
-                    {manage && <Button onClick={() => setEditing({})}>{t('newTag')}</Button>}
-                    <LoadState loading={loading} error={error} reload={reload} />
-                    <ApiErrorAlert error={actionError} />
-                    {data && data.items.length === 0 && <p>{t('noTags')}</p>}
-                    <ul className="space-y-1">
-                        {data?.items.map((tag) => (
-                            <li key={tag.id} className="flex items-center gap-3">
-                                <span>{tag.name}</span>
-                                <code className="text-xs text-muted-foreground">{tag.slug}</code>
-                                {manage && (
-                                    <>
-                                        <Button size="sm" variant="outline" onClick={() => setEditing({tag})}>
-                                            {t('edit')}
-                                            <span className="sr-only"> {tag.name}</span>
-                                        </Button>
-                                        <Button size="sm" variant="danger" onClick={() => setRemoving(tag)}>
-                                            {t('delete')}
-                                            <span className="sr-only"> {tag.name}</span>
-                                        </Button>
-                                    </>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                    {data && (
-                        <nav aria-label={t('pagination')} className="flex items-center gap-3">
-                            <Button disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>
-                                {t('previous')}
-                            </Button>
-                            <span>{t('page', {page, pages: data.pagination.total_pages})}</span>
-                            <Button
-                                disabled={page >= data.pagination.total_pages || loading}
-                                onClick={() => setPage(page + 1)}
-                            >
-                                {t('next')}
-                            </Button>
-                        </nav>
-                    )}
-                    {editing && manage && (
-                        <TagForm
-                            key={editing.tag?.id ?? 'new'}
-                            tag={editing.tag}
-                            onDone={() => {
-                                setEditing(null)
-                                reload()
-                            }}
-                            onCancel={() => setEditing(null)}
+                <LoadState loading={loading} error={error} reload={reload} />
+                {data &&
+                    (data.items.length === 0 ? (
+                        <EmptyState message={t('noTags')} />
+                    ) : (
+                        <Table>
+                            <THead>
+                                <Th>{t('name')}</Th>
+                                <Th>{t('slug')}</Th>
+                                {manage && <Th />}
+                            </THead>
+                            <tbody>
+                                {data.items.map((tag) => (
+                                    <Tr key={tag.id}>
+                                        <Td className="font-medium">{tag.name}</Td>
+                                        <Td>
+                                            <code className="text-xs text-muted-foreground">{tag.slug}</code>
+                                        </Td>
+                                        {manage && (
+                                            <Td>
+                                                <div className="flex justify-end gap-1">
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => setEditing({tag})}
+                                                    >
+                                                        <Pencil aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('edit')}
+                                                        <span className="sr-only"> {tag.name}</span>
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        tone="danger"
+                                                        className="text-danger"
+                                                        onClick={() => setRemoving(tag)}
+                                                    >
+                                                        <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('delete')}
+                                                        <span className="sr-only"> {tag.name}</span>
+                                                    </Button>
+                                                </div>
+                                            </Td>
+                                        )}
+                                    </Tr>
+                                ))}
+                            </tbody>
+                        </Table>
+                    ))}
+                {data && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+                        <p role="status" className="text-sm text-muted-foreground">
+                            {t('totalTags', {count: data.pagination.total})}
+                        </p>
+                        <Pagination
+                            page={page}
+                            pageCount={data.pagination.total_pages}
+                            onPageChange={(p) => !loading && setPage(p)}
                         />
-                    )}
-                </CardBody>
+                    </div>
+                )}
             </Card>
+            <Modal
+                open={!!editing && manage}
+                title={editing?.tag ? t('editTag') : t('newTag')}
+                onClose={() => setEditing(null)}
+            >
+                {editing && manage && (
+                    <TagForm
+                        key={editing.tag?.id ?? 'new'}
+                        tag={editing.tag}
+                        onDone={() => {
+                            setEditing(null)
+                            reload()
+                        }}
+                        onCancel={() => setEditing(null)}
+                    />
+                )}
+            </Modal>
             <Modal
                 open={!!removing}
                 title={t('deleteTag')}
                 onClose={() => setRemoving(null)}
                 footer={
                     <>
-                        <Button onClick={() => setRemoving(null)}>{t('cancel')}</Button>
+                        <Button variant="outline" onClick={() => setRemoving(null)}>
+                            {t('cancel')}
+                        </Button>
                         <Button variant="danger" onClick={() => void confirmDelete()}>
                             {t('confirm')}
                         </Button>
@@ -135,12 +177,14 @@ function TagForm({tag, onDone, onCancel}: {tag?: Tag; onDone: () => void; onCanc
                 <Input required value={slug} onChange={(e) => setSlug(e.target.value)} />
             </label>
             <ApiErrorAlert error={error} />
-            <Button type="submit" loading={pending}>
-                {t('save')}
-            </Button>
-            <Button type="button" onClick={onCancel}>
-                {t('cancel')}
-            </Button>
+            <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={onCancel}>
+                    {t('cancel')}
+                </Button>
+                <Button type="submit" loading={pending}>
+                    {t('save')}
+                </Button>
+            </div>
         </form>
     )
 }

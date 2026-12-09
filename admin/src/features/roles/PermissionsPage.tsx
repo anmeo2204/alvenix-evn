@@ -1,8 +1,10 @@
+import {Fragment} from 'react'
 import {useAuth} from '@/features/identity/useAuth'
-import {Card, CardBody} from '@/components/ui'
+import {Card} from '@/components/ui'
+import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {PageHeader} from '@/layout/PageHeader'
 import {RequirePermission, usePermission} from '@/features/identity/PermissionGate'
-import {getPermissions} from './api'
+import {getPermissions, groupByResource} from './api'
 import {LoadState} from './shared'
 import {useRoleLoad} from './useRoleLoad'
 export function PermissionsPage() {
@@ -19,19 +21,40 @@ function Catalog() {
         <>
             <PageHeader title="Permissions" />
             <Card>
-                <CardBody>
-                    <p>Read-only permission catalog</p>
-                    <LoadState {...load} />
-                    {!load.loading && load.data?.length === 0 && <p>No permissions.</p>}
-                    <dl>
-                        {load.data?.map((p) => (
-                            <div key={p.name}>
-                                <dt>{p.name}</dt>
-                                <dd>{p.description}</dd>
-                            </div>
-                        ))}
-                    </dl>
-                </CardBody>
+                <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
+                    Read-only permission catalog
+                </p>
+                <LoadState {...load} />
+                {!load.loading && load.data?.length === 0 && <EmptyState message="No permissions." />}
+                {!!load.data?.length && (
+                    <Table>
+                        <THead>
+                            <Th>Permission</Th>
+                            <Th>Description</Th>
+                        </THead>
+                        <tbody>
+                            {groupByResource(load.data, (p) => p.name).map(([resource, items]) => (
+                                <Fragment key={resource}>
+                                    <tr className="bg-surface-muted">
+                                        <th
+                                            colSpan={2}
+                                            scope="colgroup"
+                                            className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                                        >
+                                            {resource}
+                                        </th>
+                                    </tr>
+                                    {items.map((p) => (
+                                        <Tr key={p.name}>
+                                            <Td className="font-medium">{p.name}</Td>
+                                            <Td className="text-muted-foreground">{p.description}</Td>
+                                        </Tr>
+                                    ))}
+                                </Fragment>
+                            ))}
+                        </tbody>
+                    </Table>
+                )}
             </Card>
         </>
     )

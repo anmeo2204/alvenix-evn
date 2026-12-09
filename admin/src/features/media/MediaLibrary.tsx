@@ -1,25 +1,15 @@
-import {useCallback, useState, type ChangeEvent, type FormEvent} from 'react'
+import {useCallback, useState, type ChangeEvent} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, Input, Select} from '@/components/ui'
+import {Upload} from 'lucide-react'
+import {Card, Pagination, Select} from '@/components/ui'
+import {EmptyState, Toolbar} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {useLoad} from '@/lib/useLoad'
-import {
-    createFolder,
-    deleteFolder,
-    deleteMedia,
-    listFolders,
-    listMedia,
-    mediaFileUrl,
-    moveMedia,
-    renameFolder,
-    setMediaVisibility,
-    uploadMedia,
-    type Folder,
-    type Media,
-    type MediaQuery,
-} from './api'
+import {listFolders, listMedia, uploadMedia, type MediaQuery} from './api'
+import {MediaItem} from './MediaItem'
+import {Folders} from './MediaFolders'
 
 export function MediaLibrary() {
     const {t} = useTranslation('media')
@@ -58,21 +48,27 @@ export function MediaLibrary() {
     ]
     return (
         <>
-            <PageHeader title={t('title')} />
-            <Card>
-                <CardBody className="space-y-4">
-                    {can('media.upload') && (
-                        <label className="block">
+            <PageHeader
+                title={t('title')}
+                action={
+                    can('media.upload') && (
+                        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-colors focus-within:ring-2 focus-within:ring-primary/50 hover:bg-primary-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                            <Upload aria-hidden className="h-3.5 w-3.5" />
                             {t('upload')}
                             <input
                                 type="file"
                                 aria-label={t('upload')}
+                                className="sr-only"
                                 disabled={uploading}
                                 onChange={(e) => void upload(e)}
                             />
                         </label>
-                    )}
-                    <div className="flex flex-wrap gap-3">
+                    )
+                }
+            />
+            <div className="grid gap-6 lg:grid-cols-4">
+                <Card className={can('media.manage') ? 'lg:col-span-3' : 'lg:col-span-4'}>
+                    <Toolbar>
                         <Select
                             aria-label={t('kind')}
                             value={query.kind ?? ''}
@@ -103,171 +99,41 @@ export function MediaLibrary() {
                                 onChange={(folder_id) => setQuery({...query, folder_id, page: 1})}
                             />
                         )}
-                    </div>
+                    </Toolbar>
                     <LoadState loading={media.loading} error={media.error} reload={media.reload} />
                     <ApiErrorAlert error={actionError} />
-                    {media.data && media.data.items.length === 0 && <p>{t('empty')}</p>}
-                    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                        {media.data?.items.map((m) => (
-                            <MediaItem
-                                key={m.id}
-                                media={m}
-                                folderOptions={can('media.manage') ? folderOptions(t('noFolder')) : undefined}
-                                act={act}
-                            />
+                    {media.data &&
+                        (media.data.items.length === 0 ? (
+                            <EmptyState message={t('empty')} />
+                        ) : (
+                            <ul className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                                {media.data.items.map((m) => (
+                                    <MediaItem
+                                        key={m.id}
+                                        media={m}
+                                        folderOptions={
+                                            can('media.manage') ? folderOptions(t('noFolder')) : undefined
+                                        }
+                                        act={act}
+                                    />
+                                ))}
+                            </ul>
                         ))}
-                    </ul>
                     {media.data && (
-                        <nav aria-label={t('pagination')} className="flex items-center gap-3">
-                            <Button
-                                disabled={query.page <= 1 || media.loading}
-                                onClick={() => setQuery({...query, page: query.page - 1})}
-                            >
-                                {t('previous')}
-                            </Button>
-                            <span>
-                                {t('page', {page: query.page, pages: media.data.pagination.total_pages})}
-                            </span>
-                            <Button
-                                disabled={query.page >= media.data.pagination.total_pages || media.loading}
-                                onClick={() => setQuery({...query, page: query.page + 1})}
-                            >
-                                {t('next')}
-                            </Button>
-                        </nav>
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+                            <p role="status" className="text-sm text-muted-foreground">
+                                {t('total', {count: media.data.pagination.total})}
+                            </p>
+                            <Pagination
+                                page={query.page}
+                                pageCount={media.data.pagination.total_pages}
+                                onPageChange={(page) => !media.loading && setQuery({...query, page})}
+                            />
+                        </div>
                     )}
-                </CardBody>
-            </Card>
-            {can('media.manage') && <Folders folders={folders} onChange={folders.reload} />}
+                </Card>
+                {can('media.manage') && <Folders folders={folders} onChange={folders.reload} />}
+            </div>
         </>
-    )
-}
-
-function MediaItem({
-    media: m,
-    folderOptions,
-    act,
-}: {
-    media: Media
-    folderOptions?: {value: string; label: string}[]
-    act: (action: () => Promise<unknown>) => Promise<boolean>
-}) {
-    const {t} = useTranslation('media')
-    const can = usePermission()
-    return (
-        <li className="space-y-1 text-sm">
-            {m.kind === 'image' && m.status === 'ready' && (
-                <img src={mediaFileUrl(m.id)} alt={m.name} className="h-24 w-full object-cover" />
-            )}
-            <p className="truncate">{m.name}</p>
-            <p className="text-xs text-muted-foreground">
-                {m.kind} · {m.status} · {m.visibility}
-            </p>
-            {can('media.update') && folderOptions && (
-                <Select
-                    aria-label={`${t('moveTo')} ${m.name}`}
-                    value={m.folder_id ?? ''}
-                    options={folderOptions}
-                    onChange={(id) => void act(() => moveMedia(m.id, id || null))}
-                />
-            )}
-            {can('media.publish') && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void act(() => setMediaVisibility(m.id, m.visibility !== 'public'))}
-                >
-                    {m.visibility === 'public' ? t('unpublish') : t('publish')}
-                    <span className="sr-only"> {m.name}</span>
-                </Button>
-            )}
-            {can('media.delete') && (
-                <Button size="sm" variant="danger" onClick={() => void act(() => deleteMedia(m.id))}>
-                    {t('delete')}
-                    <span className="sr-only"> {m.name}</span>
-                </Button>
-            )}
-        </li>
-    )
-}
-
-function Folders({
-    folders,
-    onChange,
-}: {
-    folders: {data?: Folder[]; loading: boolean; error?: unknown; reload: () => void}
-    onChange: () => void
-}) {
-    const {t} = useTranslation('media')
-    const [name, setName] = useState('')
-    const [renaming, setRenaming] = useState<Folder | null>(null)
-    const [error, setError] = useState<unknown>()
-    async function run(action: () => Promise<unknown>) {
-        setError(undefined)
-        try {
-            await action()
-            setName('')
-            setRenaming(null)
-            onChange()
-        } catch (e) {
-            setError(e)
-        }
-    }
-    function submit(e: FormEvent) {
-        e.preventDefault()
-        void run(() => (renaming ? renameFolder(renaming.id, name) : createFolder({name})))
-    }
-    return (
-        <Card className="mt-4">
-            <CardBody className="space-y-3">
-                <h2>{t('folders')}</h2>
-                <LoadState loading={folders.loading} error={folders.error} reload={folders.reload} />
-                <ul className="space-y-1">
-                    {folders.data?.map((f) => (
-                        <li key={f.id} className="flex items-center gap-3">
-                            <span>{f.name}</span>
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                    setRenaming(f)
-                                    setName(f.name)
-                                }}
-                            >
-                                {t('rename')}
-                                <span className="sr-only"> {f.name}</span>
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="danger"
-                                onClick={() => void run(() => deleteFolder(f.id))}
-                            >
-                                {t('delete')}
-                                <span className="sr-only"> {f.name}</span>
-                            </Button>
-                        </li>
-                    ))}
-                </ul>
-                <form onSubmit={submit} className="flex items-end gap-3">
-                    <label className="block">
-                        {t('folderName')}
-                        <Input required value={name} onChange={(e) => setName(e.target.value)} />
-                    </label>
-                    <Button type="submit">{renaming ? t('saveFolder') : t('createFolder')}</Button>
-                    {renaming && (
-                        <Button
-                            type="button"
-                            onClick={() => {
-                                setRenaming(null)
-                                setName('')
-                            }}
-                        >
-                            {t('cancel')}
-                        </Button>
-                    )}
-                </form>
-                <ApiErrorAlert error={error} />
-            </CardBody>
-        </Card>
     )
 }

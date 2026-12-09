@@ -1,37 +1,38 @@
 import {useTranslation} from 'react-i18next'
 import {ApiError} from '@/lib/api'
 import {Button} from '@/components/ui'
+import {ApiErrorAlert, LoadingRows} from '@/components/ApiErrorAlert'
 
-export function UserError({error}: {error: unknown}) {
+export function UserError({error, retry}: {error: unknown; retry?: () => void}) {
     const {t} = useTranslation('users')
-    if (!error) return null
+    const message =
+        error instanceof ApiError
+            ? error.status === 409
+                ? t('conflict')
+                : error.message
+            : error instanceof Error
+              ? error.message
+              : t('failed')
     return (
-        <div role="alert">
-            <p>
-                {error instanceof ApiError
-                    ? error.status === 409
-                        ? t('conflict')
-                        : error.message
-                    : error instanceof Error
-                      ? error.message
-                      : t('failed')}
-            </p>
-            {error instanceof ApiError &&
-                error.details?.map((d) => (
-                    <p key={`${d.field}:${d.code}`}>
-                        {d.field}: {d.code}
-                    </p>
-                ))}
-        </div>
+        <ApiErrorAlert
+            error={error}
+            message={message}
+            action={
+                retry && (
+                    <Button size="sm" variant="outline" onClick={retry}>
+                        {t('retry')}
+                    </Button>
+                )
+            }
+        />
     )
 }
 export function LoadState({loading, error, retry}: {loading: boolean; error: unknown; retry: () => void}) {
     const {t} = useTranslation('users')
     return (
         <>
-            {loading && <p role="status">{t('loading')}</p>}
-            <UserError error={error} />
-            {error != null && <Button onClick={retry}>{t('retry')}</Button>}
+            {loading && <LoadingRows label={t('loading')} />}
+            <UserError error={error} retry={retry} />
         </>
     )
 }
