@@ -1,6 +1,6 @@
 # Trạng thái chuẩn
 
-Mốc này gồm identity, RBAC, content, taxonomy, media và admin Users/Roles. `admin/` đăng nhập bằng cookie/CSRF; quyền sống ở backend.
+Mốc này gồm identity, RBAC, content, taxonomy, media và admin (Users/Roles cùng admin tham chiếu Content, Taxonomy, Media). `admin/` đăng nhập bằng cookie/CSRF; quyền sống ở backend.
 
 ## Repo gồm hai phần
 
@@ -24,10 +24,10 @@ Thứ tự phase: **P0 → P2 → P1 → P3**.
 | --- | --- |
 | P0 | Khóa hợp đồng starter (mục "Stable và mở rộng được" bên dưới) |
 | P2 | Harden/ops: rate limit `/public/*`, `TRUSTED_PROXIES`, thùng rác content, worker dọn session, rehash Argon2, [checklist deploy](../README.md#checklist-deploy) |
-| P1 | Admin tham chiếu |
-| P3 | Sau cùng (chưa có mô tả chi tiết) |
+| P1 | Admin tham chiếu Content → Taxonomy → Media (`admin/`, qua `admin/src/lib/api/`) |
+| P3 | Đóng gói starter: fork checklist, smoke path, day-1 extend ([Starter](starter.md)) |
 
-Tên phase lấy từ roadmap "golang-core starter (B → ops → admin ref)". Phạm vi chi tiết của P1/P2/P3 sẽ ghi khi từng phase bắt đầu.
+Tên phase lấy từ roadmap "golang-core starter (B → ops → admin ref)". Chi tiết từng phase nằm ở `docs/specs/` và [Starter](starter.md).
 
 ## Stable và mở rộng được
 
@@ -66,6 +66,7 @@ Quy tắc mở rộng cho consumer:
 ## Việc cố ý chưa làm
 
 - Chưa có đăng ký công khai và quên mật khẩu.
+- Cố ý để sau, không thuộc starter: search FTS, approval workflow, email/notification, multi-tenant, audit module đầy đủ.
 - Admin chưa có UI thùng rác content, restore/purge media, variants media, rich-text và drag-drop; các màn content, taxonomy, media chỉ là bản tham chiếu, không phải UX CMS đầy đủ.
 - Menu profile ở header bật; user card sidebar vẫn tắt (nếu còn trong shell).
 
