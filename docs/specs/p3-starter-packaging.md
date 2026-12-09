@@ -10,7 +10,7 @@ Consumer fork repo và chạy được vòng đầu (cấu hình, migrate, seed,
 
 - Đã có: `docs/baseline.md` (P0, có phân loại stable/mở rộng theo `docs/specs/p0-stable-surface.md`), `docs/extending.md` (bảng "Điểm vào" + checklist card module), README gốc (lệnh DB/Goose/seed/CLI), `admin/README.md` mục "Việc chỉnh đầu tiên" (brand), `backend/scripts/smoke.py` và `admin` `test:smoke`/`test:integration` (tầng integration, cần `golang_core_test`).
 - Chưa có: một chỗ gom thứ tự "fork → chạy được" và một smoke tay ghi lệnh + kỳ vọng.
-- **Admin tham chiếu hiện chỉ có Users và Roles/Permissions** (`admin/src/routes.tsx`: `/users`, `/users/new`, `/users/:id`, `/roles`, `/permissions`). Chưa có UI content. Vì vậy "1 content flow" của smoke chạy qua **API**; phần admin chỉ phủ login và users/roles. Không viết màn content (card cấm redesign và `baseline.md` ghi cố ý chưa làm).
+- **Cập nhật sau kiểm tra:** admin tham chiếu hiện có Users, Roles/Permissions, Content (`/contents`), Categories/Tags và Media (`/media`); `baseline.md` và `content.md` đã ghi như vậy. Smoke content chạy **qua API (bắt buộc)** và **qua admin `/contents` (đối chiếu)**. Không viết thêm màn nào.
 
 ## Quyết định
 
@@ -110,3 +110,13 @@ Docs-only, tier fast: không cần test Go/admin. Kiểm `git diff --stat`, ki�
 - Một file `docs/starter.md`, tiếng Việt, theo mẫu P0.
 - P0 (`docs/specs/p0-stable-surface.md`) đã hoặc sẽ có mục "Hướng starter" trong `baseline.md`; nếu chưa có, chỉ thêm một dòng link ở đầu file.
 - Email seed `admin@alvenix.vn` và password env là cách seed hiện có; không đổi code seed.
+
+## Sửa sau kiểm tra (bản `docs/starter.md` đã có trong HEAD e1c3dc3)
+
+Developer sửa `docs/starter.md`, không viết lại từ đầu:
+
+1. Mục 1: thay đoạn "Admin tham chiếu của bản commit gốc chỉ có Users và Roles/Permissions... có thể chưa có ở bản bạn fork" bằng: admin tham chiếu gồm Users, Roles/Permissions, Content, Categories/Tags, Media; link `baseline.md`. Không nêu "P1".
+2. Mục 3: thêm cột/dòng kiểm qua admin cho S6–S8 (`/contents`: tạo draft, publish, unpublish; kỳ vọng khớp trạng thái API). Xóa câu "S6 đến S8 qua API là đường kiểm duy nhất" và đoạn "nếu bản fork đã có màn đó". Giữ lệnh `curl`.
+3. Chạy smoke S1–S9 nếu có prerequisite (testing.md). Nếu không, ghi trong báo cáo "chưa chạy thực". Không tạo DB hay cài tool.
+4. Commit: `starter.md` và các dòng link nằm trong commit gộp e1c3dc3 (76 file, gồm `backend/`, `admin/`). Không viết lại lịch sử. Developer ghi chú trong báo cáo rằng tiêu chí 5 được kiểm bằng `git diff` của riêng các file thuộc card (`docs/starter.md`, `docs/specs/p3-starter-packaging.md`, dòng link ở `README.md`, `docs/README.md`, `docs/baseline.md`); commit mới của card chỉ chứa `docs/` và `README.md`.
+5. Không sửa số liệu cũ ở README gốc ("13 permission", "sáu migration", "năm binary"); liệt kê trong báo cáo để tạo card riêng.

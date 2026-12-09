@@ -9,7 +9,7 @@ Dành cho người fork golang-core. File này chỉ cho thứ tự và kỳ v�
 | **Stable contracts** | Identity, RBAC, HTTP envelope, session/CSRF (stable); content, taxonomy, media (ổn định shape, mở rộng có doc) | [baseline](baseline.md#stable-và-mở-rộng-được), [identity](identity.md), [rbac](rbac.md), [http](http.md), [content](content.md), [taxonomy](taxonomy.md), [media](../backend/docs/media-library.md) | Giữ nghĩa. Chỉ thêm theo [extending](extending.md) |
 | **Reference admin** | Shell `admin/`: đăng nhập, Users, Roles/Permissions, brand, menu | [admin/README.md](../admin/README.md) | Được sửa hoặc thay. Quyền luôn do backend quyết định |
 
-Admin tham chiếu của bản commit gốc chỉ có Users và Roles/Permissions (xem `admin/src/routes.tsx`); các màn content, taxonomy và media thuộc P1 và có thể chưa có ở bản bạn fork. Vì vậy smoke content bên dưới chạy qua API.
+Admin tham chiếu gồm Users, Roles/Permissions, Content (`/contents`), Categories/Tags và Media (`/media`); chi tiết ở [baseline](baseline.md) và [admin/README.md](../admin/README.md). Smoke content bên dưới chạy qua API và đối chiếu bằng admin `/contents`.
 
 ## 2. Fork checklist
 
@@ -55,7 +55,7 @@ printf 'Admin password (hidden): '; IFS= read -r -s PW; printf '\n'
 
 Dọn sau smoke: `rm -f "$JAR"; unset PW CSRF`. Bản ghi `smoke-starter` còn lại ở draft; slug bị giữ cho tới khi xóa mềm rồi purge ([content](content.md)). Chạy lại S6 cần slug khác hoặc dọn bản ghi trước.
 
-Luồng content của admin: kiểm trong admin nếu bản fork đã có màn đó (P1). Nếu chưa, S6 đến S8 qua API là đường kiểm duy nhất.
+Đối chiếu qua admin (S6 đến S8): đăng nhập admin, mở `/contents`. Sau S6 thấy bản ghi `Smoke` ở `draft`; sau S7 là `published`; sau S8 trở lại `draft`. Cũng có thể tự tạo, publish và unpublish bản ghi ngay trên `/contents` rồi xem lại qua `GET $API/contents/$ID`; trạng thái hai bên phải khớp.
 
 Smoke tự động nằm ở [testing](testing.md): `backend/scripts/smoke.py`, `npm run test:smoke`, `npm run test:integration` (admin). Chúng cần `golang_core_test` do operator cấp, chạy tuần tự; thiếu prerequisite là blocked, không phải pass. Smoke tay trên không thay chúng.
 
