@@ -36,6 +36,15 @@ go run ./cmd/create-user -email you@example.com
 
 Sau đó mở admin, chưa đăng nhập sẽ được chuyển tới `/auth/login`. Chi tiết phía admin ở [admin/README.md](admin/README.md).
 
+### Lỗi thường gặp khi chạy local
+
+- **Đúng tài khoản mà vẫn không đăng nhập được:**
+  - `SEED_ADMIN_PASSWORD` trong `.env` không được bọc dấu nháy. API không đọc `.env`, còn `make` giữ nguyên dấu nháy, nên `'abc12345'` sẽ thành password có cả hai dấu `'`.
+  - Seed không đổi password của user đã có. Muốn đặt lại thì xóa user rồi chạy lại `go run ./cmd/db-seed`.
+- **Login trả 429:** login giới hạn 5 lần mỗi email và 20 lần mỗi IP trong 15 phút, tính cả lần thành công. Bộ đếm nằm trong memory nên restart API là reset.
+- **`bind: address already in use`:** một API hoặc Vite cũ vẫn giữ port 8080 hoặc 5173. Xem process bằng `lsof -iTCP:8080 -sTCP:LISTEN` (đổi port nếu cần), dừng đúng process của project này rồi chạy lại.
+- **Playwright báo `Executable doesn't exist`:** chưa có trình duyệt cho phiên bản Playwright của `admin/`. Chạy `cd admin && npx playwright install chromium` một lần (xem [admin/README.md](admin/README.md#a01-test-gates-and-prerequisites)).
+
 ## PostgreSQL local
 
 Dùng PostgreSQL đã cài trên máy. Tự tạo role/database riêng cho project bằng

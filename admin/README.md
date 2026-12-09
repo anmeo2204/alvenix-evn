@@ -139,6 +139,19 @@ Thêm vào `src/data/menu.ts` và `src/locales/en/nav.json`:
 
 Màu lấy từ token: `bg-surface`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`. Không ghi mã màu trong page.
 
+### Bố trí trang
+
+Mọi module theo cùng khuôn. Mẫu tham chiếu: `src/features/users/UsersList.tsx` (danh sách), `src/features/content/ContentForm.tsx` (chi tiết).
+
+- **Hành động chính** (tạo mới, upload) đặt ở `action` của `PageHeader`. Điều hướng dùng `ActionLink`, thao tác trong trang dùng `Button`.
+- **Danh sách:** một `Card` chứa theo thứ tự `Toolbar` (tìm kiếm, bộ lọc), `LoadState`, rồi `EmptyState` hoặc bảng `Table`/`THead`/`Th`/`Tr`/`Td` (mở bản ghi bằng `RowLink`), cuối cùng là dòng footer có tổng số và `Pagination` của UI kit.
+- **Chi tiết/sửa:** `grid gap-6 lg:grid-cols-3`. Form chính ở `lg:col-span-2`, panel phụ (trạng thái, taxonomy, media, sessions, roles) ở cột phải, mỗi panel một `Card`.
+- **Trạng thái:** `LoadState` hoặc `LoadingRows` khi tải (skeleton, có nhãn `role="status"`), `ApiErrorAlert` khi lỗi (truyền `action` cho nút Retry), `EmptyState` khi trống. Không để trang trắng.
+- **Hiển thị:** trạng thái bản ghi bằng `Badge` có `tone`; ngày giờ bằng `toLocaleString(i18n.language)`, không in chuỗi ISO.
+- **Form:** nút đặt góc dưới bên phải; Cancel dùng `variant="outline"`; thao tác phá hủy dùng `tone="danger"` và đi qua `Modal` xác nhận nếu luồng hiện tại đã có.
+
+Các phần dùng chung nằm ở `src/components/DataTable.tsx` và `src/components/ApiErrorAlert.tsx`. Đổi bố trí mà không đổi tên truy cập (label, `aria-label`, chữ trên nút): test unit và Playwright tìm phần tử theo các tên đó.
+
 ## Xem giao diện gốc
 
 Chạy template ở port khác khi cần nhìn mẫu. Không copy gì từ lần chạy đó.
