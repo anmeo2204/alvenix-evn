@@ -31,7 +31,7 @@ func (r *recordingExecer) Exec(context.Context, string, ...any) (pgconn.CommandT
 func TestUserFailsClosedBeforeWrite(t *testing.T) {
 	for name, password := range map[string]string{
 		"missing":   "",
-		"too short": "short-password",
+		"too short": "short12",
 		"too long":  strings.Repeat("x", 129),
 		"not utf8":  string([]byte{0xff, 0xfe, 0xfd, 0xfc, 0xfb, 0xfa, 0xf9, 0xf8, 0xf7, 0xf6, 0xf5, 0xf4, 0xf3, 0xf2, 0xf1}),
 	} {

@@ -22,7 +22,7 @@
     "create": "Create user",
     "cancel": "Cancel",
     "initial": "New users are active and have no roles. Deliver credentials outside this system.",
-    "passwordPolicy": "Use at least 15 Unicode characters and at most 128 UTF-8 bytes.",
+    "passwordPolicy": "Use at least 8 Unicode characters and at most 128 UTF-8 bytes.",
     "failed": "Request failed. Try again.",
     "conflict": "Conflict: the email may already be in use or this change would remove the last active administrator. Your changes were not saved.",
     "roles": "Roles",

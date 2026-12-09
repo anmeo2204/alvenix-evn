@@ -49,7 +49,7 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 		return User{}, apperror.New(apperror.Validation, "Invalid email address", nil)
 	}
 	if !ValidPassword(password) {
-		return User{}, apperror.New(apperror.Validation, "Password must contain at least 15 characters and at most 128 UTF-8 bytes", nil)
+		return User{}, apperror.New(apperror.Validation, "Password must contain at least 8 characters and at most 128 UTF-8 bytes", nil)
 	}
 	if err := s.acquireHashSlot(ctx); err != nil {
 		return User{}, internal(err)

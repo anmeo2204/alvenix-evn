@@ -46,7 +46,7 @@ Bảng ngắn: **Stable contracts** (identity, RBAC, HTTP envelope, session/CSRF
 | 4 | PostgreSQL local: role/database riêng, không dùng account quản trị | README gốc "PostgreSQL local" |
 | 5 | Migration: cài Goose v3.29.0, `goose -env=none up`, `status`. Không chạy Down trên DB có dữ liệu | README gốc "Goose CLI và SQL migrations" |
 | 6 | Bootstrap RBAC: `go run ./cmd/rbac-bootstrap` (bắt buộc sau migrate, trước khi dựa vào role `admin`/`editor`/`viewer`) | README gốc "RBAC bootstrap", `rbac.md` |
-| 7 | Seed local: `SEED_ADMIN_PASSWORD` (≥ 15 byte, nhập bằng prompt ẩn), `APP_ENV=development`, rồi `go run ./cmd/db-seed`. Tạo `admin@alvenix.vn` với role `developer`. Ghi: đổi email seed là sửa code `UserSeeder` hay dùng `create-user` + `rbac-bootstrap -admin-email`; chọn đường đã có sẵn trong docs | README gốc mục seed, `identity.md`, `rbac.md` |
+| 7 | Seed local: `SEED_ADMIN_PASSWORD` (≥ 8 ký tự, nhập bằng prompt ẩn), `APP_ENV=development`, rồi `go run ./cmd/db-seed`. Tạo `admin@alvenix.vn` với role `developer`. Ghi: đổi email seed là sửa code `UserSeeder` hay dùng `create-user` + `rbac-bootstrap -admin-email`; chọn đường đã có sẵn trong docs | README gốc mục seed, `identity.md`, `rbac.md` |
 | 8 | Chạy: `make dev`, mở `http://localhost:5173` (không `127.0.0.1`, không `:8080`) | README gốc "Chạy dev" |
 | 9 | Kiểm tra fast trước khi commit: lệnh trong `docs/testing.md` | `docs/testing.md` |
 | 10 | Việc **không** làm khi fork ở vòng đầu: bật CORS, JWT, migrate lúc startup, token ở `localStorage`; multi-tenant, marketplace module, redesign shell | `baseline.md`, `extending.md` "Việc không làm" |

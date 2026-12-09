@@ -183,7 +183,7 @@ type e2eUser struct {
 // newUser creates an active user without roles through the identity service.
 func (e *e2eEnv) newUser(t *testing.T, email string) e2eUser {
 	t.Helper()
-	password := rand.Text() // 26 characters, longer than the 15 required
+	password := rand.Text() // 26 characters, longer than the 8 required
 	user, err := e.identity.CreateUser(e.ctx, email, password)
 	if err != nil {
 		t.Fatalf("create user %s failed", email)

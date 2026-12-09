@@ -74,5 +74,5 @@ export const replaceRoles = (id: string, roles: string[]) =>
         requiredPermission: 'users.roles.manage',
     })
 export function validPassword(password: string) {
-    return [...password].length >= 15 && new TextEncoder().encode(password).length <= 128
+    return [...password].length >= 8 && new TextEncoder().encode(password).length <= 128
 }

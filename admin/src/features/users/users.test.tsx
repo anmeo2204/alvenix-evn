@@ -200,8 +200,8 @@ it.each(
     expect(writes(fetchMock)).toHaveLength(permissions.length === 2 ? 3 : 1)
 })
 it('checks Unicode character minimum and UTF8 byte maximum without normalization', () => {
-    expect(validPassword('😀'.repeat(14))).toBe(false)
-    expect(validPassword('😀'.repeat(15))).toBe(true)
+    expect(validPassword('😀'.repeat(7))).toBe(false)
+    expect(validPassword('😀'.repeat(8))).toBe(true)
     expect(validPassword('😀'.repeat(32))).toBe(true)
     expect(validPassword('😀'.repeat(32) + 'a')).toBe(false)
     expect(validPassword('a'.repeat(128))).toBe(true)

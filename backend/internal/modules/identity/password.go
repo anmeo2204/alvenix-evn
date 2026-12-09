@@ -18,15 +18,15 @@ const passwordTime uint32 = 2
 const passwordThreads uint8 = 1
 const passwordKeyLen = 32
 
-// Passwords are never normalized or truncated. Minimum 15 Unicode characters,
+// Passwords are never normalized or truncated. Minimum 8 Unicode characters,
 // maximum 128 UTF-8 bytes; this also bounds work for hostile login requests.
 func ValidPassword(password string) bool {
-	return utf8.ValidString(password) && utf8.RuneCountInString(password) >= 15 && len(password) <= 128
+	return utf8.ValidString(password) && utf8.RuneCountInString(password) >= 8 && len(password) <= 128
 }
 
 func HashPassword(password string) (string, error) {
 	if !ValidPassword(password) {
-		return "", errors.New("password must contain at least 15 characters and at most 128 UTF-8 bytes")
+		return "", errors.New("password must contain at least 8 characters and at most 128 UTF-8 bytes")
 	}
 	return hashPassword(password)
 }

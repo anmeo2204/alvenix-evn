@@ -179,7 +179,7 @@ func TestPasswordUnicodeAndByteBoundariesThroughHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		password string
 		want     int
-	}{{strings.Repeat("é", 14), 400}, {strings.Repeat("é", 15), 204}, {strings.Repeat("a", 128), 204}, {strings.Repeat("a", 129), 400}, {strings.Repeat("🔐", 33), 400}} {
+	}{{strings.Repeat("é", 7), 400}, {strings.Repeat("é", 8), 204}, {strings.Repeat("a", 128), 204}, {strings.Repeat("a", 129), 400}, {strings.Repeat("🔐", 33), 400}} {
 		router, _ := fixture(t, rbac.UsersCredentialsManage)
 		body, _ := json.Marshal(map[string]string{"password": tc.password})
 		w := request(router, "PUT", "/users/"+target+"/password", string(body))

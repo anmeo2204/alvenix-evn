@@ -50,7 +50,7 @@ func run() int {
 	}
 	defer clear(password)
 	if !identity.ValidPassword(string(password)) {
-		slog.Error("password must contain at least 15 characters and at most 128 UTF-8 bytes")
+		slog.Error("password must contain at least 8 characters and at most 128 UTF-8 bytes")
 		return 1
 	}
 	fmt.Fprint(os.Stderr, "Confirm password: ")
