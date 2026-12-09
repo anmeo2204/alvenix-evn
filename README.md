@@ -144,7 +144,7 @@ nằm ở gói `internal/modules/content` và repository PostgreSQL (mỗi trans
 chi tiết ở [docs/content.md](docs/content.md)) dùng các phép đó; worker trong `cmd/api` tự đăng bản ghi `scheduled` đến hạn (chu kỳ 30 giây, lô 50 dòng, độ trễ dự kiến cỡ một chu kỳ và không có cam kết cứng, không có biến môi trường, nhiều instance an toàn nhờ `FOR UPDATE SKIP LOCKED`, dừng trong giới hạn 10 giây chung của shutdown; xem [docs/content.md](docs/content.md)). POST chỉ tạo
 `draft`, PATCH không đổi `status`, `scheduled_at`, `published_at` (gửi `status` khác trạng thái hiện
 tại trả 400), và mọi response Content có đúng chín field. **Down của migration này làm mất
-thông tin vòng đời** (lịch hẹn, trạng thái lưu trữ, `published_at`). Có sáu migration, áp
+thông tin vòng đời** (lịch hẹn, trạng thái lưu trữ, `published_at`). Mọi migration trong `backend/migrations/` áp
 theo thứ tự tên file. Goose quản lý bảng version riêng. Không chạy Down trên database dev
 hoặc database có dữ liệu; API không tự chạy migration.
 
@@ -177,7 +177,8 @@ Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở 
 6. **Định kỳ:** `go run ./cmd/recover-media -limit 100` (dọn object đến hạn, đối soát
    media). Cron mẫu, mỗi giờ: `15 * * * * cd /srv/golang-core/backend && ./recover-media -limit 100`.
    Chỉ khi tắt worker session: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions`.
-   Build các binary bằng `go build -o <tên> ./cmd/<tên>`.
+   Build các binary bằng `go build -o <tên> ./cmd/<tên>`; `backend/cmd/` có sáu lệnh:
+   `api`, `cleanup-sessions`, `create-user`, `db-seed`, `rbac-bootstrap`, `recover-media`.
 
 Rollback: không chạy migration Down trên dữ liệu thật. Khi cần quay lại, triển khai lại
 binary API cũ; P2 không thêm migration nên schema không đổi. Rate
@@ -532,7 +533,7 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 
 ## RBAC bootstrap (`cmd/rbac-bootstrap`)
 
-Migration RBAC chỉ tạo schema. Permission catalog v1 (13 permission) và ba system role
+Migration RBAC chỉ tạo schema. Permission catalog (23 permission, danh sách ở [docs/rbac.md](docs/rbac.md)) và ba system role
 `admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
 CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
 tự chạy bootstrap khi khởi động và không có HTTP endpoint bootstrap. Kiểm tra quyền xem
@@ -631,7 +632,7 @@ Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó 
 admin gán role cho user khác qua management API (mục "RBAC management API").
 
 **Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận**, theo đúng thứ
-tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 13 permission (thêm `content.publish` cho `admin` và `editor`; trước đó thêm
+tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 23 permission (đầy đủ ở [docs/rbac.md](docs/rbac.md); gồm các đợt thêm `content.publish` cho `admin` và `editor`; trước đó thêm
 `categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận ở [docs/rbac.md](docs/rbac.md)).
 Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
 permission mới và đưa mapping `admin`/`editor`/`viewer` về ma trận mới. API không tự bootstrap.
@@ -671,7 +672,7 @@ Thứ tự middleware giống Content: đọc `Auth()` → `RequirePermission`; 
 Role object luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL thành `""`), `is_system`,
 `permissions` (`string[]` sắp xếp theo byte, `[]` khi rỗng, không bao giờ `null`), `created_at`,
 `updated_at` (UTC). `GET /roles` sắp xếp `name` rồi `id` theo collation `C`, một query gom permission
-cho mọi role. `GET /permissions` trả đúng 13 permission của catalog, mỗi item `name` và `description`,
+cho mọi role. `GET /permissions` trả đúng 23 permission của catalog, mỗi item `name` và `description`,
 sắp xếp `name` tăng dần, không đọc database. `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng
 một dạng: mảng role object sắp xếp `name`, `id`; user không có role thì `[]`.
 
@@ -742,7 +743,7 @@ Content có bốn trạng thái `draft`, `scheduled`, `published`, `archived` (b
 - **Migration:** `20261119000100_content_lifecycle.sql` là migration duy nhất của vòng đời (không có migration nào khác trong P08). Down làm mất lịch hẹn, trạng thái lưu trữ và `published_at`; không chạy Down trên database dev hoặc có dữ liệu.
 - **Worker trong process API:** `go run ./cmd/api` tự chạy worker đăng `scheduled` đến hạn, không có binary, route hay biến môi trường riêng. Chu kỳ 30 giây, lô tối đa 50 dòng, `FOR UPDATE SKIP LOCKED` nên nhiều instance API an toàn, và shutdown chờ worker trong cùng giới hạn 10 giây với HTTP. Độ trễ đăng là kỳ vọng cỡ một chu kỳ khi worker và database hoạt động bình thường, không phải cam kết tối đa.
 - **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, có rate limit theo IP `PUBLIC_RATE_LIMIT` (mục Public Content Read API bên dưới).
-- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap`** (từ `backend/`; thêm `-admin-email <email>` để cấp `admin` lần đầu). Catalog có 13 permission; chưa chạy bootstrap thì `admin` và `editor` chưa có `content.publish` và cả sáu route chuyển trạng thái trả 403 cho mọi user. API không tự chạy migration hay bootstrap. **Chạy `goose up` và bootstrap trên production cần được phê duyệt trước.**
+- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap`** (từ `backend/`; thêm `-admin-email <email>` để cấp `admin` lần đầu). Catalog có 23 permission ([docs/rbac.md](docs/rbac.md)); chưa chạy bootstrap thì `admin` và `editor` chưa có `content.publish` và cả sáu route chuyển trạng thái trả 403 cho mọi user. API không tự chạy migration hay bootstrap. **Chạy `goose up` và bootstrap trên production cần được phê duyệt trước.**
 - **Test và smoke** (cần `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mục Tests identity):
 
 ```sh
@@ -767,7 +768,7 @@ Route, body, code lỗi, thứ tự kiểm tra, chiến lược đồng thời v
 
 **Sau khi deploy bản có Taxonomy, thứ tự bắt buộc là `goose up` rồi `go run ./cmd/rbac-bootstrap`**
 (từ `backend/`, như mục RBAC bootstrap). Bootstrap tạo bốn permission mới và đưa mapping
-`admin`/`editor`/`viewer` về ma trận 13 permission; chưa chạy thì không user nào (kể cả admin) dùng
+`admin`/`editor`/`viewer` về ma trận hiện hành ở [docs/rbac.md](docs/rbac.md); chưa chạy thì không user nào (kể cả admin) dùng
 được route category và tag. API không tự chạy cả hai bước. Chạy chúng trên production cần được phê
 duyệt trước; test và smoke chỉ chạy trong schema ngẫu nhiên của `golang_core_test`.
 
@@ -775,7 +776,7 @@ Test: `go test ./...` chạy unit và HTTP test của Taxonomy không cần data
 `internal/modules/taxonomy/postgres` và E2E nghiệm thu ở `internal/app`
 (`TestIntegrationTaxonomyAcceptance`, `TestIntegrationTaxonomyConcurrentReparent`) tự skip khi thiếu
 `IDENTITY_TEST_DATABASE_URL`; lệnh chạy ở mục Tests identity phía trên. E2E đăng nhập thật qua
-`/api/v1/auth/login`, chỉ chạy Up của sáu migration và drop đúng schema của nó.
+`/api/v1/auth/login`, chỉ chạy Up của mọi migration trong `backend/migrations/` và drop đúng schema của nó.
 
 ## CI và smoke test PostgreSQL
 
@@ -783,8 +784,8 @@ Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạ
 Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm riêng với
 database `golang_core_test`, không cần secrets hoặc database bên ngoài.
 Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
-với integration test được bật, rồi build cả năm binary (`api`, `create-user`, `cleanup-sessions`,
-`rbac-bootstrap`, `db-seed`) và chạy smoke test.
+với integration test được bật, rồi build năm binary (`api`, `create-user`, `cleanup-sessions`,
+`rbac-bootstrap`, `db-seed`) và chạy smoke test. `recover-media` chưa nằm trong CI và smoke.
 Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
 [PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
 
@@ -802,7 +803,7 @@ hoặc `::1`; URL chỉ cho phép query `sslmode` và `connect_timeout`. Có th�
 Không dùng URL dev/production hoặc database test chung có dữ liệu quan trọng.
 
 Mỗi lượt chạy tạo schema ngẫu nhiên, dùng Goose thật để chạy Up hai lần nhằm
-kiểm tra migration tracking (lần đầu áp đủ sáu migration, lần hai không áp thêm gì), rồi build binary vào thư mục tạm. Script tạo password
+kiểm tra migration tracking (lần đầu áp đủ mọi migration trong `backend/migrations/`, lần hai không áp thêm gì), rồi build binary vào thư mục tạm. Script tạo password
 ngẫu nhiên trong memory và nhập qua pseudo-terminal vào CLI `create-user`;
 không đưa password vào command argument, history hoặc log.
 Sau đó khởi động API trên port loopback tạm và kiểm tra:
@@ -813,7 +814,7 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Hành trình RBAC: GET `/api/v1/roles` khi chưa đăng nhập trả 401. Sau khi chạy binary
   `rbac-bootstrap -admin-email` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
   `data` là mảng chứa ba system role.
-- Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả 13 item; POST một
+- Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả đúng tên các permission của catalog (23); POST một
   category, một tag và một content; PUT liên kết category và tag; rồi
   GET `/api/v1/contents?category_id=...&tag_id=...` trả đúng content đó.
 - Hành trình vòng đời Content với cùng session admin: POST một content (`draft`, chín field), publish với CSRF và Origin, `GET /api/v1/public/contents/<slug>` không cookie trả 200 với đúng năm field, unpublish, rồi cùng request trả 404.
