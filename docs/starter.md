@@ -7,7 +7,7 @@ Dành cho người fork golang-core. File này chỉ cho thứ tự và kỳ v�
 | Nhóm | Gồm | Nguồn | Khi fork |
 | --- | --- | --- | --- |
 | **Stable contracts** | Identity, RBAC, HTTP envelope, session/CSRF (stable); content, taxonomy, media (ổn định shape, mở rộng có doc) | [baseline](baseline.md#stable-và-mở-rộng-được), [identity](identity.md), [rbac](rbac.md), [http](http.md), [content](content.md), [taxonomy](taxonomy.md), [media](../backend/docs/media-library.md) | Giữ nghĩa. Chỉ thêm theo [extending](extending.md) |
-| **Reference admin** | Shell `admin/`: đăng nhập, Users, Roles/Permissions, brand, menu | [admin/README.md](../admin/README.md) | Được sửa hoặc thay. Quyền luôn do backend quyết định |
+| **Reference admin** | Shell `admin/`: đăng nhập, Users, Roles/Permissions, Content, Categories/Tags, Media, brand, menu | [admin/README.md](../admin/README.md) | Được sửa hoặc thay. Quyền luôn do backend quyết định |
 
 Admin tham chiếu gồm Users, Roles/Permissions, Content (`/contents`), Categories/Tags và Media (`/media`); chi tiết ở [baseline](baseline.md) và [admin/README.md](../admin/README.md). Smoke content bên dưới chạy qua API và đối chiếu bằng admin `/contents`.
 
@@ -48,7 +48,7 @@ printf 'Admin password (hidden): '; IFS= read -r -s PW; printf '\n'
 | S3 | Admin: đăng nhập `admin@alvenix.vn` với `SEED_ADMIN_PASSWORD` | Vào trang chủ; menu tài khoản có Sign out |
 | S4 | Admin: `/users` | Danh sách có `admin@alvenix.vn` |
 | S5 | Admin: `/roles` và `/permissions` | Thấy role `developer`, `Administrator`, `User`, và `admin`, `editor`, `viewer` sau bước 6 |
-| S6 | Đăng nhập API rồi tạo draft (body theo [content](content.md#post)):<br>`CSRF=$(jq -n --arg e admin@alvenix.vn --arg p "$PW" '{email:$e,password:$p}' \| curl -sS -c "$JAR" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' -d @- $API/auth/login \| jq -r .data.csrf_token)`<br>`curl -sS -b "$JAR" -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{"title":"Smoke","slug":"smoke-starter","body":"hello"}' $API/contents`<br>Lưu `data.id` vào `ID` | 201, `data.status` là `draft` |
+| S6 | Đăng nhập API rồi tạo draft (body theo [content](content.md#post)):<br>`CSRF=$(jq -n --arg e admin@alvenix.vn --arg p "$PW" '{email:$e,password:$p}' \| curl -sS -c "$JAR" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' -d @- $API/auth/login \| jq -r .data.csrf_token)`<br>`ID=$(curl -sS -b "$JAR" -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{"title":"Smoke","slug":"smoke-starter","body":"hello"}' $API/contents \| jq -r .data.id)` | 201, `data.status` là `draft` |
 | S7 | `curl -sS -b "$JAR" -X POST -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" $API/contents/$ID/publish`, rồi `curl -sS -w '\n%{http_code}\n' $API/public/contents/smoke-starter` (không cookie) | publish `200`; public `200` |
 | S8 | `.../contents/$ID/unpublish` như S7, rồi lặp GET public | unpublish `200`; public `404` |
 | S9 | Admin: Sign out. Hoặc `curl -sS -b "$JAR" -X POST -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" -w '%{http_code}\n' $API/auth/logout`, rồi `GET $API/auth/me` với cookie đó | logout `204`; `/auth/me` `401` |
