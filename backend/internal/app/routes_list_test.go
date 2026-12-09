@@ -16,11 +16,13 @@ func TestProductionRouteList(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"DELETE /api/v1/contents/:id",
+		"DELETE /api/v1/contents/:id/purge",
 		"DELETE /api/v1/roles/:id",
 		"GET /api/v1/auth/me",
 		"GET /api/v1/contents",
 		"GET /api/v1/contents/:id",
 		"GET /api/v1/contents/:id/media",
+		"GET /api/v1/contents/deleted",
 		"GET /api/v1/health",
 		"GET /api/v1/permissions",
 		"GET /api/v1/ready",
@@ -36,6 +38,7 @@ func TestProductionRouteList(t *testing.T) {
 		"POST /api/v1/contents/:id/publish",
 		"POST /api/v1/contents/:id/restore",
 		"POST /api/v1/contents/:id/schedule",
+		"POST /api/v1/contents/:id/undelete",
 		"POST /api/v1/contents/:id/unpublish",
 		"POST /api/v1/roles",
 		"PUT /api/v1/contents/:id/media",

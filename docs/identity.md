@@ -34,7 +34,7 @@ Response auth có `Cache-Control: no-store`.
 
 Email được trim và lowercase trước khi lưu hay so khớp. Chỉ nhận email ASCII, tối đa 254 byte. Constraint database buộc lowercase, không whitespace và unique.
 
-Password không normalize và không cắt bớt: tối thiểu 15 ký tự Unicode, tối đa 128 byte UTF-8. Hash Argon2id: 19 MiB, `t=2`, `p=1`, salt ngẫu nhiên 16 byte, key 32 byte. Chuỗi PHC lưu version và tham số để verify sau này. Chưa tự rehash khi đăng nhập.
+Password không normalize và không cắt bớt: tối thiểu 15 ký tự Unicode, tối đa 128 byte UTF-8. Hash Argon2id: 19 MiB, `t=2`, `p=1`, salt ngẫu nhiên 16 byte, key 32 byte. Chuỗi PHC lưu version và tham số để verify. Rehash khi đăng nhập: sau khi login thành công của user active mà hash có tham số (m, t, p) hoặc độ dài key khác hằng hiện hành (`identity.NeedsRehash`), service hash lại password và ghi bằng `UPDATE users SET password_hash=new WHERE id=$1 AND password_hash=old`, nên đổi password đồng thời thắng. Không đổi `auth_generation`, không thu hồi session. Lỗi hash hoặc ghi chỉ log `warn` cố định `password hash upgrade failed`, login vẫn thành công. Việc này dùng chính hash slot của lượt login (tối đa 4 lượt Argon2). Sai password, user inactive và hash hỏng không bao giờ rehash.
 
 Email không tồn tại, sai password và user inactive đều trả cùng 401. Nhánh không tồn tại vẫn chạy verify hash giả để giảm lệch thời gian. Mỗi service chờ tối đa 4 lượt Argon2 cùng lúc, theo request context. Không cam kết mọi request có thời gian cố định. Lỗi database là 500, không đổi thành 401.
 
@@ -42,7 +42,7 @@ Email không tồn tại, sai password và user inactive đều trả cùng 401.
 
 Cửa sổ cố định 15 phút: 20 lần mỗi IP và 5 lần mỗi email đã chuẩn hóa, tính cả lần thành công. Key email là hash trong memory. Tối đa 10.000 entry; entry hết hạn được dọn khi có request (sweep tối đa mỗi 30 giây, không có goroutine nền). Hết chỗ thì từ chối key mới.
 
-Vượt ngưỡng trả 429 `RATE_LIMITED`, message `Too many login attempts`, có `Retry-After`. Response không đổi theo việc account có tồn tại. Giới hạn này chỉ đúng một process và reset khi restart. Qua proxy, mọi client có thể dùng chung quota IP của proxy vì server không có danh sách trusted proxy.
+Vượt ngưỡng trả 429 `RATE_LIMITED`, message `Too many login attempts`, có `Retry-After`. Response không đổi theo việc account có tồn tại. Giới hạn này chỉ đúng một process và reset khi restart. IP là `c.ClientIP()`: mặc định (`TRUSTED_PROXIES` rỗng) là địa chỉ kết nối trực tiếp và `X-Forwarded-For` bị bỏ qua. Khi đứng sau reverse proxy, đặt `TRUSTED_PROXIES` (IP/CIDR, phân tách dấu phẩy); chỉ khi kết nối đến từ một địa chỉ trong danh sách này, Gin mới đọc `X-Forwarded-For` (từ phải sang trái, bỏ các hop tin cậy) để lấy IP thật. Giá trị sai làm `config.Load` thất bại. Không đọc `X-Real-IP`. Quota login và quota public cùng dùng IP này.
 
 Body login bị giới hạn 16 KiB.
 
@@ -53,7 +53,7 @@ Migration `backend/migrations/20261109000100_identity.sql`:
 - `users`: `id` uuid, `email` unique và đã chuẩn hóa, `password_hash`, `active` mặc định true, `created_at`, `updated_at`.
 - `sessions`: `token_hash` bytea 32 byte là khóa chính, `user_id` xóa theo user, `created_at`, `expires_at`, `csrf_token` dài 43. Index theo `user_id` và `expires_at`.
 
-Session hết hạn bị từ chối dù chưa chạy cleanup. `go run ./cmd/cleanup-sessions` xóa các hàng đã hết hạn; không có scheduler.
+Session hết hạn bị từ chối dù chưa chạy cleanup. `cmd/api` chạy worker `identity.SessionCleaner`: một lượt ngay khi start, rồi mỗi `SESSION_CLEANUP_INTERVAL` (mặc định `1h`, tối thiểu `1m`, `0` tắt). Lỗi chỉ log `session cleanup failed` kèm `cause_type`, chu kỳ sau vẫn chạy; shutdown hủy lượt đang chạy trong cùng giới hạn 10 giây. `go run ./cmd/cleanup-sessions` vẫn là đường chạy tay hoặc cron cho ai tắt worker. Lệnh `DELETE ... WHERE expires_at <= now()` idempotent nên nhiều instance hoặc cron chạy chồng nhau vẫn an toàn. Cron mẫu: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions` (build trước bằng `go build -o cleanup-sessions ./cmd/cleanup-sessions`, cùng env với API).
 
 ## Việc client làm
 

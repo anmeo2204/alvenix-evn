@@ -1,6 +1,6 @@
 # Taxonomy
 
-Module `internal/modules/taxonomy` quản lý category (có cây cha-con), tag và liên kết giữa chúng với content. API có mười lăm route: sáu cho category, năm cho tag, bốn cho liên kết của một content. Mỗi route đòi một permission RBAC (mục Phân quyền). Chưa có màn hình trong `admin/`, chưa có category nhiều cha, thứ tự sắp xếp tay, tìm kiếm hay xóa dây chuyền một cây. Module theo quy ước ba lớp ở [Mở rộng core](extending.md); route Content nằm ở [Content](content.md), phân quyền ở [RBAC](rbac.md).
+Module `internal/modules/taxonomy` quản lý category (có cây cha-con), tag và liên kết giữa chúng với content. API có mười lăm route: sáu cho category, năm cho tag, bốn cho liên kết của một content. Mỗi route đòi một permission RBAC (mục Phân quyền). `admin/` có màn Categories (cây) và Tags, cùng bộ chọn nhãn trong form Content. Chưa có category nhiều cha, thứ tự sắp xếp tay, tìm kiếm hay xóa dây chuyền một cây. Module theo quy ước ba lớp ở [Mở rộng core](extending.md); route Content nằm ở [Content](content.md), phân quyền ở [RBAC](rbac.md).
 
 ## Package
 

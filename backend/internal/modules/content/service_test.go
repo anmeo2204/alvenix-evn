@@ -14,15 +14,16 @@ import (
 const testID = "123e4567-e89b-42d3-a456-426614174000"
 
 type memoryRepo struct {
-	created  []Content
-	deleted  map[string]bool // soft-deleted IDs; their rows keep reserving the slug
-	failure  error
-	lastByID string
-	lastList ListParams
-	total    int
-	items    []Content
-	updates  []UpdateParams
-	lastID   string // last id seen by Update or Delete
+	created    []Content
+	deleted    map[string]bool // soft-deleted IDs; their rows keep reserving the slug
+	referenced map[string]bool // soft-deleted IDs media still references
+	failure    error
+	lastByID   string
+	lastList   ListParams
+	total      int
+	items      []Content
+	updates    []UpdateParams
+	lastID     string // last id seen by Update or Delete
 }
 
 var updateTime = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
@@ -480,4 +481,71 @@ func TestDeleteSoftDeletes(t *testing.T) {
 	// The slug of a deleted entry stays reserved.
 	_, err = svc.Create(context.Background(), CreateInput{Title: "t", Slug: "old-slug"})
 	fieldsOf(t, err, apperror.Conflict)
+}
+
+func (r *memoryRepo) Undelete(_ context.Context, id string) (Content, error) {
+	for i, c := range r.created {
+		if c.ID == id && r.deleted[id] {
+			delete(r.deleted, id)
+			c.UpdatedAt = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			r.created[i] = c
+			return c, nil
+		}
+	}
+	return Content{}, ErrNotFound
+}
+
+func (r *memoryRepo) Purge(_ context.Context, id string) error {
+	for i, c := range r.created {
+		if c.ID == id && r.deleted[id] {
+			if r.referenced[id] {
+				return ErrReferenced
+			}
+			r.created = append(r.created[:i], r.created[i+1:]...)
+			delete(r.deleted, id)
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (r *memoryRepo) ListDeleted(_ context.Context, page, perPage int) (DeletedListResult, error) {
+	var all []DeletedContent
+	for _, c := range r.created {
+		if r.deleted[c.ID] {
+			all = append(all, DeletedContent{Content: c, DeletedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)})
+		}
+	}
+	start := min((page-1)*perPage, len(all))
+	end := min(start+perPage, len(all))
+	return DeletedListResult{Items: all[start:end], Total: len(all)}, nil
+}
+
+func TestPurgeAndUndeleteServiceErrors(t *testing.T) {
+	repo := &memoryRepo{}
+	svc := NewService(repo)
+	ctx := context.Background()
+	c, _ := svc.Create(ctx, CreateInput{Title: "T", Slug: "t", Body: "b"})
+	if err := svc.Purge(ctx, "nope"); err == nil {
+		t.Fatal("malformed id accepted")
+	}
+	if err := svc.Purge(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("live purge: %v", err)
+	}
+	_ = svc.Delete(ctx, c.ID)
+	repo.referenced = map[string]bool{c.ID: true}
+	var appErr *apperror.Error
+	if err := svc.Purge(ctx, c.ID); !errors.As(err, &appErr) || appErr.Kind != apperror.Conflict {
+		t.Fatalf("referenced purge: %v", err)
+	}
+	if _, err := svc.Undelete(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ListDeleted(ctx, 0, 10); err == nil {
+		t.Fatal("page 0 accepted")
+	}
+	res, err := svc.ListDeleted(ctx, 1, 10)
+	if err != nil || res.Items == nil || res.TotalPages != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
 }

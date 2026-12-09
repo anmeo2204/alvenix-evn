@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười một route: năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), cùng sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Chưa có hoàn tác xóa mềm, xóa vĩnh viễn, xem bản ghi đã xóa, quy trình phê duyệt, tìm kiếm hay màn hình trong `admin/`. Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười bốn route (cùng hai route liên kết media ở mục "Media của content"): năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái, cùng ba route thùng rác. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Ba route thùng rác (`undelete`, `purge`, `GET /contents/deleted`, mục "Khôi phục, xóa vĩnh viễn và danh sách đã xóa") đòi `content.delete`. Hai route public và route giao media công khai có rate limit theo IP (mục Public Content Read API). Chưa có quy trình phê duyệt hay tìm kiếm. `admin/` có màn Content (danh sách, form, vòng đời, gắn nhãn và media), xem [Admin](../admin/README.md). Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Vòng đời
 
@@ -81,6 +81,9 @@ Mọi response của route Content, kể cả 401 và 403, có header `Cache-Con
 | GET | `/api/v1/contents/:id` | `Auth()`, `content.read` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
 | PATCH | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.update` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409 |
 | DELETE | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.delete` | 204, không có body | 400, 401, 403, 404 |
+| POST | `/api/v1/contents/:id/undelete` | `Auth()`, `CSRF()`, `content.delete` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
+| DELETE | `/api/v1/contents/:id/purge` | `Auth()`, `CSRF()`, `content.delete` | 204, không có body | 400, 401, 403, 404, 409 |
+| GET | `/api/v1/contents/deleted` | `Auth()`, `content.delete` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | GET | `/api/v1/contents` | `Auth()`, `content.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | POST | `/api/v1/contents/:id/publish` | `Auth()`, `CSRF()`, `content.publish` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409, 500 |
 | POST | `/api/v1/contents/:id/schedule` | `Auth()`, `CSRF()`, `content.publish` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409, 500 |
@@ -168,7 +171,22 @@ X-CSRF-Token: <token>
 Sau khi xóa mềm:
 
 - GET `/:id` và PATCH trả 404; GET danh sách không có bản ghi đó, và `total`, `total_pages` chỉ đếm bản ghi chưa xóa (có hoặc không có `status`).
-- Slug vẫn bị giữ: POST hoặc PATCH dùng slug đó trả 409, vì `contents_slug_key` vẫn áp dụng cho dòng đã xóa mềm. Chưa có khôi phục hay xóa vĩnh viễn; muốn dùng lại slug phải xử lý trực tiếp trong database.
+- Slug vẫn bị giữ: POST hoặc PATCH dùng slug đó trả 409, vì `contents_slug_key` vẫn áp dụng cho dòng đã xóa mềm. Chưa có khôi phục hay xóa vĩnh viễn; muốn dùng lại slug thì khôi phục (`undelete`) hoặc xóa vĩnh viễn (`purge`), xem mục kế tiếp.
+
+### Khôi phục, xóa vĩnh viễn và danh sách đã xóa
+
+Ba route Admin, đều dùng permission `content.delete` (không thêm permission vào catalog nên không cần chạy lại `rbac-bootstrap`). `Auth()`, `CSRF()` cho hai route ghi; mọi response có `Cache-Control: no-store`; 403 đứng trước 400/404. Route `undelete` khác `POST /:id/restore` (archived → draft).
+
+| Method | Path | Thành công | Lỗi |
+| --- | --- | --- | --- |
+| POST | `/api/v1/contents/:id/undelete` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
+| DELETE | `/api/v1/contents/:id/purge` | 204, không có body | 400, 401, 403, 404, 409 |
+| GET | `/api/v1/contents/deleted?page=&per_page=` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
+
+- **undelete**: đặt `deleted_at = NULL` và `updated_at = now()`; giữ nguyên `status`, `scheduled_at`, `published_at`. Bản ghi `scheduled` đã quá hạn được worker đăng ở chu kỳ kế tiếp; bản ghi `published` hiện lại ở route public. Bản ghi chưa xóa mềm hoặc không có trả 404.
+- **purge**: `DELETE` dòng vĩnh viễn, không hoàn tác, chỉ khi `deleted_at IS NOT NULL`. Bản ghi chưa xóa mềm hoặc không có trả 404 (không bao giờ xóa bản ghi đang sống). Còn media tham chiếu (`content_media.content_id ... ON DELETE RESTRICT`) trả 409 `CONFLICT` và dòng không đổi; gỡ liên kết media trước. Liên kết category và tag cascade. Sau purge slug dùng lại được.
+- **list deleted**: cùng phân trang như list (`page`, `per_page`, mặc định 1 và 20, tối đa 100), sắp theo `deleted_at DESC, id DESC`. Mỗi item là content chín field cộng `deleted_at` (RFC 3339 UTC). Chỉ route này có `deleted_at`; DTO content thường không bao giờ lộ nó.
+- Slug của dòng đã xóa mềm vẫn bị giữ tới khi purge.
 
 ### Chuyển trạng thái
 
@@ -236,6 +254,17 @@ Bộ lọc `category_id` và `tag_id` (liên kết do route `/contents/:id/categ
 
 Thứ tự luôn thêm `id` cùng chiều với `order` làm tie-breaker, nên duyệt qua các trang không lặp hay sót item khi nhiều item trùng giá trị sort. Sort `title` dùng collation mặc định của database.
 
+### Media của content
+
+Hai route gắn media vào content (module Media sở hữu bản ghi media, xem [media-library](../backend/docs/media-library.md)):
+
+| Method | Path | Xác thực | Thành công | Lỗi |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/contents/:id/media` | `Auth()`, `content.read` | 200 `{"data":{"media":[{"media_id","role","position"}]}}` | 400, 401, 403, 404 |
+| PUT | `/api/v1/contents/:id/media` | `Auth()`, `CSRF()`, `content.update` | 200, cùng shape | 400, 401, 403, 404, 409 |
+
+`role` là `featured`, `gallery` hoặc `attachment`. Tối đa một `featured`; `(role, position)` và `(role, media_id)` không trùng; `position` bắt buộc, từ 0. PUT thay toàn bộ danh sách (`[]` xóa hết) nên client phải gửi lại cả các mục không sửa, kể cả `attachment`. Danh sách trả về sắp theo role (`featured`, `gallery`, `attachment`) rồi `position`.
+
 ## Phân quyền
 
 Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`, nên permission ngoài catalog `panic` ngay khi dựng route (D2 của RBAC). Code Content không so tên role; quyền chỉ đến từ mapping role → permission trong database, là hợp của mọi role của user.
@@ -245,8 +274,10 @@ Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`, nê
 | GET `/contents`, GET `/contents/:id` | `content.read` | có | có | có |
 | POST `/contents` | `content.create` | có | có | không |
 | PATCH `/contents/:id` | `content.update` | có | có | không |
-| DELETE `/contents/:id` | `content.delete` | có | không | không |
+| DELETE `/contents/:id`, POST `/contents/:id/undelete`, DELETE `/contents/:id/purge`, GET `/contents/deleted` | `content.delete` | có | không | không |
 | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` | `content.publish` | có | có | không |
+| GET `/contents/:id/media` | `content.read` | có | có | có |
+| PUT `/contents/:id/media` | `content.update` | có | có | không |
 
 Cột role theo `rbac.SystemRoles()`. Role tên `admin` không có mapping thì không có quyền nào.
 
@@ -261,13 +292,14 @@ Hệ quả:
 - Quyền chạy trước handler, tức trước khi validate `id` (D1). User thiếu quyền nhận 403 `FORBIDDEN` cho `id` sai dạng hoặc không tồn tại, không phải 400/404. User có quyền vẫn nhận 400/404 như mô tả ở các mục dưới. Nhờ vậy user thiếu quyền không dò được bản ghi nào tồn tại.
 - Lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR` (fail closed), không bao giờ 200 hay 403.
 - Mọi response 403 có envelope lỗi với `request_id` và `Cache-Control: no-store`.
-- User chưa có role nào nhận 403 trên cả mười một route. Role tùy chỉnh chỉ có `content.update` (không có `content.publish`) cũng nhận 403 trên sáu route chuyển trạng thái. `content.publish` nằm trong catalog 13 permission: sau khi deploy cần chạy bootstrap để `admin` và `editor` có quyền này, xem [RBAC](rbac.md). Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Sau đó admin gán role cho user khác qua `PUT /api/v1/users/:id/roles`, xem [RBAC](rbac.md).
+- User chưa có role nào nhận 403 trên cả mười bốn route. Role tùy chỉnh chỉ có `content.update` (không có `content.publish`) cũng nhận 403 trên sáu route chuyển trạng thái. `content.publish` nằm trong catalog 13 permission: sau khi deploy cần chạy bootstrap để `admin` và `editor` có quyền này, xem [RBAC](rbac.md). Sau khi deploy, không user nào tự được cấp quyền (kể cả user đã tồn tại). Operator chạy `go run ./cmd/rbac-bootstrap -admin-email <email>` từ `backend/` để cấp `admin` cho một user active; xem [README](../README.md). Sau đó admin gán role cho user khác qua `PUT /api/v1/users/:id/roles`, xem [RBAC](rbac.md).
 
 ## Public Content Read API
 
 Hai route đọc không cần đăng nhập, tách khỏi Admin API (`/api/v1/contents`): `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug`. Code ở `content/public.go` (`PublicRepository`, `PublicService`), `postgres/public.go` (thêm hai method vào `*Repository`) và `contenthttp/public.go` (`NewPublic(service)`, `Register(api)`), nối ở `cmd/api/main.go` qua tham số `registrars` của `app.NewRouter`. Không có migration hay index mới (slug đã có `contents_slug_key`).
 
 - Không có `Auth()`, `CSRF()` hay `RequirePermission`: cookie session, nếu có, bị bỏ qua và không đổi kết quả. Chỉ method GET; POST/PUT/PATCH/DELETE trả 405 `METHOD_NOT_ALLOWED`.
+- Rate limit: `GET`/`HEAD` trên `/api/v1/public/contents*` và `/api/v1/public/media/*` (gồm `/:id/file` và `/:id/variants/:variant`) đếm theo `ClientIP()` trong cửa sổ cố định 1 phút, `PUBLIC_RATE_LIMIT` request mỗi IP (mặc định 120, `0` tắt). Vượt ngưỡng trả 429 `RATE_LIMITED` ("Too many requests"), `Retry-After` (giây) và `Cache-Control: no-store`. Tính theo request, không theo byte; 405 không bị đếm; `/health` và `/ready` không bị giới hạn. In-memory một process: không chia sẻ giữa instance và reset khi restart. Sau reverse proxy phải đặt `TRUSTED_PROXIES`, nếu không mọi client dùng chung quota của IP proxy ([Identity](identity.md)).
 - Chỉ trả content `status = 'published'` và `deleted_at IS NULL`. Hiển thị chỉ dựa vào `status`, không bao giờ vào `scheduled_at`. Bản ghi `scheduled` đã quá `scheduled_at` vẫn ẩn cho tới khi worker đăng (độ trễ cỡ một chu kỳ, mục "Worker đăng theo lịch"). Unpublish, archive hay xóa mềm có hiệu lực ở request kế tiếp.
 - Mỗi item đúng năm field: `id`, `title`, `slug`, `body`, `published_at` (RFC 3339 UTC, không null). Không có `status`, `scheduled_at`, `created_at`, `updated_at`.
 - Danh sách: `{"data":{"items":[...],"pagination":{"page","per_page","total","total_pages"}}}`, sắp xếp cố định `published_at DESC, id DESC`. Chỉ đọc `page` (mặc định 1, 1..10000000) và `per_page` (mặc định 20, 1..100): không phải số nguyên (kể cả rỗng) trả 400 `type`, ngoài khoảng trả 400 `min`/`max`. Mọi tham số khác (`status`, `sort`, `order`, `category_id`, `tag_id`...) bị bỏ qua. Trang vượt trang cuối trả `items: []` với metadata đúng.
@@ -291,7 +323,7 @@ Worker nằm trong tiến trình `cmd/api` (`internal/modules/content/publisher.
 
 ## SQL
 
-Mọi giá trị (id, status, `category_id`, `tag_id`, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Mọi truy vấn đọc và ghi trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
+Mọi giá trị (id, status, `category_id`, `tag_id`, limit, offset, dữ liệu ghi) đi qua tham số `$n`. Ba câu thùng rác đi theo chiều ngược lại và đều tham số hóa: `UPDATE contents SET deleted_at = NULL, updated_at = now() WHERE id = $1 AND deleted_at IS NOT NULL`, `DELETE FROM contents WHERE id = $1 AND deleted_at IS NOT NULL` (lỗi khóa ngoại SQLSTATE 23001/23503 từ `content_media` thành `ErrReferenced`, 409) và danh sách `WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT $1 OFFSET $2`. Không cần migration. Mọi truy vấn đọc và ghi còn lại trên `contents` có `deleted_at IS NULL`: `ByID`, câu `COUNT(*)` và câu trang của List (cả hai biến thể có và không có `status`, là chuỗi cố định), `UPDATE` của PATCH và `UPDATE` của DELETE. Create không đổi: `INSERT` vẫn đụng `contents_slug_key`, nên slug của dòng đã xóa mềm trả 409.
 
 PATCH là một câu: `UPDATE contents SET title = COALESCE($2, title), slug = COALESCE($3, slug), body = COALESCE($4, body), status = COALESCE($5, status), ... updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING ...`. Service không bao giờ gửi `status` (tham số `$5` luôn NULL), nên PATCH giữ nguyên `status`, `scheduled_at` và `published_at`; hai cột này chỉ đổi bằng các câu `UPDATE` có điều kiện của sáu phép chuyển trạng thái. Field vắng truyền NULL nên giữ giá trị cũ; `body` rỗng là giá trị khác NULL nên được ghi. Không có dòng trả `ErrNotFound`. DELETE là `UPDATE contents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`; 0 dòng bị ảnh hưởng trả `ErrNotFound`.
 
@@ -310,5 +342,6 @@ Mệnh đề `ORDER BY` lấy từ bảng cố định trong `postgres/repositor
 - `scripts/smoke.py` có hành trình vòng đời ngắn với binary thật: tạo content, publish, `GET /api/v1/public/contents/<slug>` không cookie trả 200, unpublish, cùng request trả 404.
 - `internal/app/content_authz_test.go`: dựng router thật với `rbac.AuthorizationService` trên `PermissionChecker` giả, gán role cho user đăng nhập qua `rbac.SystemRoles()` nên ma trận admin/editor/viewer lấy từ mapping trong code. Phủ từng permission riêng cho GET/POST/PATCH/DELETE (thiếu quyền: 403, bản ghi không đổi), user không role (403 kể cả `id` sai/không tồn tại, trong khi user có quyền nhận 400/404), editor không DELETE, viewer chỉ đọc, role tên `admin` không có mapping bị từ chối, và viewer cộng role tùy chỉnh `content.delete` cho quyền hợp.
 - `internal/app/content_auth_csrf_test.go`: dựng `NewRouter` như `cmd/api` với `Auth()`/`CSRF()` thật từ `identityhttp.New`, đăng nhập thật qua `/api/v1/auth/login` (repository identity và content trong memory), user giữ role `admin` của hệ thống. Phủ: chưa đăng nhập thì GET/POST/PATCH/DELETE trả 401; đã đăng nhập mà thiếu token, sai token, Origin lạ, hoặc thiếu cả Origin lẫn Referer thì POST, PATCH và DELETE trả 403, không đổi gì và checker quyền chưa được gọi; POST hợp lệ trả 201, rồi list và GET theo id trả 200; PATCH hợp lệ trả 200, DELETE trả 204, sau đó GET theo id và list không còn bản ghi. Không cần database.
+- Thùng rác: `content/service_test.go` (service, repository giả), `internal/app/content_softdelete_test.go` (router thật: `content.delete`, CSRF, id sai, luồng xóa → list → undelete → purge, 409 khi còn media) và `postgres/softdelete_integration_test.go` (SQL thật: giữ status và mốc thời gian, 404 trên bản ghi sống, 409 không đổi dòng, slug được giải phóng sau purge).
 - `postgres/repository_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó, như identity. Phủ create, slug trùng, get/404, phân trang (total 0, vượt trang cuối, tie-break qua các trang), lọc status, đủ tổ hợp sort/order, chuỗi SQL trong sort/order/status, và migration Up rồi Down trên schema ngẫu nhiên. Phần v2: PATCH từng phần (`updated_at` tăng, `created_at` giữ nguyên, `body` rỗng), PATCH 404 trên bản ghi thiếu hoặc đã xóa mềm, PATCH 409 (slug của dòng khác hoặc dòng đã xóa mềm) mà không đổi dòng, slug của chính dòng không xung đột, DELETE đặt `deleted_at` nhưng dòng còn trong bảng và `updated_at`/`created_at` giữ nguyên, DELETE lần hai 404, `ByID`/List/count loại bản ghi đã xóa (có và không có `status`), Create với slug đã xóa mềm trả `ErrSlugExists`, và migration soft delete: áp migration đầu, thêm dữ liệu, Up giữ dữ liệu với `deleted_at = NULL`, xóa mềm một dòng, Down giữ nguyên các cột v1 và dòng đã xóa hiện lại. Không đặt biến này thì test skip.
 - Bộ lọc `category_id`/`tag_id`: `content/list_filter_test.go` (service), `contenthttp/list_filter_test.go` (parse query, giá trị đầu của tham số lặp lại, code `uuid`) và `postgres/list_filter_integration_test.go` (PostgreSQL thật: chỉ liên kết trực tiếp, AND, UUID không tồn tại trả danh sách rỗng, loại content xóa mềm, kết hợp với `status`, sort và phân trang). Hành trình HTTP đầy đủ qua router thật nằm ở E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go` ([Taxonomy](taxonomy.md), mục Test).

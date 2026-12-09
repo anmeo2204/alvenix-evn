@@ -16,7 +16,7 @@ backend/
   cmd/
     api/                      composition root: config, pool, nối module, HTTP server, shutdown
     create-user/              CLI tạo user qua terminal tương tác
-    cleanup-sessions/         CLI xóa session hết hạn, chạy tay
+    cleanup-sessions/         CLI xóa session hết hạn (chạy tay hoặc cron; API đã có worker)
     rbac-bootstrap/           CLI đồng bộ permission catalog và system roles, tùy chọn cấp admin; chạy tay, API không gọi
     db-seed/                  CLI đổ dữ liệu local (UserSeeder, RoleSeeder); không chạy trong goose up
   internal/
@@ -24,7 +24,7 @@ backend/
     config/                   Load: đọc và kiểm tra biến môi trường
     modules/
       content/                gói gốc của module content: Service, PublicService, Repository, kiểu Content, ScheduledPublisher (worker đăng theo lịch, publisher.go). Không import Gin/pgx/identity
-        contenthttp/          adapter HTTP: mười một route /contents (kể cả sáu route chuyển trạng thái) nhận Auth() và CSRF() dưới dạng gin.HandlerFunc, và hai route đọc công khai /public/contents không qua Auth/CSRF/quyền
+        contenthttp/          adapter HTTP: mười bốn route /contents (kể cả sáu route chuyển trạng thái và ba route thùng rác) nhận Auth() và CSRF() dưới dạng gin.HandlerFunc, và hai route đọc công khai /public/contents không qua Auth/CSRF/quyền
         postgres/             adapter PostgreSQL: Repository cho bảng contents (kể cả sáu phép chuyển trạng thái, PublishDue cho worker và hai truy vấn public)
       taxonomy/               gói gốc của module: kiểu Category/Tag, Repository, sentinel, CategoryService, TagService, ContentLinkService. Không import Gin/pgx/net/http, không import module content
         postgres/             adapter PostgreSQL: Repository cho bốn bảng taxonomy (cây category, liên kết với content), một advisory lock cho reparent và các khóa dòng
@@ -76,7 +76,7 @@ Quy tắc nghiệp vụ nằm trong gói gốc của module. Chưa có nhu cầu
 
 Gin luôn ở `ReleaseMode`. Log development/test là text, production là JSON, cả hai ra stderr. Không log body, query, token, cookie, password, URL database, panic value hay lỗi driver thô.
 
-`SetTrustedProxies(nil)`: IP lấy từ kết nối trực tiếp, không tin `X-Forwarded-For`.
+`app.Options.TrustedProxies` (từ env `TRUSTED_PROXIES`) vào `SetTrustedProxies`; rỗng thì IP lấy từ kết nối trực tiếp và không tin `X-Forwarded-For`. `RemoteIPHeaders` chỉ gồm `X-Forwarded-For`. Middleware toàn cục `httpapi.RateLimit` giới hạn GET/HEAD trên `/api/v1/public/contents*` và `/api/v1/public/media/*` theo `ClientIP()` (`PUBLIC_RATE_LIMIT`, cửa sổ 1 phút, in-memory một process); `/health` và `/ready` không bị giới hạn. Mã cửa sổ cố định dùng chung ở `httpapi.Limiter` với rate limit login.
 
 ## Ranh giới module
 
@@ -96,10 +96,11 @@ Health và readiness đăng ký trong `internal/app`, không thuộc module iden
 
 ## Worker nền
 
-Hai goroutine ngoài HTTP, cùng process API, cùng ngân sách shutdown 10 giây:
+Ba worker ngoài HTTP, cùng process API, cùng ngân sách shutdown 10 giây. `cmd/api` giữ danh sách `backgroundWorker` có tên và `shutdown` dừng chúng song song với HTTP; exit code 0 chỉ khi mọi thành phần dừng đúng hạn, pool đóng sau cùng:
 
 1. `content.ScheduledPublisher` — mỗi 30 giây (`DefaultPublishInterval`) gọi `PublishDue` theo lô tối đa 50, `FOR UPDATE SKIP LOCKED`. Chi tiết [Content](content.md).
 2. Media image worker — xử lý biến thể ảnh; chi tiết [media worker](../backend/docs/media-worker.md).
+3. `identity.SessionCleaner` — xóa session hết hạn mỗi `SESSION_CLEANUP_INTERVAL` (mặc định 1 giờ, `0` tắt), xem [Identity](identity.md).
 
 ## Composition
 

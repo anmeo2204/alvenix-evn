@@ -33,9 +33,33 @@ func publicNoStore(c *gin.Context) {
 	c.Next()
 }
 
-// NewRouter registers health, identity and content routes. Further modules
-// pass as registrars; a nil registrar is skipped.
+// Options are the deployment settings of the router. The zero value trusts no
+// proxy and applies no public rate limit.
+type Options struct {
+	TrustedProxies  []string // IPs/CIDRs allowed to set X-Forwarded-For
+	PublicRateLimit int      // GET/HEAD requests per minute per client IP; 0 = off
+}
+
+const publicMediaPath = "/api/v1/public/media"
+
+func isPublicPath(path string) bool {
+	for _, base := range []string{publicContentsPath, publicMediaPath} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// NewRouter is NewRouterWithOptions with the zero Options.
 func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler, registrars ...Registrar) *gin.Engine {
+	return NewRouterWithOptions(Options{}, logger, db, healthTimeout, auth, contents, registrars...)
+}
+
+// NewRouterWithOptions registers health, identity and content routes. Further
+// modules pass as registrars; a nil registrar is skipped. Invalid
+// opts.TrustedProxies are rejected by config.Load; here they panic.
+func NewRouterWithOptions(opts Options, logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth *identityhttp.Handler, contents *contenthttp.Handler, registrars ...Registrar) *gin.Engine {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 	router.Use(httpapi.Middleware(logger))
@@ -43,9 +67,13 @@ func NewRouter(logger *slog.Logger, db Pinger, healthTimeout time.Duration, auth
 		router.Use(auth.NoStore)
 	}
 	router.Use(publicNoStore)
+	router.Use(httpapi.RateLimit(httpapi.NewLimiter(100000, httpapi.PublicRateWindow), opts.PublicRateLimit, isPublicPath))
 	router.NoRoute(func(c *gin.Context) { httpapi.Fail(c, apperror.New(apperror.NotFound, "", nil)) })
 	router.NoMethod(httpapi.MethodNotAllowed)
-	router.SetTrustedProxies(nil)
+	if err := router.SetTrustedProxies(opts.TrustedProxies); err != nil {
+		panic("invalid trusted proxies: " + err.Error())
+	}
+	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
 
 	api := router.Group("/api/v1")
 	api.GET("/health", func(c *gin.Context) {

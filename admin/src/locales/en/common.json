@@ -43,5 +43,7 @@
     "goToSlide": "Go to slide {{page}}",
     "breadcrumb": "Breadcrumb",
     "wrapLines": "Toggle line wrap",
-    "copyCode": "Copy code"
+    "copyCode": "Copy code",
+    "requestFailed": "Request failed.",
+    "retry": "Retry"
 }

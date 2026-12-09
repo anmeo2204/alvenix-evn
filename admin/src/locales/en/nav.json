@@ -1,6 +1,10 @@
 {
     "users": "Users",
     "roles": "Roles",
+    "contents": "Content",
+    "categories": "Categories",
+    "tags": "Tags",
+    "media": "Media",
     "main": "Main",
     "starterBuilder": "Starter Builder",
     "uiKit": "UI Kit",

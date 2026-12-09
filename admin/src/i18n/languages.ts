@@ -51,5 +51,8 @@ export const NAMESPACES = [
     'errors',
     'auth',
     'users',
+    'content',
+    'taxonomy',
+    'media',
     'widgets',
 ] as const

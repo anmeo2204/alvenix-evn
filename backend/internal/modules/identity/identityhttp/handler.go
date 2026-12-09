@@ -31,11 +31,11 @@ type Handler struct {
 	service     *identity.Service
 	origin      string
 	secure      bool
-	limiter     *loginLimiter
+	limiter     *httpapi.Limiter
 }
 
 func New(service *identity.Service, origin string, secure bool, permissions PermissionProvider) *Handler {
-	return &Handler{permissions: permissions, service: service, origin: originKey(origin, false), secure: secure, limiter: newLimiter(10000, 15*time.Minute)}
+	return &Handler{permissions: permissions, service: service, origin: originKey(origin, false), secure: secure, limiter: httpapi.NewLimiter(10000, 15*time.Minute)}
 }
 func (h *Handler) Register(api *gin.RouterGroup) {
 	auth := api.Group("/auth")
@@ -52,7 +52,7 @@ func (h *Handler) NoStore(c *gin.Context) {
 	c.Next()
 }
 func (h *Handler) login(c *gin.Context) {
-	if !h.allow(c, "ip:"+c.RemoteIP(), 20) {
+	if !h.allow(c, "ip:"+c.ClientIP(), 20) {
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024)
@@ -83,7 +83,7 @@ func (h *Handler) login(c *gin.Context) {
 	httpapi.Success(c, 200, gin.H{"user": session.User, "csrf_token": session.CSRFToken})
 }
 func (h *Handler) allow(c *gin.Context, key string, limit int) bool {
-	ok, wait := h.limiter.allow(key, limit)
+	ok, wait := h.limiter.Allow(key, limit)
 	if !ok {
 		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
 		httpapi.Fail(c, apperror.New(apperror.RateLimited, "Too many login attempts", nil))

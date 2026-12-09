@@ -5,6 +5,9 @@ import {UserNew} from '@/features/users/UserNew'
 import {UserDetail} from '@/features/users/UserDetail'
 import {LoginRoute} from '@/features/identity/LoginRoute'
 import {rolesRoutes} from '@/features/roles/registration'
+import {contentRoutes} from '@/features/content/registration'
+import {taxonomyRoutes} from '@/features/taxonomy/registration'
+import {mediaRoutes} from '@/features/media/registration'
 
 /**
  * App route registry. Add real pages here as the product grows.
@@ -25,6 +28,9 @@ export const appRoutes: AppRoute[] = [
     {path: '/users/new', element: <UserNew />, requiredPermission: 'users.manage'},
     {path: '/users/:id', element: <UserDetail />, requiredPermission: 'users.read'},
     ...rolesRoutes,
+    ...contentRoutes,
+    ...taxonomyRoutes,
+    ...mediaRoutes,
 ]
 
 /** Standalone auth routes: rendered outside `AppLayout` and the auth guard. */

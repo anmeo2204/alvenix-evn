@@ -12,41 +12,33 @@ type httpServer interface {
 	Close() error
 }
 
-// backgroundWorker is the part of *content.ScheduledPublisher that shutdown uses.
-type backgroundWorker interface {
+// shutdowner is the stop method every background worker has.
+type shutdowner interface {
 	Shutdown(ctx context.Context) error
 }
 
-// shutdown stops the HTTP server and the background worker concurrently under
+// backgroundWorker is a named worker stopped by shutdown.
+type backgroundWorker struct {
+	name   string
+	worker shutdowner
+}
+
+// shutdown stops the HTTP server and all background workers concurrently under
 // the one ctx (the shared limit) and returns the process exit code: 0 only when
-// both stopped in time, 1 otherwise. A failed HTTP shutdown falls back to Close.
-// The caller closes the database pool after it returns.
-func shutdown(ctx context.Context, server httpServer, worker backgroundWorker, logger *slog.Logger, extra ...backgroundWorker) int {
-	var httpErr, workerErr error
+// everything stopped in time, 1 otherwise. A failed HTTP shutdown falls back to
+// Close. The caller closes the database pool after it returns.
+func shutdown(ctx context.Context, server httpServer, logger *slog.Logger, workers ...backgroundWorker) int {
+	var httpErr error
+	errs := make([]error, len(workers))
 	var wg sync.WaitGroup
-	wg.Add(2)
-	var extraErrors = make([]error, len(extra))
-	for i, w := range extra {
-		wg.Add(1)
-		go func(i int, w backgroundWorker) { defer wg.Done(); extraErrors[i] = w.Shutdown(ctx) }(i, w)
+	wg.Add(1 + len(workers))
+	go func() { defer wg.Done(); httpErr = server.Shutdown(ctx) }()
+	for i, w := range workers {
+		go func() { defer wg.Done(); errs[i] = w.worker.Shutdown(ctx) }()
 	}
-	go func() {
-		defer wg.Done()
-		httpErr = server.Shutdown(ctx)
-	}()
-	go func() {
-		defer wg.Done()
-		workerErr = worker.Shutdown(ctx)
-	}()
 	wg.Wait()
 
 	code := 0
-	for _, e := range extraErrors {
-		if e != nil {
-			logger.Error("image worker shutdown failed")
-			code = 1
-		}
-	}
 	if httpErr != nil {
 		logger.Error("HTTP shutdown failed", "error", httpErr)
 		if closeErr := server.Close(); closeErr != nil {
@@ -56,12 +48,14 @@ func shutdown(ctx context.Context, server httpServer, worker backgroundWorker, l
 	} else {
 		logger.Info("HTTP shutdown complete")
 	}
-	if workerErr != nil {
-		// Fixed message: the error text is not logged.
-		logger.Error("scheduled publisher did not stop in time")
-		code = 1
-	} else {
-		logger.Info("scheduled publisher stopped")
+	for i, w := range workers {
+		if errs[i] != nil {
+			// Fixed message: the error text is not logged.
+			logger.Error("background worker did not stop in time", "worker", w.name)
+			code = 1
+		} else {
+			logger.Info("background worker stopped", "worker", w.name)
+		}
 	}
 	return code
 }

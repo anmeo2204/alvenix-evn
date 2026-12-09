@@ -40,6 +40,10 @@ type Repository interface {
 	SessionByHash(context.Context, [32]byte) (Session, error)
 	DeleteSession(context.Context, [32]byte) error
 	CleanupSessions(context.Context) (int64, error)
+	// UpdatePasswordHash replaces the hash only while it still equals old, so a
+	// concurrent password change wins. It does not touch auth_generation or any
+	// session, and matching no row is not an error.
+	UpdatePasswordHash(ctx context.Context, userID, old, new string) error
 }
 
 type Principal struct {

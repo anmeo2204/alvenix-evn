@@ -4,7 +4,7 @@ Backend Go + Gin tại `backend/`, module `golang-core/backend`.
 Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
 `admin/` là shell giao diện Vite + React, đăng nhập vào API này bằng cookie session qua proxy của Vite.
 
-Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md). Phân quyền RBAC (mô hình, API, bootstrap, giới hạn): [docs/rbac.md](docs/rbac.md).
+Fork repo làm starter: [docs/starter.md](docs/starter.md). Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md). Phân quyền RBAC (mô hình, API, bootstrap, giới hạn): [docs/rbac.md](docs/rbac.md).
 File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
 
 ## Chạy dev
@@ -87,6 +87,14 @@ File mẫu cố ý để URL trống, không có credential mặc định.
 - `DB_HEALTH_TIMEOUT`: mặc định `2s`, timeout mỗi readiness Ping.
 - `DB_MAX_CONN_LIFETIME`: mặc định `1h`.
 - `DB_MAX_CONN_IDLE_TIME`: mặc định `30m`.
+- `TRUSTED_PROXIES`: mặc định rỗng. Danh sách IP/CIDR phân tách dấu phẩy của
+  reverse proxy được tin `X-Forwarded-For` (ví dụ `10.0.0.0/8,192.0.2.1`). Rỗng thì
+  bỏ qua `X-Forwarded-For`. Giá trị sai làm startup thất bại (fail closed).
+- `PUBLIC_RATE_LIMIT`: mặc định `120`. Số request GET/HEAD mỗi phút mỗi IP trên
+  `/api/v1/public/contents*` và `/api/v1/public/media/*`; `0` tắt. Vượt ngưỡng: 429
+  `RATE_LIMITED` kèm `Retry-After`. In-memory một process.
+- `SESSION_CLEANUP_INTERVAL`: mặc định `1h`, `0` tắt, tối thiểu `1m`. Chu kỳ worker
+  xóa session hết hạn trong `cmd/api`.
 
 Duration phải dương, theo cú pháp Go như `500ms`, `5s`, `30m`, `1h`.
 Các biến `DB_*` ưu tiên hơn pool options tương ứng trong URL.
@@ -148,6 +156,33 @@ không tạo hay drop database. Các package làm việc này: Content
 `20261117100100_rbac.sql`) và Taxonomy (`internal/modules/taxonomy/postgres`:
 `20261118000100_taxonomy.sql`), mỗi test rồi Up lại. Test identity, test E2E ở
 `internal/app` và smoke chỉ chạy Up.
+
+## Checklist deploy
+
+Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở mọi bước. Chạy
+`goose up` và bootstrap trên production cần được phê duyệt trước.
+
+1. **Môi trường production:** `APP_ENV=production`, `APP_ORIGIN` là origin HTTPS
+   trình duyệt thấy, `SESSION_COOKIE_SECURE=true` (production từ chối cấu hình khác),
+   `DATABASE_URL`, cấu hình media (`MEDIA_*`, xem [backend/MEDIA.md](backend/MEDIA.md)).
+   Sau reverse proxy: `TRUSTED_PROXIES` (IP/CIDR của proxy). Tùy chọn:
+   `PUBLIC_RATE_LIMIT` (mặc định 120/phút/IP, `0` tắt), `SESSION_CLEANUP_INTERVAL`
+   (mặc định `1h`, `0` tắt). Mẫu đầy đủ: `backend/.env.example`.
+2. **Migration:** `goose -env=none up` (xem mục Goose; API không tự migrate).
+3. **RBAC:** `go run ./cmd/rbac-bootstrap -admin-email you@example.com` (lần đầu cấp
+   `admin`; các lần sau bỏ `-admin-email`). Idempotent.
+4. **Khởi động API:** `go build -o api ./cmd/api && ./api`. Worker đăng lịch, worker ảnh
+   và worker dọn session chạy trong process này.
+5. **Kiểm tra:** `GET /api/v1/health` (liveness) và `GET /api/v1/ready` (database).
+6. **Định kỳ:** `go run ./cmd/recover-media -limit 100` (dọn object đến hạn, đối soát
+   media). Cron mẫu, mỗi giờ: `15 * * * * cd /srv/golang-core/backend && ./recover-media -limit 100`.
+   Chỉ khi tắt worker session: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions`.
+   Build các binary bằng `go build -o <tên> ./cmd/<tên>`.
+
+Rollback: không chạy migration Down trên dữ liệu thật. Khi cần quay lại, triển khai lại
+binary API cũ; P2 không thêm migration nên schema không đổi. Rate
+limit public và login nằm trong memory một process: không chia sẻ giữa instance và reset
+khi restart.
 
 ## Chạy API, health và shutdown
 
@@ -334,7 +369,8 @@ enforce lowercase, không whitespace và unique email. User mới active, không
 role. Password không normalize/truncate: tối thiểu 15 Unicode
 characters, tối đa 128 UTF-8 byte. Argon2id dùng 19 MiB, t=2, p=1, salt ngẫu nhiên
 16 byte, key 32 byte; PHC string lưu version và tham số cho verify/nâng cấp sau.
-Chưa tự động rehash. Email không tồn tại, password sai và inactive đều trả cùng
+Login thành công với hash tham số cũ thì tự rehash sang tham số hiện hành (ghi có điều kiện
+trên hash cũ, lỗi chỉ log warn). Email không tồn tại, password sai và inactive đều trả cùng
 401; nhánh không tồn tại chạy dummy hash verify để giảm chênh lệch timing.
 Mỗi service giới hạn tối đa 4 lượt Argon2 đồng thời, chờ theo request context.
 Không cam kết toàn bộ request có thời gian cố định. Lỗi database là 500, không
@@ -378,7 +414,7 @@ go run ./cmd/api
 ```
 
 CLI dùng config/database lifecycle như API và đóng pool trước khi exit.
-Không có scheduler; session hết hạn vẫn bị từ chối dù chưa cleanup.
+`cmd/api` đã có worker dọn session định kỳ (`SESSION_CLEANUP_INTERVAL`, mặc định 1 giờ). CLI này dành cho chạy tay hoặc cron khi tắt worker; xóa là idempotent nên chạy chồng nhau an toàn. Cron mẫu: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions`. Session hết hạn luôn bị từ chối dù chưa cleanup.
 
 ### Luồng trình duyệt và CSRF
 
@@ -457,8 +493,8 @@ entry hết hạn được dọn khi có request (sweep tối đa mỗi 30 giây
 nền). Khi đầy bộ nhớ thì từ chối key mới. Vượt giới hạn trả 429 `RATE_LIMITED`
 với Retry-After, không thay đổi response theo sự tồn tại account. Chỉ bảo vệ
 single-instance, reset khi restart; nhiều instance cần cơ chế chia sẻ sau.
-IP lấy từ kết nối trực tiếp, không tin X-Forwarded-For. Qua proxy hiện tại mọi
-client có thể chung quota IP của proxy; chưa mở trusted proxies trong phạm vi này.
+IP là `ClientIP()`: mặc định lấy từ kết nối trực tiếp, không tin X-Forwarded-For.
+Sau reverse proxy đặt `TRUSTED_PROXIES`, nếu không mọi client chung quota IP của proxy.
 
 ### Tests identity
 
@@ -529,7 +565,7 @@ in usage và trả mã 1.
 
 **Route dùng đầu tiên là Content**: `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
 nhận `authz = rbac.NewAuthorizationService(rbacpg.New(pool))` từ `cmd/api/main.go` và gắn
-`RequirePermission` cho cả mười một route `/api/v1/contents` (năm route CRUD và sáu route chuyển trạng thái), xem mục "Content authorization" bên dưới.
+`RequirePermission` cho cả mười bốn route `/api/v1/contents` (năm route CRUD, sáu route chuyển trạng thái và ba route thùng rác `undelete`, `purge`, `deleted` dùng `content.delete`), xem mục "Content authorization" bên dưới.
 Management API (tám route role/permission/user-role) dùng cùng `authz`, xem mục "RBAC management API".
 
 - `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
@@ -705,7 +741,7 @@ Content có bốn trạng thái `draft`, `scheduled`, `published`, `archived` (b
 - Sáu route `POST /api/v1/contents/:id/{publish,schedule,cancel-schedule,unpublish,archive,restore}` đòi `content.publish`. POST chỉ tạo `draft`, PATCH không đổi `status` (gửi `status` khác trạng thái hiện tại trả 400 `oneof`), và content object luôn có đúng chín field. Chuyển từ trạng thái nguồn không hợp lệ trả 409, content đã xóa mềm trả 404.
 - **Migration:** `20261119000100_content_lifecycle.sql` là migration duy nhất của vòng đời (không có migration nào khác trong P08). Down làm mất lịch hẹn, trạng thái lưu trữ và `published_at`; không chạy Down trên database dev hoặc có dữ liệu.
 - **Worker trong process API:** `go run ./cmd/api` tự chạy worker đăng `scheduled` đến hạn, không có binary, route hay biến môi trường riêng. Chu kỳ 30 giây, lô tối đa 50 dòng, `FOR UPDATE SKIP LOCKED` nên nhiều instance API an toàn, và shutdown chờ worker trong cùng giới hạn 10 giây với HTTP. Độ trễ đăng là kỳ vọng cỡ một chu kỳ khi worker và database hoạt động bình thường, không phải cam kết tối đa.
-- **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, chưa có rate limit (mục Public Content Read API bên dưới).
+- **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, có rate limit theo IP `PUBLIC_RATE_LIMIT` (mục Public Content Read API bên dưới).
 - **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap`** (từ `backend/`; thêm `-admin-email <email>` để cấp `admin` lần đầu). Catalog có 13 permission; chưa chạy bootstrap thì `admin` và `editor` chưa có `content.publish` và cả sáu route chuyển trạng thái trả 403 cho mọi user. API không tự chạy migration hay bootstrap. **Chạy `goose up` và bootstrap trên production cần được phê duyệt trước.**
 - **Test và smoke** (cần `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mục Tests identity):
 

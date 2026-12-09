@@ -3,7 +3,9 @@ package postgres
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang-core/backend/internal/modules/identity"
+	"golang.org/x/crypto/argon2"
 )
 
 // Opt-in only; a disposable schema in a dedicated test DB, never migration Down.
@@ -160,5 +163,34 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if _, err = service.Authenticate(ctx, raw); err == nil {
 		t.Fatal("session survived logout")
+	}
+	// Rehash on login: an old-parameter hash is upgraded without touching
+	// auth_generation, and the write is conditional on the old hash.
+	salt := []byte("0123456789abcdef")
+	legacy := fmt.Sprintf("$argon2id$v=19$m=8192,t=1,p=1$%s$%s", base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(argon2.IDKey([]byte(password), salt, 1, 8192, 1, 32)))
+	if _, err = pool.Exec(ctx, `UPDATE users SET password_hash=$1 WHERE id=$2`, legacy, user.ID); err != nil {
+		t.Fatal("legacy hash setup failed")
+	}
+	var generation int64
+	if err = pool.QueryRow(ctx, `SELECT auth_generation FROM users WHERE id=$1`, user.ID).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = service.Login(ctx, user.Email, password, ""); err != nil {
+		t.Fatal("legacy login failed")
+	}
+	var stored string
+	var generationAfter int64
+	if err = pool.QueryRow(ctx, `SELECT password_hash,auth_generation FROM users WHERE id=$1`, user.ID).Scan(&stored, &generationAfter); err != nil {
+		t.Fatal(err)
+	}
+	if stored == legacy || identity.NeedsRehash(stored) || generationAfter != generation {
+		t.Fatal("hash not upgraded or auth_generation changed")
+	}
+	if err = repo.UpdatePasswordHash(ctx, user.ID, legacy, "stale-write"); err != nil {
+		t.Fatal(err)
+	}
+	var unchanged string
+	if err = pool.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1`, user.ID).Scan(&unchanged); err != nil || unchanged != stored {
+		t.Fatal("stale old hash overwrote a newer password")
 	}
 }

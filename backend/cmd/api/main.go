@@ -79,7 +79,8 @@ func run() int {
 	// Every path after starting HTTP stops/closes it before this pool cleanup.
 	defer pool.Close()
 	logger.Info("database pool ready")
-	identityService := identity.NewService(identitypg.New(pool), cfg.SessionTTL)
+	identityRepo, mediaRepo, taxonomyRepo := identitypg.New(pool), mediapg.New(pool), taxonomypg.New(pool)
+	identityService := identity.NewService(identityRepo, cfg.SessionTTL)
 	contentRepo := contentpg.New(pool)
 	contentService := content.NewService(contentRepo)
 	publicContentAPI := contenthttp.NewPublic(content.NewPublicService(contentRepo))
@@ -91,44 +92,22 @@ func run() int {
 		logger.Error("cwebp executable unavailable")
 		return 1
 	}
-	mediaService, err := media.NewService(mediapg.New(pool), stores, mediaCfg.Default, mediaCfg.SpoolRoot)
+	mediaService, err := media.NewService(mediaRepo, stores, mediaCfg.Default, mediaCfg.SpoolRoot)
 	if err != nil {
 		logger.Error("media startup failed")
 		return 1
 	}
 	defer mediaService.Close()
-	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz).WithLibrary(media.NewLibrary(mediapg.New(pool), stores))
+	mediaAPI := mediahttp.New(mediaService, auth.Auth(), auth.CSRF(), authz).WithLibrary(media.NewLibrary(mediaRepo, stores))
 	contentAPI := contenthttp.New(contentService, auth.Auth(), auth.CSRF(), authz)
-	usersAPI := administrationhttp.New(identity.NewAdministrationService(identitypg.New(pool)), auth.Auth(), auth.CSRF(), authz)
+	usersAPI := administrationhttp.New(identity.NewAdministrationService(identityRepo), auth.Auth(), auth.CSRF(), authz)
 	rbacAPI := rbachttp.NewManagementHandler(management.NewService(rbacRepo), auth.Auth(), auth.CSRF(), authz)
-	categoryService := taxonomy.NewCategoryService(taxonomypg.New(pool))
-	categoryAPI := taxonomyhttp.NewCategoryHandler(categoryService, auth.Auth(), auth.CSRF(), authz)
-	tagService := taxonomy.NewTagService(taxonomypg.New(pool))
-	tagAPI := taxonomyhttp.NewTagHandler(tagService, auth.Auth(), auth.CSRF(), authz)
-	contentLinkAPI := taxonomyhttp.NewContentLinkHandler(taxonomy.NewContentLinkService(taxonomypg.New(pool)), auth.Auth(), auth.CSRF(), authz)
-	// The worker starts once the pool is ready and every return path below stops
-	// it before the pool.Close deferred above (defers run last-in first-out).
-	publisher := content.NewScheduledPublisher(contentRepo, content.DefaultPublishInterval, logger)
-	publisher.Start()
-	imageWorker := media.NewImageWorker(mediapg.New(pool), stores, encoder)
-	publisherStopped := false
-	defer func() {
-		if publisherStopped {
-			return
-		}
-		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		imageDone := make(chan error, 1)
-		go func() { imageDone <- imageWorker.Shutdown(stopCtx) }()
-		if err := publisher.Shutdown(stopCtx); err != nil {
-			logger.Error("scheduled publisher did not stop in time")
-		}
-		if err := <-imageDone; err != nil {
-			logger.Error("image worker did not stop in time")
-		}
-	}()
+	categoryAPI := taxonomyhttp.NewCategoryHandler(taxonomy.NewCategoryService(taxonomyRepo), auth.Auth(), auth.CSRF(), authz)
+	tagAPI := taxonomyhttp.NewTagHandler(taxonomy.NewTagService(taxonomyRepo), auth.Auth(), auth.CSRF(), authz)
+	contentLinkAPI := taxonomyhttp.NewContentLinkHandler(taxonomy.NewContentLinkService(taxonomyRepo), auth.Auth(), auth.CSRF(), authz)
+	routerOpts := app.Options{TrustedProxies: cfg.TrustedProxies, PublicRateLimit: cfg.PublicRateLimit}
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: app.NewRouter(logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, usersAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI, mediaAPI),
+		Addr: cfg.HTTPAddr, Handler: app.NewRouterWithOptions(routerOpts, logger, pool, cfg.DBHealthTimeout, auth, contentAPI, rbacAPI, usersAPI, categoryAPI, tagAPI, contentLinkAPI, publicContentAPI, mediaAPI),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		ErrorLog: slog.NewLogLogger(handler, slog.LevelError),
@@ -139,17 +118,31 @@ func run() int {
 		return 1
 	}
 	defer listener.Close()
+	// Workers start only after startup can no longer fail. Every path below
+	// reaches shutdown, which stops them before the deferred pool.Close.
+	publisher := content.NewScheduledPublisher(contentRepo, content.DefaultPublishInterval, logger)
+	publisher.Start()
+	workers := []backgroundWorker{
+		{"scheduled publisher", publisher},
+		{"image worker", media.NewImageWorker(mediaRepo, stores, encoder)},
+	}
+	if cfg.SessionCleanupInterval > 0 {
+		cleaner := identity.NewSessionCleaner(identityService, cfg.SessionCleanupInterval, logger)
+		cleaner.Start()
+		workers = append(workers, backgroundWorker{"session cleaner", cleaner})
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	logger.Info("HTTP server started", "addr", listener.Addr().String(), "env", cfg.AppEnv)
+	failed := false
 	select {
 	case err := <-done:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server failed", "error", err)
+			failed = true
 			if closeErr := server.Close(); closeErr != nil {
 				logger.Error("HTTP close failed", "error", closeErr)
 			}
-			return 1
 		}
 	case <-ctx.Done():
 	}
@@ -157,7 +150,9 @@ func run() int {
 	logger.Info("HTTP shutdown started")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	code := shutdown(shutdownCtx, server, publisher, logger, imageWorker)
-	publisherStopped = true
+	code := shutdown(shutdownCtx, server, logger, workers...)
+	if failed {
+		code = 1
+	}
 	return code
 }

@@ -10,6 +10,9 @@ import {LoginRoute} from '@/features/identity/LoginRoute'
 import type {Permission} from '@/features/identity/permissions'
 import {filterMenu} from '@/features/identity/usePermissionMenu'
 import {rolesMenuItems, rolesRoutes} from '@/features/roles/registration'
+import {contentMenuItems, contentRoutes} from '@/features/content/registration'
+import {taxonomyMenuItems, taxonomyRoutes} from '@/features/taxonomy/registration'
+import {mediaMenuItems, mediaRoutes} from '@/features/media/registration'
 import {appRoutes, authRoutes, routePresentation} from '@/routes'
 
 function flatten(items: MenuItem[]): MenuItem[] {
@@ -38,8 +41,14 @@ describe('combined production registration', () => {
             ['/users/:id', 'users.read'],
             ['/roles', 'roles.read'],
             ['/permissions', 'roles.read'],
+            ['/contents', 'content.read'],
+            ['/contents/new', 'content.create'],
+            ['/contents/:id', 'content.read'],
+            ['/categories', 'categories.read'],
+            ['/tags', 'tags.read'],
+            ['/media', 'media.read'],
         ])
-        for (const route of rolesRoutes) {
+        for (const route of [...rolesRoutes, ...contentRoutes, ...taxonomyRoutes, ...mediaRoutes]) {
             expect(appRoutes.filter((entry) => entry === route)).toHaveLength(1)
         }
         expect(Object.keys(authRoutes)).toEqual(['/auth/login'])
@@ -67,10 +76,35 @@ describe('combined production registration', () => {
             ['users', '/users', 'users.read'],
             ['roles', '/roles', 'roles.read'],
             ['permissions', '/permissions', 'roles.read'],
+            ['contents', '/contents', 'content.read'],
+            ['categories', '/categories', 'categories.read'],
+            ['tags', '/tags', 'tags.read'],
+            ['media', '/media', 'media.read'],
         ])
-        for (const item of rolesMenuItems) {
+        for (const item of [
+            ...rolesMenuItems,
+            ...contentMenuItems,
+            ...taxonomyMenuItems,
+            ...mediaMenuItems,
+        ]) {
             expect(items.filter((entry) => entry === item)).toHaveLength(1)
         }
+    })
+
+    it('shows each new menu entry only with its own read permission', () => {
+        const to = (permissions: Permission[]) =>
+            flatten(filterMenu(menu, (p) => permissions.includes(p)).flatMap((section) => section.items)).map(
+                (item) => item.to,
+            )
+        expect(to([])).toEqual(['/'])
+        expect(to(['content.create'])).toEqual(['/'])
+        expect(to(['content.read'])).toEqual(['/', '/contents'])
+        expect(to(['categories.read', 'tags.read', 'media.read'])).toEqual([
+            '/',
+            '/categories',
+            '/tags',
+            '/media',
+        ])
     })
 
     for (const path of ['/roles', '/permissions']) {

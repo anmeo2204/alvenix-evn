@@ -128,6 +128,53 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
+// Undelete restores a soft-deleted entry with its status and lifecycle times.
+func (s *Service) Undelete(ctx context.Context, id string) (Content, error) {
+	return s.transition(ctx, "undelete content", id, s.repo.Undelete)
+}
+
+// Purge permanently deletes a soft-deleted entry. A live or missing entry is
+// not found; an entry still referenced by media is a conflict.
+func (s *Service) Purge(ctx context.Context, id string) error {
+	if !uuidPattern.MatchString(id) {
+		return invalid([]apperror.FieldError{{Field: "id", Code: "uuid"}})
+	}
+	if err := s.repo.Purge(ctx, strings.ToLower(id)); err != nil {
+		return translate("purge content", err)
+	}
+	return nil
+}
+
+// ListDeleted returns one page of soft-deleted entries, newest deletion first.
+func (s *Service) ListDeleted(ctx context.Context, page, perPage int) (DeletedListResult, error) {
+	var fields []apperror.FieldError
+	switch {
+	case page < 1:
+		fields = append(fields, apperror.FieldError{Field: "page", Code: "min"})
+	case page > MaxPage:
+		fields = append(fields, apperror.FieldError{Field: "page", Code: "max"})
+	}
+	switch {
+	case perPage < 1:
+		fields = append(fields, apperror.FieldError{Field: "per_page", Code: "min"})
+	case perPage > MaxPerPage:
+		fields = append(fields, apperror.FieldError{Field: "per_page", Code: "max"})
+	}
+	if len(fields) > 0 {
+		return DeletedListResult{}, invalid(fields)
+	}
+	result, err := s.repo.ListDeleted(ctx, page, perPage)
+	if err != nil {
+		return DeletedListResult{}, translate("list deleted contents", err)
+	}
+	if result.Items == nil {
+		result.Items = []DeletedContent{}
+	}
+	result.Page, result.PerPage = page, perPage
+	result.TotalPages = (result.Total + perPage - 1) / perPage
+	return result, nil
+}
+
 // Publish moves a draft or scheduled entry to published.
 func (s *Service) Publish(ctx context.Context, id string) (Content, error) {
 	return s.transition(ctx, "publish content", id, s.repo.Publish)
@@ -322,6 +369,8 @@ func translate(operation string, err error) error {
 		return apperror.New(apperror.Conflict, "Referenced media must be public and ready", err)
 	case errors.Is(err, ErrSlugExists):
 		return apperror.New(apperror.Conflict, "Slug already exists", err)
+	case errors.Is(err, ErrReferenced):
+		return apperror.New(apperror.Conflict, "Content is still referenced by media", err)
 	case errors.Is(err, ErrInvalidState):
 		return apperror.New(apperror.Conflict, "Content status does not allow this action", err)
 	default:

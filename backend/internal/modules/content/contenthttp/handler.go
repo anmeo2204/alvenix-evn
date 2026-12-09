@@ -53,12 +53,15 @@ func noStore(c *gin.Context) {
 func (h *Handler) Register(api *gin.RouterGroup) {
 	contents := api.Group("/contents", noStore, h.auth)
 	contents.GET("", h.require(rbac.ContentRead), h.list)
+	contents.GET("/deleted", h.require(rbac.ContentDelete), h.listDeleted)
 	contents.GET("/:id/media", h.require(rbac.ContentRead), h.getMedia)
 	contents.PUT("/:id/media", h.csrf, h.require(rbac.ContentUpdate), h.putMedia)
 	contents.GET("/:id", h.require(rbac.ContentRead), h.get)
 	contents.POST("", h.csrf, h.require(rbac.ContentCreate), h.create)
 	contents.PATCH("/:id", h.csrf, h.require(rbac.ContentUpdate), h.update)
 	contents.DELETE("/:id", h.csrf, h.require(rbac.ContentDelete), h.delete)
+	contents.POST("/:id/undelete", h.csrf, h.require(rbac.ContentDelete), h.transition(h.service.Undelete))
+	contents.DELETE("/:id/purge", h.csrf, h.require(rbac.ContentDelete), h.purge)
 	contents.POST("/:id/publish", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.Publish))
 	contents.POST("/:id/schedule", h.csrf, h.require(rbac.ContentPublish), h.schedule)
 	contents.POST("/:id/cancel-schedule", h.csrf, h.require(rbac.ContentPublish), h.transition(h.service.CancelSchedule))
@@ -184,6 +187,55 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	httpapi.Success(c, http.StatusNoContent, nil)
+}
+
+func (h *Handler) purge(c *gin.Context) {
+	if err := h.service.Purge(c.Request.Context(), c.Param("id")); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusNoContent, nil)
+}
+
+// deletedResponse is a content object plus deleted_at; only the deleted list
+// shows it.
+type deletedResponse struct {
+	contentResponse
+	DeletedAt time.Time `json:"deleted_at"`
+}
+
+func (h *Handler) listDeleted(c *gin.Context) {
+	q := c.Request.URL.Query()
+	page, perPage := content.DefaultPage, content.DefaultPerPage
+	var fields []apperror.FieldError
+	for name, dst := range map[string]*int{"page": &page, "per_page": &perPage} {
+		if !q.Has(name) {
+			continue
+		}
+		n, err := strconv.Atoi(q.Get(name))
+		if err != nil {
+			fields = append(fields, apperror.FieldError{Field: name, Code: "type"})
+			continue
+		}
+		*dst = n
+	}
+	if len(fields) > 0 {
+		httpapi.Fail(c, validation(fields...))
+		return
+	}
+	result, err := h.service.ListDeleted(c.Request.Context(), page, perPage)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	items := make([]deletedResponse, 0, len(result.Items))
+	for _, item := range result.Items {
+		items = append(items, deletedResponse{present(item.Content), item.DeletedAt.UTC()})
+	}
+	httpapi.Success(c, http.StatusOK, struct {
+		Items      []deletedResponse `json:"items"`
+		Pagination pagination        `json:"pagination"`
+	}{items, pagination{Page: result.Page, PerPage: result.PerPage, Total: result.Total, TotalPages: result.TotalPages}})
 }
 
 // transition serves the five lifecycle routes that take no body: the request

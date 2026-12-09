@@ -11,6 +11,9 @@ import (
 var ErrNotFound = errors.New("content not found")
 var ErrSlugExists = errors.New("content slug already exists")
 
+// ErrReferenced is returned by Purge when media still references the entry.
+var ErrReferenced = errors.New("content is still referenced")
+
 // ErrInvalidState is returned by a lifecycle transition when the live entry
 // exists but its current status is not a valid source for that transition.
 var ErrInvalidState = errors.New("content status does not allow this transition")
@@ -113,6 +116,22 @@ type ListResult struct {
 	TotalPages int
 }
 
+// DeletedContent is a soft-deleted entry as the deleted list shows it.
+type DeletedContent struct {
+	Content
+	DeletedAt time.Time
+}
+
+// DeletedListResult is returned by Service.ListDeleted with every field set. A
+// Repository fills only Items and Total.
+type DeletedListResult struct {
+	Items      []DeletedContent
+	Page       int
+	PerPage    int
+	Total      int
+	TotalPages int
+}
+
 // UpdateParams are validated and normalized by Service.Update. A nil field is
 // not sent and keeps its stored value. Service.Update never sets Status: it
 // only compares a sent status with the stored one, so the lifecycle columns
@@ -125,7 +144,8 @@ type UpdateParams struct {
 }
 
 // Soft-deleted entries are invisible to every Repository method except Create,
-// which still reserves their slug.
+// which still reserves their slug, and Undelete, Purge and ListDeleted, which
+// act on them only.
 type Repository interface {
 	// Create inserts the entry. The database generates ID and both timestamps;
 	// the returned Content carries them. Returns ErrSlugExists on duplicate slug,
@@ -161,4 +181,16 @@ type Repository interface {
 	Unpublish(ctx context.Context, id string) (Content, error)
 	Archive(ctx context.Context, id string) (Content, error)
 	Restore(ctx context.Context, id string) (Content, error)
+
+	// Undelete clears deleted_at of a soft-deleted row, keeps status and the
+	// lifecycle times, sets updated_at and returns the row. Returns ErrNotFound
+	// when no soft-deleted row matches (including a live one).
+	Undelete(ctx context.Context, id string) (Content, error)
+	// Purge permanently removes a soft-deleted row (category and tag links
+	// cascade). Returns ErrNotFound when no soft-deleted row matches and
+	// ErrReferenced, leaving the row, when media still references it.
+	Purge(ctx context.Context, id string) error
+	// ListDeleted returns one page of soft-deleted rows, newest deleted_at
+	// first (ID as tie-breaker), plus the total count.
+	ListDeleted(ctx context.Context, page, perPage int) (DeletedListResult, error)
 }

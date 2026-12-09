@@ -1,4 +1,4 @@
-package identityhttp
+package httpapi
 
 import (
 	"sync"
@@ -9,7 +9,7 @@ type limitEntry struct {
 	count   int
 	expires time.Time
 }
-type loginLimiter struct {
+type Limiter struct {
 	mu        sync.Mutex
 	entries   map[string]limitEntry
 	capacity  int
@@ -18,10 +18,14 @@ type loginLimiter struct {
 	now       func() time.Time
 }
 
-func newLimiter(capacity int, window time.Duration) *loginLimiter {
-	return &loginLimiter{entries: make(map[string]limitEntry), capacity: capacity, window: window, now: time.Now}
+// NewLimiter returns an in-memory fixed-window limiter holding at most capacity keys.
+func NewLimiter(capacity int, window time.Duration) *Limiter {
+	return &Limiter{entries: make(map[string]limitEntry), capacity: capacity, window: window, now: time.Now}
 }
-func (l *loginLimiter) allow(key string, limit int) (bool, time.Duration) {
+
+// Allow counts one hit for key and reports whether it is within limit; when
+// denied it also returns how long until the window resets.
+func (l *Limiter) Allow(key string, limit int) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()

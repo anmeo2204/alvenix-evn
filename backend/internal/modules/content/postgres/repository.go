@@ -298,6 +298,59 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
+// Undelete only clears deleted_at, so status, scheduled_at and published_at are
+// kept; an overdue scheduled row is published by the next worker pass.
+func (r *Repository) Undelete(ctx context.Context, id string) (content.Content, error) {
+	return scanLifecycle(r.pool.QueryRow(ctx, `UPDATE contents SET deleted_at = NULL, updated_at = now() WHERE id = $1 AND deleted_at IS NOT NULL RETURNING `+columns, id))
+}
+
+// Purge deletes only soft-deleted rows. The RESTRICT foreign key of
+// content_media (SQLSTATE 23001, or 23503) turns into ErrReferenced.
+func (r *Repository) Purge(ctx context.Context, id string) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM contents WHERE id = $1 AND deleted_at IS NOT NULL`, id)
+	var pgerr *pgconn.PgError
+	if errors.As(err, &pgerr) && (pgerr.Code == "23001" || pgerr.Code == "23503") {
+		return content.ErrReferenced
+	}
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return content.ErrNotFound
+	}
+	return nil
+}
+
+// withDeleted lets scanLifecycle read one more trailing deleted_at column.
+type withDeleted struct {
+	pgx.Row
+	at *time.Time
+}
+
+func (w withDeleted) Scan(dest ...any) error { return w.Row.Scan(append(dest, w.at)...) }
+
+func (r *Repository) ListDeleted(ctx context.Context, page, perPage int) (content.DeletedListResult, error) {
+	var result content.DeletedListResult
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM contents WHERE deleted_at IS NOT NULL`).Scan(&result.Total); err != nil {
+		return content.DeletedListResult{}, err
+	}
+	rows, err := r.pool.Query(ctx, `SELECT `+columns+`, deleted_at FROM contents WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT $1 OFFSET $2`, perPage, int64(page-1)*int64(perPage))
+	if err != nil {
+		return content.DeletedListResult{}, err
+	}
+	defer rows.Close()
+	result.Items = []content.DeletedContent{}
+	for rows.Next() {
+		var item content.DeletedContent
+		if item.Content, err = scanLifecycle(withDeleted{rows, &item.DeletedAt}); err != nil {
+			return content.DeletedListResult{}, err
+		}
+		item.DeletedAt = item.DeletedAt.UTC()
+		result.Items = append(result.Items, item)
+	}
+	return result, rows.Err()
+}
+
 func (r *Repository) List(ctx context.Context, p content.ListParams) (content.ListResult, error) {
 	order, ok := orderBy[[2]string{p.Sort, p.Order}]
 	if !ok {

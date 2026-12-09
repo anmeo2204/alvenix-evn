@@ -30,7 +30,7 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `content.read` | Read content | GET `/contents`, GET `/contents/:id` |
 | `content.create` | Create content | POST `/contents` |
 | `content.update` | Update content | PATCH `/contents/:id` |
-| `content.delete` | Delete content | DELETE `/contents/:id` |
+| `content.delete` | Delete content | DELETE `/contents/:id`, POST `/contents/:id/undelete`, DELETE `/contents/:id/purge`, GET `/contents/deleted` |
 | `content.publish` | Publish, schedule, unpublish, archive and restore content | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` |
 | `roles.read` | Read roles and their permissions | GET `/permissions`, GET `/roles` |
 | `roles.manage` | Create, update and delete custom roles | POST, PATCH, DELETE `/roles`, PUT `/roles/:id/permissions` |

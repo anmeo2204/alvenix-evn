@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -122,7 +123,24 @@ func (s *Service) Login(ctx context.Context, email, password, oldToken string) (
 		}
 		return Session{}, "", internal(err)
 	}
+	s.rehash(ctx, record, password)
 	return session, token, nil
+}
+
+// rehash upgrades a verified password hash made with old parameters. It runs
+// inside Login's hash slot and never fails the login.
+func (s *Service) rehash(ctx context.Context, record UserRecord, password string) {
+	if !NeedsRehash(record.PasswordHash) {
+		return
+	}
+	// Not HashPassword: a legacy password may predate the length policy.
+	upgraded, err := hashPassword(password)
+	if err == nil {
+		err = s.repo.UpdatePasswordHash(ctx, record.ID, record.PasswordHash, upgraded)
+	}
+	if err != nil {
+		slog.Warn("password hash upgrade failed") // fixed text, no error details
+	}
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {

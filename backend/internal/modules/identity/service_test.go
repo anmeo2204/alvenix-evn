@@ -3,12 +3,15 @@ package identity
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"golang-core/backend/internal/shared/apperror"
+	"golang.org/x/crypto/argon2"
 )
 
 type memoryRepo struct {
@@ -16,6 +19,7 @@ type memoryRepo struct {
 	sessions  map[[32]byte]Session
 	failure   error
 	lastEmail string
+	hashErr   error // returned by UpdatePasswordHash
 }
 
 func (r *memoryRepo) CreateUser(ctx context.Context, u UserRecord) error {
@@ -236,5 +240,99 @@ func TestLoginCapturesGenerationBeforeVerificationAndSanitizesFenceFailure(t *te
 	requireKind(t, err, apperror.Unauthorized)
 	if raw != "" || r.captured != 17 || len(r.sessions) != 0 {
 		t.Fatal("generation fence contract broken")
+	}
+}
+
+func (r *memoryRepo) UpdatePasswordHash(_ context.Context, _, old, new string) error {
+	if r.hashErr != nil {
+		return r.hashErr
+	}
+	if r.user.PasswordHash == old {
+		r.user.PasswordHash = new
+	}
+	return nil
+}
+
+// legacyHash makes a valid hash with parameters that differ from the current ones.
+func legacyHash(t *testing.T, password string) string {
+	t.Helper()
+	salt := []byte("0123456789abcdef")
+	key := argon2.IDKey([]byte(password), salt, 1, 8*1024, 1, 32)
+	return fmt.Sprintf("$argon2id$v=19$m=8192,t=1,p=1$%s$%s", base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
+}
+
+func TestNeedsRehash(t *testing.T) {
+	current, _ := HashPassword("correct horse battery")
+	if NeedsRehash(current) {
+		t.Fatal("current hash flagged")
+	}
+	if !NeedsRehash(legacyHash(t, "correct horse battery")) {
+		t.Fatal("old parameters not flagged")
+	}
+	for _, bad := range []string{"", "garbage", "$argon2id$v=18$m=1,t=1,p=1$x$y"} {
+		if NeedsRehash(bad) {
+			t.Fatalf("corrupt hash %q flagged", bad)
+		}
+	}
+}
+
+func rehashFixture(t *testing.T, password string, active bool) (*Service, *memoryRepo, string) {
+	t.Helper()
+	old := legacyHash(t, password)
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, PasswordHash: old, Active: active}, sessions: map[[32]byte]Session{}}
+	return NewService(repo, time.Hour), repo, old
+}
+
+const rehashPassword = "correct horse battery"
+
+func TestLoginUpgradesOldHash(t *testing.T) {
+	svc, repo, old := rehashFixture(t, rehashPassword, true)
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.user.PasswordHash == old || NeedsRehash(repo.user.PasswordHash) {
+		t.Fatal("hash not upgraded")
+	}
+	// The next login works with the new hash and writes nothing.
+	upgraded := repo.user.PasswordHash
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err != nil || repo.user.PasswordHash != upgraded {
+		t.Fatalf("second login: %v, hash changed=%v", err, repo.user.PasswordHash != upgraded)
+	}
+}
+
+func TestLoginKeepsCurrentHash(t *testing.T) {
+	current, _ := HashPassword(rehashPassword)
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, PasswordHash: current, Active: true}, sessions: map[[32]byte]Session{}, hashErr: errors.New("must not be called")}
+	svc := NewService(repo, time.Hour)
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err != nil {
+		t.Fatalf("a current hash must not be rewritten: %v", err)
+	}
+}
+
+func TestLoginSucceedsWhenRehashWriteFails(t *testing.T) {
+	svc, repo, old := rehashFixture(t, rehashPassword, true)
+	repo.hashErr = errors.New("db down")
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.user.PasswordHash != old {
+		t.Fatal("hash changed despite failed write")
+	}
+}
+
+func TestNoRehashOnFailedLogin(t *testing.T) {
+	svc, repo, old := rehashFixture(t, rehashPassword, true)
+	repo.hashErr = errors.New("must not be called")
+	if _, _, err := svc.Login(context.Background(), "a@example.test", "wrong password here", ""); err == nil {
+		t.Fatal("wrong password accepted")
+	}
+	svc, repo, old = rehashFixture(t, rehashPassword, false)
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err == nil || repo.user.PasswordHash != old {
+		t.Fatal("inactive user must neither log in nor be rehashed")
+	}
+	svc, repo, _ = rehashFixture(t, rehashPassword, true)
+	repo.user.PasswordHash = "$argon2id$v=19$m=1,t=1,p=1$bad$bad"
+	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err == nil || repo.user.PasswordHash != "$argon2id$v=19$m=1,t=1,p=1$bad$bad" {
+		t.Fatal("corrupt hash must fail and stay")
 	}
 }

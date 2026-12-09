@@ -2,7 +2,7 @@
 
 Shell UI của repo này. Stack: **Vite 6 + React 19 + TypeScript + Tailwind CSS v4** (npm).
 
-Admin đăng nhập vào `backend/` bằng cookie session: client gọi `/api/v1` cùng origin, Vite chuyển `/api` sang API. Đã có Users/Roles; chưa có UI content/taxonomy/media. Mốc hiện tại: [docs/baseline.md](../docs/baseline.md).
+Admin đăng nhập vào `backend/` bằng cookie session: client gọi `/api/v1` cùng origin, Vite chuyển `/api` sang API. Đã có Users/Roles và bản tham chiếu Content, Taxonomy (categories, tags), Media (library, folder, picker gắn vào content). Mỗi module nằm trong `src/features/<tên>/` với `api.ts` và `registration.tsx`. Mốc hiện tại: [docs/baseline.md](../docs/baseline.md).
 
 Phần xác thực:
 
@@ -79,6 +79,8 @@ Nếu API không chạy, app dừng ở màn lỗi có nút thử lại. Chạy 
 | `VITE_BASE` | Deploy dưới subpath, ví dụ `/admin/` |
 
 ## Việc chỉnh đầu tiên
+
+Thứ tự fork tổng thể (env, migration, seed, smoke): [docs/starter.md](../docs/starter.md).
 
 1. **Tên** — `src/config/brand.ts`. `name` ra title trình duyệt và footer. Logo vẽ bằng SVG, không ghép từ `nameLead` / `nameAccent`.
 2. **Logo** — thay file, giữ nguyên tên:

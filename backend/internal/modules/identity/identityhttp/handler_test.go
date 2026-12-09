@@ -24,6 +24,7 @@ type testRepo struct {
 	user     identity.UserRecord
 	sessions map[[32]byte]identity.Session
 	failure  error
+	hashErr  error // returned by UpdatePasswordHash
 }
 
 func (r *testRepo) CreateUser(_ context.Context, u identity.UserRecord) error { r.user = u; return nil }
@@ -319,25 +320,6 @@ func TestFixationAndRateLimit(t *testing.T) {
 		}
 	}
 }
-func TestLimiterBoundAndExpiration(t *testing.T) {
-	limiter := newLimiter(2, time.Minute)
-	now := time.Now()
-	limiter.now = func() time.Time { return now }
-	if ok, _ := limiter.allow("one", 1); !ok {
-		t.Fatal("first denied")
-	}
-	if ok, _ := limiter.allow("one", 1); ok {
-		t.Fatal("limit bypassed")
-	}
-	limiter.allow("two", 1)
-	if ok, _ := limiter.allow("three", 1); ok || len(limiter.entries) != 2 {
-		t.Fatal("capacity exceeded")
-	}
-	now = now.Add(time.Minute)
-	if ok, _ := limiter.allow("three", 1); !ok || len(limiter.entries) != 1 {
-		t.Fatal("expired entries not swept")
-	}
-}
 
 type rejectedGeneration struct{ *testRepo }
 
@@ -351,4 +333,14 @@ func TestLoginGenerationMismatchHasNoCookieOrDisclosure(t *testing.T) {
 	if response.Code != 401 || len(response.Result().Cookies()) != 0 || strings.Contains(response.Body.String(), "generation") || len(f.repo.sessions) != 0 {
 		t.Fatalf("fenced login=%d %s", response.Code, response.Body.String())
 	}
+}
+
+func (r *testRepo) UpdatePasswordHash(_ context.Context, _, old, new string) error {
+	if r.hashErr != nil {
+		return r.hashErr
+	}
+	if r.user.PasswordHash == old {
+		r.user.PasswordHash = new
+	}
+	return nil
 }

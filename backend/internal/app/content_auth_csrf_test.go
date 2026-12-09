@@ -32,6 +32,7 @@ const (
 type authTestIdentityRepo struct {
 	user     identity.UserRecord
 	sessions map[[32]byte]identity.Session
+	hashErr  error // returned by UpdatePasswordHash
 }
 
 func (r *authTestIdentityRepo) CreateUser(_ context.Context, u identity.UserRecord) error {
@@ -67,9 +68,10 @@ func (r *authTestIdentityRepo) CleanupSessions(context.Context) (int64, error) {
 
 // authTestContentRepo is a minimal in-memory content.Repository.
 type authTestContentRepo struct {
-	items   []content.Content
-	deleted map[string]bool
-	writes  int // Update and Delete calls that reached the repository
+	items      []content.Content
+	deleted    map[string]bool
+	referenced map[string]bool // soft-deleted IDs media still references
+	writes     int             // Update and Delete calls that reached the repository
 
 	transitions int // lifecycle calls that reached the repository
 }
@@ -585,4 +587,52 @@ func TestContentPatchAndDeleteAuthenticated(t *testing.T) {
 	if len(data.Items) != 0 || data.Pagination.Total != 0 || data.Pagination.TotalPages != 0 {
 		t.Fatalf("deleted content still listed: %+v", data)
 	}
+}
+
+func (r *authTestContentRepo) Undelete(_ context.Context, id string) (content.Content, error) {
+	for i, c := range r.items {
+		if c.ID == id && r.deleted[id] {
+			delete(r.deleted, id)
+			c.UpdatedAt = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			r.items[i] = c
+			return c, nil
+		}
+	}
+	return content.Content{}, content.ErrNotFound
+}
+
+func (r *authTestContentRepo) Purge(_ context.Context, id string) error {
+	for i, c := range r.items {
+		if c.ID == id && r.deleted[id] {
+			if r.referenced[id] {
+				return content.ErrReferenced
+			}
+			r.items = append(r.items[:i], r.items[i+1:]...)
+			delete(r.deleted, id)
+			return nil
+		}
+	}
+	return content.ErrNotFound
+}
+
+func (r *authTestContentRepo) ListDeleted(_ context.Context, page, perPage int) (content.DeletedListResult, error) {
+	var all []content.DeletedContent
+	for _, c := range r.items {
+		if r.deleted[c.ID] {
+			all = append(all, content.DeletedContent{Content: c, DeletedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)})
+		}
+	}
+	start := min((page-1)*perPage, len(all))
+	end := min(start+perPage, len(all))
+	return content.DeletedListResult{Items: all[start:end], Total: len(all)}, nil
+}
+
+func (r *authTestIdentityRepo) UpdatePasswordHash(_ context.Context, _, old, new string) error {
+	if r.hashErr != nil {
+		return r.hashErr
+	}
+	if r.user.PasswordHash == old {
+		r.user.PasswordHash = new
+	}
+	return nil
 }

@@ -81,3 +81,7 @@ func (r *Repository) CleanupSessions(ctx context.Context) (int64, error) {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at<=now()`)
 	return tag.RowsAffected(), err
 }
+func (r *Repository) UpdatePasswordHash(ctx context.Context, userID, old, new string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE users SET password_hash=$3 WHERE id=$1 AND password_hash=$2`, userID, old, new)
+	return err
+}

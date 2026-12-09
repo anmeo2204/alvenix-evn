@@ -25,6 +25,12 @@ type Config struct {
 	AppOrigin           string
 	SessionTTL          time.Duration
 	SessionCookieSecure bool
+	// TrustedProxies are the IPs/CIDRs whose X-Forwarded-For is believed.
+	TrustedProxies []string
+	// PublicRateLimit is GET/HEAD requests per minute per IP on /public/*; 0 disables.
+	PublicRateLimit int
+	// SessionCleanupInterval is the period of the in-process session cleanup; 0 disables.
+	SessionCleanupInterval time.Duration
 }
 
 // Load reads only process environment variables; it does not load .env files.
@@ -121,6 +127,24 @@ func Load() (Config, error) {
 	c.SessionTTL, err = time.ParseDuration(value("SESSION_TTL", "24h"))
 	if err != nil || c.SessionTTL < time.Second || c.SessionTTL > 30*24*time.Hour || c.SessionTTL%time.Second != 0 {
 		return Config{}, fmt.Errorf("SESSION_TTL must be whole seconds between 1s and 720h")
+	}
+	for _, entry := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(entry); err != nil && net.ParseIP(entry) == nil {
+			return Config{}, fmt.Errorf("TRUSTED_PROXIES must be a comma-separated list of IPs or CIDRs")
+		}
+		c.TrustedProxies = append(c.TrustedProxies, entry)
+	}
+	c.PublicRateLimit, err = strconv.Atoi(value("PUBLIC_RATE_LIMIT", "120"))
+	if err != nil || c.PublicRateLimit < 0 || c.PublicRateLimit > 1000000 {
+		return Config{}, fmt.Errorf("PUBLIC_RATE_LIMIT must be an integer from 0 to 1000000 (0 disables)")
+	}
+	c.SessionCleanupInterval, err = time.ParseDuration(value("SESSION_CLEANUP_INTERVAL", "1h"))
+	if err != nil || (c.SessionCleanupInterval != 0 && c.SessionCleanupInterval < time.Minute) {
+		return Config{}, fmt.Errorf("SESSION_CLEANUP_INTERVAL must be 0 (disabled) or a duration of at least 1m")
 	}
 
 	return c, nil

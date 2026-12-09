@@ -27,7 +27,7 @@ Prefix hiện tại: `/api/v1`.
 | GET | `/api/v1/users/:id/roles` | session, `users.roles.read` | 200 `{"data": [<role>]}` |
 | PUT | `/api/v1/users/:id/roles` | session, CSRF, Origin, `users.roles.manage` | 200 `{"data": [<role>]}` |
 
-Không có đăng ký tài khoản công khai. Hai route `/api/v1/public/contents` đọc không cần session, CSRF hay permission; chỉ trả nội dung `published` chưa xóa mềm, và mọi response của chúng (kể cả 400, 404, 405) có `Cache-Control: no-store`. Các route Content còn lại và tám route RBAC đều đòi permission: thiếu quyền trả 403 `FORBIDDEN`, lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR`. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content, route chuyển trạng thái và route công khai nằm ở [Content](content.md), role và permission nằm ở [RBAC](rbac.md).
+Không có đăng ký tài khoản công khai. Hai route `/api/v1/public/contents` đọc không cần session, CSRF hay permission, và cùng route giao media công khai chịu giới hạn `PUBLIC_RATE_LIMIT` (vượt ngưỡng: 429 `RATE_LIMITED`, `Retry-After`, `Cache-Control: no-store`; xem [Identity](identity.md)); chỉ trả nội dung `published` chưa xóa mềm, và mọi response của chúng (kể cả 400, 404, 405) có `Cache-Control: no-store`. Các route Content còn lại và tám route RBAC đều đòi permission: thiếu quyền trả 403 `FORBIDDEN`, lỗi khi kiểm tra quyền trả 500 `INTERNAL_ERROR`. Chi tiết cookie, CSRF và rate limit nằm ở [Identity](identity.md). Route content, route chuyển trạng thái và route công khai nằm ở [Content](content.md), role và permission nằm ở [RBAC](rbac.md).
 
 Route không tồn tại trả 404 `NOT_FOUND`. Method không hỗ trợ trên route tồn tại trả 405 `METHOD_NOT_ALLOWED`.
 
@@ -65,7 +65,7 @@ Health và readiness giữ JSON riêng ở bảng trên, kể cả readiness 503
 | `apperror.NotFound`, route không tồn tại | 404 | `NOT_FOUND` | `Resource not found` |
 | method không hỗ trợ | 405 | `METHOD_NOT_ALLOWED` | `Method not allowed` |
 | `apperror.Conflict` | 409 | `CONFLICT` | `Resource conflict` |
-| `apperror.RateLimited` | 429 | `RATE_LIMITED` | `Too many requests`, kèm `Retry-After`. Login ghi đè thành `Too many login attempts` |
+| `apperror.RateLimited` | 429 | `RATE_LIMITED` | `Too many requests`, kèm `Retry-After`. Login ghi đè thành `Too many login attempts`. Route public giữ message mặc định |
 | internal, lỗi không nhận diện, panic | 500 | `INTERNAL_ERROR` | `Internal server error` |
 
 Message mặc định bị thay khi `PublicMessage` khác rỗng, trừ kind internal và lỗi không nhận diện. Readiness 503 không dùng envelope này.

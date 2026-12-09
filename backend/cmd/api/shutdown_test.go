@@ -91,7 +91,7 @@ func TestShutdownExitCodes(t *testing.T) {
 			logger, _ := testLogger()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if got := shutdown(ctx, tc.server, tc.worker, logger); got != tc.want {
+			if got := shutdown(ctx, tc.server, logger, backgroundWorker{"publisher", tc.worker}); got != tc.want {
 				t.Fatalf("exit code %d, want %d", got, tc.want)
 			}
 			if tc.server.closed != tc.wantClosed || tc.worker.calls != 1 {
@@ -126,7 +126,7 @@ func TestShutdownSharesOneContextAndRunsBothConcurrently(t *testing.T) {
 	logger, _ := testLogger()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if got := shutdown(ctx, server, worker, logger); got != 0 {
+	if got := shutdown(ctx, server, logger, backgroundWorker{"publisher", worker}); got != 0 {
 		t.Fatalf("exit code %d, want 0", got)
 	}
 	want, _ := ctx.Deadline()
@@ -141,14 +141,14 @@ func TestShutdownReturnsOneWhenWorkerIsUnfinishedAtDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
-	got := shutdown(ctx, &fakeServer{}, &fakeWorker{block: never}, logger)
+	got := shutdown(ctx, &fakeServer{}, logger, backgroundWorker{"publisher", &fakeWorker{block: never}})
 	if got != 1 {
 		t.Fatalf("exit code %d, want 1", got)
 	}
 	if time.Since(begin) > 2*time.Second {
 		t.Fatalf("shutdown took %s, it must end with its context", time.Since(begin))
 	}
-	if !strings.Contains(buf.String(), "scheduled publisher did not stop in time") {
+	if !strings.Contains(buf.String(), "background worker did not stop in time") || !strings.Contains(buf.String(), "worker=publisher") {
 		t.Fatalf("missing fixed worker message: %s", buf.String())
 	}
 }
@@ -159,7 +159,7 @@ func TestShutdownReturnsOneWhenHTTPIsUnfinishedAtDeadline(t *testing.T) {
 	logger, _ := testLogger()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if got := shutdown(ctx, server, &fakeWorker{}, logger); got != 1 {
+	if got := shutdown(ctx, server, logger, backgroundWorker{"publisher", &fakeWorker{}}); got != 1 {
 		t.Fatalf("exit code %d, want 1", got)
 	}
 	if server.closed != 1 {
@@ -172,7 +172,7 @@ func TestShutdownWorkerFailureLogDoesNotIncludeErrorText(t *testing.T) {
 	worker := &fakeWorker{err: errors.New("SELECT password FROM users")}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if got := shutdown(ctx, &fakeServer{}, worker, logger); got != 1 {
+	if got := shutdown(ctx, &fakeServer{}, logger, backgroundWorker{"publisher", worker}); got != 1 {
 		t.Fatalf("exit code %d, want 1", got)
 	}
 	if strings.Contains(buf.String(), "SELECT") || strings.Contains(buf.String(), "password") {
@@ -180,17 +180,31 @@ func TestShutdownWorkerFailureLogDoesNotIncludeErrorText(t *testing.T) {
 	}
 }
 
-func TestShutdownSharesDeadlineWithImageWorker(t *testing.T) {
+func TestShutdownSharesDeadlineWithAllWorkers(t *testing.T) {
 	logger, _ := testLogger()
 	publisher := &fakeWorker{}
 	images := &fakeWorker{}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if code := shutdown(ctx, &fakeServer{}, publisher, logger, images); code != 0 {
+	if code := shutdown(ctx, &fakeServer{}, logger, backgroundWorker{"publisher", publisher}, backgroundWorker{"images", images}); code != 0 {
 		t.Fatal(code)
 	}
 	want, _ := ctx.Deadline()
 	if images.calls != 1 || publisher.calls != 1 || !images.hasDeadline || images.gotDeadline != want || publisher.gotDeadline != want {
 		t.Fatal("workers did not share shutdown deadline")
+	}
+}
+
+func TestShutdownStopsEveryWorkerAndNamesTheFailed(t *testing.T) {
+	logger, buf := testLogger()
+	ok1, bad, ok2 := &fakeWorker{}, &fakeWorker{err: errors.New("x")}, &fakeWorker{}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	code := shutdown(ctx, &fakeServer{}, logger, backgroundWorker{"a", ok1}, backgroundWorker{"session cleaner", bad}, backgroundWorker{"b", ok2})
+	if code != 1 || ok1.calls != 1 || bad.calls != 1 || ok2.calls != 1 {
+		t.Fatalf("code %d, calls %d/%d/%d", code, ok1.calls, bad.calls, ok2.calls)
+	}
+	if !strings.Contains(buf.String(), `worker="session cleaner"`) || strings.Count(buf.String(), "did not stop in time") != 1 {
+		t.Fatalf("log: %s", buf.String())
 	}
 }
