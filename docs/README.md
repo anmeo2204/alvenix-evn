@@ -7,7 +7,7 @@ API Go tại `backend/`, shell Vite/React tại `admin/` (cookie session qua pro
 | Tài liệu | Nội dung |
 | --- | --- |
 | [Trạng thái chuẩn](baseline.md) | Cái gì đã có, hướng starter và thứ tự phase, stable vs mở rộng được, cái gì cố ý chưa làm, thứ tự thêm module |
-| [Starter](starter.md) | Fork checklist, smoke path, day-1 extend |
+| [Starter](starter.md) | Fork checklist, smoke path, day-1 extend, nhận bản cập nhật từ core (upstream) |
 | [Kiến trúc](architecture.md) | Cây package, platform/shared, luồng request, worker, composition |
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |

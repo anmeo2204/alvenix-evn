@@ -17,7 +17,7 @@ Làm lần lượt. Mỗi bước có một kỳ vọng để biết đã xong.
 
 | # | Bước | Kỳ vọng | Nguồn |
 | --- | --- | --- | --- |
-| 1 | Fork hoặc clone, giữ `docs/`. Đổi tên module Go (`golang-core/backend`) nằm ngoài phạm vi starter | `git status` sạch | `backend/go.mod` |
+| 1 | Clone tại một tag phát hành, giữ lịch sử git và `docs/`, đặt golang-core làm `upstream` (mục 5). Giữ nguyên module Go `golang-core/backend` để merge bản mới không conflict ở mọi file `.go` | `git status` sạch; `git remote -v` có `origin` (dự án) và `upstream` (golang-core) | [mục 5](#5-nhận-bản-cập-nhật-từ-core), `backend/go.mod` |
 | 2 | Brand: sửa `admin/src/config/brand.ts` (`name`, `tagline`, `version`). Thay `admin/public/brand/{logo,logo-white,mark}.svg` và `admin/public/favicon.svg`, giữ nguyên tên file | Title trình duyệt và favicon đổi khi chạy bước 8 | [admin/README.md](../admin/README.md#việc-chỉnh-đầu-tiên) |
 | 3 | Env: `cp .env.example .env` (gốc) và `cp backend/.env.example backend/.env`; điền `DATABASE_URL` (bắt buộc, không commit). `TAILSCALE_IP` để trống cho localhost. API không tự đọc `.env`, `make dev` đọc giúp | `DATABASE_URL` có trong `backend/.env`; `.env` không nằm trong `git status` | [README gốc: Cấu hình](../README.md#cấu-hình), [Chạy dev](../README.md#chạy-dev) |
 | 4 | PostgreSQL local: role và database riêng (`golang_core_app`, `golang_core_dev`), không dùng account quản trị | `psql "$DATABASE_URL" -c 'select 1'` trả một dòng | [README gốc: PostgreSQL local](../README.md#postgresql-local) |
@@ -69,3 +69,35 @@ Khi thêm module nghiệp vụ đầu tiên, theo [extending](extending.md):
 4. Migration riêng cho module ([migration theo module](extending.md#migration-theo-module)).
 5. Test chạy không cần database ([test](extending.md#test)).
 6. Cập nhật doc module và [mục lục docs](README.md) trong cùng thay đổi.
+
+## 5. Nhận bản cập nhật từ core
+
+golang-core phát hành bằng annotated tag theo SemVer (`v0.1.0`, ...). Ở `0.x`, bản minor có thể đổi hợp đồng: đọc ghi chú tag trước khi merge. Dự án là bản clone giữ chung lịch sử với core, không dùng GitHub "Template repository" (mất lịch sử, không merge được).
+
+Tạo dự án một lần:
+
+```sh
+git clone git@github.com:anmeo2204/golang-core.git <du-an>
+cd <du-an>
+git checkout -b main v0.1.0
+git remote rename origin upstream
+git remote add origin git@github.com:<owner>/<du-an>.git
+git remote set-url --push upstream DISABLED   # chặn push nhầm vào core
+git push -u origin main
+```
+
+Nâng cấp lên tag mới:
+
+```sh
+git fetch upstream --tags
+git tag -n20 v0.2.0        # đọc ghi chú phát hành
+git merge v0.2.0
+```
+
+Sau merge: chạy tier fast ([testing](testing.md)); nếu có migration mới thì `goose -env=none up` rồi `go run ./cmd/rbac-bootstrap` trên DB của dự án.
+
+Giữ merge ít conflict:
+
+- Module nghiệp vụ nằm trong thư mục mới (`backend/internal/modules/<module>/`, `admin/src/features/<module>/`, `docs/<module>.md`). Core không đụng các chỗ đó.
+- Chỉ sửa file của core ở điểm đăng ký: wiring trong `backend/internal/app`, `backend/internal/modules/rbac/permissions.go`, `admin/src/routes.tsx`, `admin/src/data/menu.ts`, và các file của fork checklist (brand, env).
+- Lỗi của core: sửa trong golang-core, phát hành tag, rồi merge về dự án. Không vá thẳng file core trong dự án.
