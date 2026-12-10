@@ -23,17 +23,21 @@ export function PageHeader({title, breadcrumbs, action}: PageHeaderProps) {
     useDocumentTitle(title)
     return (
         <div className="page-header -mx-4 -mt-6 mb-6 flex h-11 items-center justify-between gap-3 border-b border-border bg-surface px-4 lg:-mx-6 lg:-mt-6 lg:px-6">
-            <div className="flex min-w-0 items-center gap-2 text-sm">
+            <div className="flex min-w-0 items-center gap-2 overflow-hidden text-sm">
                 <motion.span
-                    className="shrink-0 font-semibold text-foreground"
+                    className="min-w-0 truncate font-semibold text-foreground"
+                    title={title}
                     initial={{opacity: 0, y: 6}}
                     animate={{opacity: 1, y: 0}}
                     transition={{duration: DURATION.base, ease: EASE_OUT}}
                 >
                     {title}
                 </motion.span>
-                <span className="text-muted-foreground/50">·</span>
-                <Breadcrumbs items={breadcrumbs} />
+                {/* Below sm the trail is dropped so the title keeps the room. */}
+                <div className="hidden shrink-0 items-center gap-2 sm:flex">
+                    <span className="text-muted-foreground/50">·</span>
+                    <Breadcrumbs items={breadcrumbs} />
+                </div>
             </div>
             {action && (
                 <motion.div

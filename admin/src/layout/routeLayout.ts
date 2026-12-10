@@ -1,4 +1,4 @@
-import {useLocation} from 'react-router-dom'
+import {matchPath, useLocation} from 'react-router-dom'
 import {appRoutes, authRoutes, routePresentation} from '@/routes'
 import {menu, type MenuItem} from '@/data/menu'
 
@@ -37,7 +37,8 @@ export function useRouteLayout() {
     // Unmatched URL → the `*` catch-all renders the immersive `Error404Page`, which sizes itself to
     // the viewport (its own padding + `min-h-[calc(100dvh - header)]`), so it must be full-bleed —
     // otherwise the `<main>` padding double-pads it and it overflows.
-    const isNotFound = !KNOWN_PATHS.has(pathname)
+    // Patterns such as `/users/:id` never equal a concrete pathname, so match them.
+    const isNotFound = ![...KNOWN_PATHS].some((pattern) => matchPath(pattern, pathname))
     return {
         forceHeaderOnly: p?.headerOnly ?? false,
         forceFixedFooter: p?.fixedFooter ?? false,

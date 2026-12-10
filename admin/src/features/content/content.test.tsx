@@ -51,6 +51,7 @@ describe('content registration', () => {
         expect(contentRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([
             ['/contents', 'content.read'],
             ['/contents/new', 'content.create'],
+            ['/contents/trash', 'content.delete'],
             ['/contents/:id', 'content.read'],
         ])
         expect(contentMenuItems.map((m) => [m.to, m.requiredPermission])).toEqual([
@@ -221,7 +222,7 @@ describe('ContentEdit write actions', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Save content'}))
         await waitFor(() => expect(writes).toHaveLength(1))
         expect(writes[0].method).toBe('PATCH')
-        expect(writes[0].body).toEqual({title: 'Renamed', slug: 'hello', body: 'Body'})
+        expect(writes[0].body).toEqual({title: 'Renamed', slug: 'hello', body: '<p>Body</p>'})
         expect(await screen.findByDisplayValue('Renamed')).toBeTruthy()
     })
     it('deletes after confirmation and returns to the list', async () => {

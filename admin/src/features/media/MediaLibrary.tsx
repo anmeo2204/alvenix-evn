@@ -1,8 +1,8 @@
 import {useCallback, useState, type ChangeEvent} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Upload} from 'lucide-react'
+import {Trash2, Upload} from 'lucide-react'
 import {Card, Pagination, Select} from '@/components/ui'
-import {EmptyState, Toolbar} from '@/components/DataTable'
+import {ActionLink, EmptyState, Toolbar} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -51,19 +51,27 @@ export function MediaLibrary() {
             <PageHeader
                 title={t('title')}
                 action={
-                    can('media.upload') && (
-                        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-colors focus-within:ring-2 focus-within:ring-primary/50 hover:bg-primary-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-                            <Upload aria-hidden className="h-3.5 w-3.5" />
-                            {t('upload')}
-                            <input
-                                type="file"
-                                aria-label={t('upload')}
-                                className="sr-only"
-                                disabled={uploading}
-                                onChange={(e) => void upload(e)}
-                            />
-                        </label>
-                    )
+                    <div className="flex items-center gap-2">
+                        {can('media.restore') && (
+                            <ActionLink to="/media/trash">
+                                <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                {t('trash')}
+                            </ActionLink>
+                        )}
+                        {can('media.upload') && (
+                            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-colors focus-within:ring-2 focus-within:ring-primary/50 hover:bg-primary-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                                <Upload aria-hidden className="h-3.5 w-3.5" />
+                                {t('upload')}
+                                <input
+                                    type="file"
+                                    aria-label={t('upload')}
+                                    className="sr-only"
+                                    disabled={uploading}
+                                    onChange={(e) => void upload(e)}
+                                />
+                            </label>
+                        )}
+                    </div>
                 }
             />
             <div className="grid gap-6 lg:grid-cols-4">

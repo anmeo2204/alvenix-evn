@@ -43,10 +43,12 @@ describe('combined production registration', () => {
             ['/permissions', 'roles.read'],
             ['/contents', 'content.read'],
             ['/contents/new', 'content.create'],
+            ['/contents/trash', 'content.delete'],
             ['/contents/:id', 'content.read'],
             ['/categories', 'categories.read'],
             ['/tags', 'tags.read'],
             ['/media', 'media.read'],
+            ['/media/trash', 'media.restore'],
         ])
         for (const route of [...rolesRoutes, ...contentRoutes, ...taxonomyRoutes, ...mediaRoutes]) {
             expect(appRoutes.filter((entry) => entry === route)).toHaveLength(1)

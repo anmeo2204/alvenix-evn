@@ -437,6 +437,27 @@ it('captured self revoke ignores late 204 after newer login; current revoke fenc
     expect(auth.permissionsVerified).toBe(false)
 })
 
+const header = () => document.querySelector('.page-header')!.textContent
+
+it('page title follows the saved email, and a different user never inherits it', async () => {
+    const fetchMock = setup({permissions: ['users.read', 'users.credentials.manage']})
+    await screen.findByLabelText('Email')
+    expect(header()).toContain('target@example.test')
+    fireEvent.change(emailInput(), {target: {value: 'renamed@example.test'}})
+    fireEvent.submit(emailInput().closest('form')!)
+    fetchMock.mockResolvedValueOnce(json({...target, email: 'renamed@example.test'}))
+    await confirm()
+    await screen.findByText('Changes saved.')
+    expect(header()).toContain('renamed@example.test')
+    expect(header()).not.toContain('target@example.test')
+    expect(document.title).toContain('renamed@example.test')
+    fetchMock.mockResolvedValueOnce(json({...target, id: 'other', email: 'other@example.test'}))
+    act(() => go('/users/other'))
+    await waitFor(() => expect(emailInput().value).toBe('other@example.test'))
+    expect(header()).toContain('other@example.test')
+    expect(header()).not.toContain('renamed@example.test')
+})
+
 it('late old detail and assignment loads cannot replace a newly navigated user', async () => {
     const fetchMock = setup()
     await screen.findByLabelText('editor')

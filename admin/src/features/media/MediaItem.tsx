@@ -3,6 +3,7 @@ import {Badge, Button, Select} from '@/components/ui'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {deleteMedia, moveMedia, setMediaVisibility, type Media} from './api'
 import {MediaThumb} from './MediaThumb'
+import {MediaVariants} from './MediaVariants'
 
 const statusTone = {ready: 'success', processing: 'warning', failed: 'danger', uploading: 'neutral'} as const
 
@@ -38,6 +39,9 @@ export function MediaItem({
                 />
             )}
             <div className="flex flex-wrap gap-2">
+                {can('media.read') && m.kind === 'image' && m.status === 'ready' && (
+                    <MediaVariants media={m} />
+                )}
                 {can('media.publish') && (
                     <Button
                         size="sm"

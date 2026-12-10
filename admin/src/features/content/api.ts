@@ -25,6 +25,13 @@ export interface ContentPage {
     items: Content[]
     pagination: Pagination
 }
+export interface DeletedContent extends Content {
+    deleted_at: string
+}
+export interface DeletedContentPage {
+    items: DeletedContent[]
+    pagination: Pagination
+}
 export interface ContentQuery {
     page: number
     status: string
@@ -51,6 +58,22 @@ export const patchContent = (id: string, body: {title: string; slug: string; bod
     apiRequest<Content>(path(id), {method: 'PATCH', body, requiredPermission: 'content.update'})
 export const deleteContent = (id: string) =>
     apiRequest(path(id), {method: 'DELETE', expectedStatus: 204, requiredPermission: 'content.delete'})
+export const listDeletedContents = (page: number, signal: AbortSignal) =>
+    apiRequest<DeletedContentPage>(
+        `/contents/deleted?${new URLSearchParams({page: String(page), per_page: '20'})}`,
+        {
+            signal,
+            requiredPermission: 'content.delete',
+        },
+    )
+export const undeleteContent = (id: string) =>
+    apiRequest<Content>(`${path(id)}/undelete`, {method: 'POST', requiredPermission: 'content.delete'})
+export const purgeContent = (id: string) =>
+    apiRequest(`${path(id)}/purge`, {
+        method: 'DELETE',
+        expectedStatus: 204,
+        requiredPermission: 'content.delete',
+    })
 export const transitionContent = (id: string, action: Transition, scheduledAt?: string) =>
     apiRequest<Content>(`${path(id)}/${action}`, {
         method: 'POST',

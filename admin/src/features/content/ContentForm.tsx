@@ -1,7 +1,7 @@
-import {useCallback, useState, type FormEvent} from 'react'
+import {lazy, Suspense, useCallback, useState, type FormEvent} from 'react'
 import {useNavigate, useParams} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
-import {Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Textarea} from '@/components/ui'
+import {Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Skeleton} from '@/components/ui'
 import {ApiError} from '@/lib/api'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
@@ -11,6 +11,14 @@ import {statusTone, createContent, deleteContent, getContent, patchContent, type
 import {ContentLifecycle} from './ContentLifecycle'
 import {ContentMedia} from './ContentMedia'
 import {ContentTaxonomy} from './ContentTaxonomy'
+
+// Lazy so Tiptap/ProseMirror stay out of the main bundle.
+const RichTextEditor = lazy(() =>
+    import('@/components/ui/RichTextEditor').then((m) => ({default: m.RichTextEditor})),
+)
+
+// Tiptap reports an empty document as <p></p>; the API contract for empty is ''.
+const emptyDoc = /^(<p><\/p>)?$/
 
 export function ContentNew() {
     const {t} = useTranslation('content')
@@ -118,7 +126,7 @@ export function ContentEdit() {
 
 /** Create when `content` is absent, otherwise edit (fields lock without `content.update`). */
 function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content: Content) => void}) {
-    const {t} = useTranslation('content')
+    const {t} = useTranslation(['content', 'forms'])
     const can = usePermission()
     const navigate = useNavigate()
     const [title, setTitle] = useState(content?.title ?? '')
@@ -162,13 +170,21 @@ function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content:
                     onChange={(e) => setSlug(e.target.value)}
                 />
             </Field>
-            <Field label={t('body')} htmlFor="content-body">
-                <Textarea
-                    id="content-body"
-                    disabled={!editable}
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                />
+            <Field label={t('body')}>
+                <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                    <RichTextEditor
+                        aria-label={t('body')}
+                        disabled={!editable}
+                        value={body}
+                        onChange={(html) => setBody(emptyDoc.test(html) ? '' : html)}
+                        linkLabels={{
+                            add: t('forms:editorsLinkAdd'),
+                            remove: t('forms:editorsLinkRemove'),
+                            url: t('forms:editorsLinkUrl'),
+                            apply: t('forms:editorsLinkApply'),
+                        }}
+                    />
+                </Suspense>
             </Field>
             <ApiErrorAlert error={error} />
             {editable && (

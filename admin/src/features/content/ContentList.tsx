@@ -1,5 +1,5 @@
 import {useCallback, useState} from 'react'
-import {Plus} from 'lucide-react'
+import {Plus, Trash2} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
 import {Badge, Card, Pagination, Select} from '@/components/ui'
 import {ActionLink, EmptyState, RowLink, Table, Td, Th, THead, Toolbar, Tr} from '@/components/DataTable'
@@ -26,12 +26,20 @@ export function ContentList() {
             <PageHeader
                 title={t('title')}
                 action={
-                    can('content.create') && (
-                        <ActionLink to="/contents/new">
-                            <Plus aria-hidden className="h-3.5 w-3.5" />
-                            {t('new')}
-                        </ActionLink>
-                    )
+                    <div className="flex items-center gap-2">
+                        {can('content.delete') && (
+                            <ActionLink to="/contents/trash">
+                                <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                {t('trash')}
+                            </ActionLink>
+                        )}
+                        {can('content.create') && (
+                            <ActionLink to="/contents/new">
+                                <Plus aria-hidden className="h-3.5 w-3.5" />
+                                {t('new')}
+                            </ActionLink>
+                        )}
+                    </div>
                 }
             />
             <Card>

@@ -26,7 +26,10 @@ const page = (items: Media[]) => ({
 
 describe('media registration and refs', () => {
     it('gates the route and menu with media.read', () => {
-        expect(mediaRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([['/media', 'media.read']])
+        expect(mediaRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([
+            ['/media', 'media.read'],
+            ['/media/trash', 'media.restore'],
+        ])
         expect(mediaMenuItems.map((m) => [m.to, m.requiredPermission])).toEqual([['/media', 'media.read']])
     })
     it('builds a full replacement list and keeps attachments', () => {

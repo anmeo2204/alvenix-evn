@@ -99,7 +99,7 @@ function LinkSection({
         }
     }
     return (
-        <fieldset className="space-y-2">
+        <fieldset className="min-w-0 space-y-2">
             <legend className="mb-1 text-sm font-medium text-foreground">{title}</legend>
             {!editable && (
                 <p className="text-sm text-muted-foreground">
@@ -108,7 +108,7 @@ function LinkSection({
             )}
             {editable &&
                 options.map((o) => (
-                    <div key={o.id}>
+                    <div key={o.id} className="[overflow-wrap:anywhere]">
                         <Checkbox
                             label={o.label}
                             checked={selected.includes(o.id)}

@@ -6,8 +6,8 @@ Mốc này gồm identity, RBAC, content, taxonomy, media và admin (Users/Roles
 
 | Phần | Trạng thái |
 | --- | --- |
-| `backend/` | API: health/ready; identity (login, me, logout); user administration; RBAC (catalog, bootstrap, quản lý role); content (CRUD, soft delete, undelete/purge/list deleted, vòng đời draft/scheduled/published/archived, worker đăng lịch, `/public/contents`); taxonomy; media (upload/library/worker, local và tùy chọn S3); CLI `create-user`, `cleanup-sessions`, `rbac-bootstrap`, `db-seed` |
-| `admin/` | Shell Vite + React: đăng nhập, Sign out, trang Users và Roles/Permissions, cùng admin tham chiếu Content (danh sách, form, vòng đời, gắn nhãn và media), Categories/Tags và Media (upload, folder, picker), mỗi trang theo permission |
+| `backend/` | API: health/ready; identity (login, me, logout); user administration; RBAC (catalog, bootstrap, quản lý role); content (CRUD, soft delete, undelete/purge/list deleted, vòng đời draft/scheduled/published/archived, worker đăng lịch, `/public/contents`); taxonomy; media (upload/library/worker, local và tùy chọn S3, thùng rác: list deleted, restore, purge ngay, liệt kê variants); CLI `create-user`, `cleanup-sessions`, `rbac-bootstrap`, `db-seed` |
+| `admin/` | Shell Vite + React: đăng nhập, Sign out, trang Users và Roles/Permissions, cùng admin tham chiếu Content (danh sách, form, vòng đời, gắn nhãn và media), Categories/Tags và Media (upload, folder, picker, thùng rác `/media/trash` với restore và xóa vĩnh viễn, xem variants), mỗi trang theo permission |
 | `docs/` | Hợp đồng sống (mục lục ở [README](README.md)). Lệnh vận hành ở README gốc |
 
 `admin/` không phải lớp phân quyền. User tạo bằng `create-user` chưa có role cho tới khi `rbac-bootstrap -admin-email` hoặc admin gán role. Seed local `admin@alvenix.vn` nhận `developer` từ `go run ./cmd/db-seed` (cần `SEED_ADMIN_PASSWORD`, chỉ môi trường local).
@@ -67,7 +67,7 @@ Quy tắc mở rộng cho consumer:
 
 - Chưa có đăng ký công khai và quên mật khẩu.
 - Cố ý để sau, không thuộc starter: search FTS, approval workflow, email/notification, multi-tenant, audit module đầy đủ.
-- Admin chưa có UI thùng rác content, restore/purge media, variants media, rich-text và drag-drop; các màn content, taxonomy, media chỉ là bản tham chiếu, không phải UX CMS đầy đủ.
+- Admin chưa có rich-text và drag-drop; các màn content, taxonomy, media chỉ là bản tham chiếu, không phải UX CMS đầy đủ.
 - Menu profile ở header bật; user card sidebar vẫn tắt (nếu còn trong shell).
 
 ## Thứ tự khi bắt đầu một module

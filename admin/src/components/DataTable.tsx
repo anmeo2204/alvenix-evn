@@ -5,8 +5,9 @@ import {cn} from '@/lib/cn'
 
 /** Table styling from the template's BasicTablePage: muted uppercase head, hover rows. */
 export function Table({children, className}: {children: ReactNode; className?: string}) {
+    // relative: keeps sr-only labels (absolute) inside the scroll box instead of widening the page
     return (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
             <table className={cn('w-full border-collapse text-left text-sm', className)}>{children}</table>
         </div>
     )

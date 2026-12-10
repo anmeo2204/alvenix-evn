@@ -16,6 +16,20 @@ export interface MediaPage {
     items: Media[]
     pagination: Pagination
 }
+export interface DeletedMedia extends Media {
+    deleted_at: string
+    /** null on legacy tombstones, which cannot be restored. */
+    retention_until: string | null
+}
+export interface DeletedMediaPage {
+    items: DeletedMedia[]
+    pagination: Pagination
+}
+export interface MediaVariant {
+    variant: string
+    mime: string
+    bytes: number
+}
 export interface Folder {
     id: string
     parent_id: string | null
@@ -48,6 +62,26 @@ export const moveMedia = (id: string, folder_id: string | null) =>
     apiRequest<Media>(path(id), {method: 'PATCH', body: {folder_id}, requiredPermission: 'media.update'})
 export const deleteMedia = (id: string) =>
     apiRequest(path(id), {method: 'DELETE', expectedStatus: 204, requiredPermission: 'media.delete'})
+export const listDeletedMedia = (page: number, signal: AbortSignal) =>
+    apiRequest<DeletedMediaPage>(
+        `/media/deleted?${new URLSearchParams({page: String(page), per_page: '20'})}`,
+        {
+            signal,
+            requiredPermission: 'media.restore',
+        },
+    )
+export const restoreMedia = (id: string) =>
+    apiRequest<Media>(`${path(id)}/restore`, {method: 'POST', requiredPermission: 'media.restore'})
+export const purgeMedia = (id: string) =>
+    apiRequest(`${path(id)}/purge`, {
+        method: 'DELETE',
+        expectedStatus: 204,
+        requiredPermission: 'media.delete',
+    })
+export const listVariants = (id: string, signal: AbortSignal) =>
+    apiRequest<MediaVariant[]>(`${path(id)}/variants`, {signal, requiredPermission: 'media.read'})
+export const mediaVariantUrl = (id: string, variant: string) =>
+    `/api/v1/media/${encodeURIComponent(id)}/variants/${encodeURIComponent(variant)}`
 export const setMediaVisibility = (id: string, publish: boolean) =>
     apiRequest<Media>(`${path(id)}/${publish ? 'publish' : 'unpublish'}`, {
         method: 'POST',

@@ -29,18 +29,27 @@ export function UserDetail() {
         can('users.read'),
     )
     const {t} = useTranslation('users')
+    // Keyed to the load result: any newer load (revalidate or another user) supersedes the saved email.
+    const [saved, setSaved] = useState<{base: User; email: string}>()
+    const email = saved && saved.base === load.data ? saved.email : load.data?.email
     return (
         <>
             <PageHeader
-                title={load.data?.email ?? t('detail')}
+                title={email ?? t('detail')}
                 breadcrumbs={[{label: t('title'), to: '/users'}, {label: t('detail')}]}
             />
             <LoadState loading={load.loading} error={load.error} retry={load.reload} />
-            {load.data && <UserEditor key={id} initial={load.data} />}
+            {load.data && (
+                <UserEditor
+                    key={id}
+                    initial={load.data}
+                    onSaved={(updated) => setSaved({base: load.data!, email: updated.email})}
+                />
+            )}
         </>
     )
 }
-function UserEditor({initial}: {initial: User}) {
+function UserEditor({initial, onSaved}: {initial: User; onSaved: (user: User) => void}) {
     const {t, i18n} = useTranslation('users')
     const auth = useAuth()
     const can = usePermission()
@@ -104,6 +113,7 @@ function UserEditor({initial}: {initial: User}) {
             if (action === 'patch') {
                 const updated = await patchUser(user.id, body, can)
                 setUser(updated)
+                onSaved(updated)
                 setEmail(updated.email)
                 setActive(updated.active)
             } else if (action === 'password') await resetPassword(user.id, password)

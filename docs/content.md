@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười bốn route (cùng hai route liên kết media ở mục "Media của content"): năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái, cùng ba route thùng rác. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Ba route thùng rác (`undelete`, `purge`, `GET /contents/deleted`, mục "Khôi phục, xóa vĩnh viễn và danh sách đã xóa") đòi `content.delete`. Hai route public và route giao media công khai có rate limit theo IP (mục Public Content Read API). Chưa có quy trình phê duyệt hay tìm kiếm. `admin/` có màn Content (danh sách, form, vòng đời, gắn nhãn và media), xem [Admin](../admin/README.md). Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười bốn route (cùng hai route liên kết media ở mục "Media của content"): năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái, cùng ba route thùng rác. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Ba route thùng rác (`undelete`, `purge`, `GET /contents/deleted`, mục "Khôi phục, xóa vĩnh viễn và danh sách đã xóa") đòi `content.delete`. Hai route public và route giao media công khai có rate limit theo IP (mục Public Content Read API). Chưa có quy trình phê duyệt hay tìm kiếm. `admin/` có màn Content (danh sách, form, vòng đời, gắn nhãn, media và thùng rác), xem [Admin](../admin/README.md). Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Vòng đời
 
@@ -27,7 +27,7 @@ Bảng trạng thái nguồn của từng route nằm ở mục "Chuyển trạn
 | --- | --- | --- |
 | Cách đặt | `POST /:id/archive` (từ `draft`, `scheduled`, `published`) | `DELETE /:id` (từ mọi trạng thái) |
 | Admin API | GET, PATCH và danh sách (`?status=archived`) vẫn thấy | GET, PATCH, sáu route chuyển trạng thái trả 404; danh sách không có |
-| Hoàn tác | `POST /:id/restore` đưa về `draft` | chưa có API khôi phục |
+| Hoàn tác | `POST /:id/restore` đưa về `draft` | `POST /:id/undelete` (mục "Khôi phục, xóa vĩnh viễn...") |
 | Public API | ẩn | ẩn |
 | Slug | vẫn bị giữ | vẫn bị giữ: POST hoặc PATCH dùng lại slug trả 409 |
 
@@ -50,7 +50,7 @@ Bảng `contents` (migration `backend/migrations/20261114000100_content.sql`, c�
 | `id` | `uuid` | khóa chính, `gen_random_uuid()` |
 | `title` | `text` | không rỗng sau trim, tối đa 255 ký tự (CHECK `contents_title_check`) |
 | `slug` | `text` | unique `contents_slug_key`, khớp `^[a-z0-9-]+$`, tối đa 255 (CHECK `contents_slug_check`) |
-| `body` | `text` | mặc định `''` |
+| `body` | `text` | mặc định `''`; HTML đã sanitize khi ghi (xem mục Định dạng body) |
 | `status` | `text` | `draft` (mặc định), `scheduled`, `published` hoặc `archived` (CHECK `contents_status_check`) |
 | `scheduled_at` | `timestamptz` | NULL; khác NULL khi và chỉ khi `status = scheduled` (CHECK `contents_lifecycle_check`) |
 | `published_at` | `timestamptz` | NULL; khác NULL khi và chỉ khi `status = published` (cùng CHECK) |
@@ -108,10 +108,18 @@ Body `{"title","slug","body?","status?"}`, tối đa 1 MiB (vượt quá trả 4
 | --- | --- | --- |
 | `title` | trim hai đầu; rỗng sau trim; tối đa 255 ký tự Unicode; không chứa NUL | `required`, `max`, `format` |
 | `slug` | bắt buộc; `^[a-z0-9-]+$`; tối đa 255; không tự chuyển đổi | `required`, `format`, `max` |
-| `body` | thiếu thì `""`; không chứa NUL | `format` |
+| `body` | thiếu thì `""`; không chứa NUL; được sanitize trước khi lưu | `format` |
 | `status` | thiếu, `""` hoặc `"draft"` thì tạo `draft`; mọi giá trị khác (`published`, `scheduled`, `archived`, giá trị lạ) bị từ chối và không tạo bản ghi | `oneof` |
 
 JSON hỏng hoặc sai kiểu cũng là 400 (sai kiểu có code `type`). Slug đã tồn tại trả 409 `CONFLICT`: PostgreSQL báo `23505` trên `contents_slug_key`, adapter đổi thành `ErrSlugExists`, service đổi thành `apperror.Conflict`.
+
+### Định dạng body và chống XSS
+
+`body` là HTML đã sanitize, do trình soạn rich-text của admin (Tiptap) tạo ra. `content.Service` sanitize ở `Create` và `Update` (sau bước kiểm NUL và media), trước khi gọi repository, nên mọi client ghi qua API đều bị lọc, không chỉ admin. Allowlist (`bluemonday`): `p, br, strong, em, u, s, code, pre, blockquote, h1-h3, ul, ol, li, hr`, `a[href]` (scheme `http`, `https`, `mailto`, `tel`, `media`; thêm `rel="noreferrer"`), và `style="text-align: left|center|right|justify"` trên `p, h1-h3`. Mọi thứ khác (`script`, `iframe`, thuộc tính `on*`, `javascript:`, style khác) bị bỏ. Public API trả nguyên giá trị đã lưu.
+
+- Bản ghi lưu trước khi có sanitize không được lọc lại; cần backfill riêng nếu có dữ liệu cũ (ngoài phạm vi, chưa có migration).
+- Body cũ là text thường: khi mở bằng editor, Tiptap bọc thành `<p>...</p>` và các xuống dòng bị gộp. Lưu lại sẽ ghi HTML này.
+- Editor trống gửi `""` (admin chuẩn hóa `<p></p>` về chuỗi rỗng).
 
 ### GET `/:id`
 
@@ -187,6 +195,7 @@ Ba route Admin, đều dùng permission `content.delete` (không thêm permissio
 - **purge**: `DELETE` dòng vĩnh viễn, không hoàn tác, chỉ khi `deleted_at IS NOT NULL`. Bản ghi chưa xóa mềm hoặc không có trả 404 (không bao giờ xóa bản ghi đang sống). Còn media tham chiếu (`content_media.content_id ... ON DELETE RESTRICT`) trả 409 `CONFLICT` và dòng không đổi; gỡ liên kết media trước. Liên kết category và tag cascade. Sau purge slug dùng lại được.
 - **list deleted**: cùng phân trang như list (`page`, `per_page`, mặc định 1 và 20, tối đa 100), sắp theo `deleted_at DESC, id DESC`. Mỗi item là content chín field cộng `deleted_at` (RFC 3339 UTC). Chỉ route này có `deleted_at`; DTO content thường không bao giờ lộ nó.
 - Slug của dòng đã xóa mềm vẫn bị giữ tới khi purge.
+- **Màn admin**: `/contents/trash` (nút Trash trong `ContentList`), route và nút chỉ hiện với `content.delete`. Danh sách phân trang theo `deleted_at`; Restore gọi `undelete` không cần xác nhận; Delete permanently luôn mở Modal xác nhận và chỉ Confirm mới gọi `purge`. 409 hiện thông báo còn media gắn vào, 404 tải lại danh sách. Chưa có xem chi tiết, chọn nhiều hàng hay dọn sạch thùng rác.
 
 ### Chuyển trạng thái
 
