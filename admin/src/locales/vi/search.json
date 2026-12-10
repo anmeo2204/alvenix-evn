@@ -1,0 +1,23 @@
+{
+    "placeholder": "Nhập lệnh hoặc tìm kiếm…",
+    "esc": "ESC",
+    "noResults": "Không có kết quả cho \"{{query}}\"",
+    "groupRecent": "Gần đây",
+    "tryLabel": "Thử",
+    "commandPalette": "Bảng lệnh",
+    "groupNavigation": "Điều hướng",
+    "groupAppearance": "Giao diện",
+    "groupLayout": "Bố cục",
+    "switchToLight": "Chuyển sang giao diện sáng",
+    "switchToDark": "Chuyển sang giao diện tối",
+    "skinPrefix": "Phong cách: {{name}}",
+    "toggleMinSidebar": "Bật/tắt thanh bên thu gọn",
+    "toggleDualSidebar": "Bật/tắt thanh bên kép",
+    "toggleFixedHeader": "Bật/tắt tiêu đề cố định",
+    "goToPage": "Đến {{label}}",
+    "themeDesc": "Chuyển giữa chế độ sáng và tối",
+    "skinDescPrefix": "Áp dụng thiết kế {{name}}",
+    "descMinSidebar": "Thu gọn thanh bên thành dải biểu tượng",
+    "descDualSidebar": "Dải mục kèm bảng phụ",
+    "descFixedHeader": "Giữ tiêu đề cố định khi cuộn"
+}

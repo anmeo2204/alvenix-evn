@@ -16,7 +16,7 @@ for (const [path, mod] of Object.entries(enModules)) {
 }
 
 // Other languages load lazily — Vite emits one chunk per namespace file, so only
-// the active language's namespaces are fetched. The DeepL tool generates these.
+// the active language's namespaces are fetched.
 // `en` is excluded — it's bundled eagerly above (resources.en) so its backend
 // loader is never called; excluding it also avoids Vite's static+dynamic glob overlap warning.
 const lazyModules = import.meta.glob(['/src/locales/*/*.json', '!/src/locales/en/*.json'])
@@ -31,7 +31,7 @@ i18n.use(
     .use(LanguageDetector)
     .use(initReactI18next)
     .init({
-        // The DeepL tool only handles FLAT json, so keys are literal (no nesting);
+        // Locale files are FLAT json, so keys are literal (no nesting);
         // namespaces are still addressed with the `:` separator, e.g. t('nav:dashboard').
         keySeparator: false,
         fallbackLng: DEFAULT_LANGUAGE,
@@ -51,8 +51,9 @@ i18n.use(
     })
 
 // Keep <html lang> in sync (also set pre-paint in index.html).
+// resolvedLanguage, not lng: an unsupported code (e.g. a stale "fr") resolves to en.
 i18n.on('languageChanged', (lng) => {
-    document.documentElement.lang = lng
+    document.documentElement.lang = i18n.resolvedLanguage ?? lng
 })
 
 export default i18n
