@@ -148,3 +148,38 @@ func TestLibraryDelete(t *testing.T) {
 		}
 	}
 }
+
+func (r *libraryRepo) ListDeleted(_ context.Context, page, perPage int) ([]DeletedMedia, int, error) {
+	r.filter = Filter{Page: page, PerPage: perPage}
+	return nil, 0, r.err
+}
+func (r *libraryRepo) ListVariants(context.Context, string) ([]VariantInfo, error) {
+	return nil, r.err
+}
+func TestLibraryListDeletedAndVariants(t *testing.T) {
+	r := &libraryRepo{}
+	s := NewLibrary(r, nil)
+	page, e := s.ListDeleted(context.Background(), 0, 0)
+	if e != nil || page.Items == nil || page.Pagination.Page != 1 || page.Pagination.PerPage != 20 {
+		t.Fatalf("%+v %v", page, e)
+	}
+	if b, _ := json.Marshal(page); !strings.Contains(string(b), `"items":[]`) {
+		t.Fatal(string(b))
+	}
+	for _, c := range [][2]int{{-1, 20}, {10000001, 20}, {1, 101}, {1, -1}} {
+		if _, e = s.ListDeleted(context.Background(), c[0], c[1]); e == nil {
+			t.Fatal("invalid page accepted", c)
+		}
+	}
+	v, e := s.Variants(context.Background(), libraryID)
+	if e != nil || v == nil || len(v) != 0 {
+		t.Fatal(v, e)
+	}
+	if _, e = s.Variants(context.Background(), "bad"); e == nil {
+		t.Fatal("invalid id accepted")
+	}
+	b, _ := json.Marshal(VariantInfo{Variant: "webp-v1", MIME: "image/webp", Bytes: 3})
+	if string(b) != `{"variant":"webp-v1","mime":"image/webp","bytes":3}` {
+		t.Fatal(string(b))
+	}
+}

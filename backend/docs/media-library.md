@@ -19,6 +19,23 @@ object keys and credentials are never metadata fields.
   retention it verifies the original and every published ready-image variant at
   the recorded backend/key and returns private Media metadata in `data` (200).
   Expired, purged or missing/damaged bytes return 409 without making Media live.
+- `GET /media/deleted` requires `media.restore`. Same `page`/`per_page` rules as
+  `GET /media`. Returns soft-deleted, not yet purged Media (including rows past
+  `retention_until`) with `deleted_at` and nullable `retention_until` (null
+  tombstones cannot be restored but can be purged), sorted
+  `deleted_at DESC, id`, in `data.items` and `data.pagination`.
+- `DELETE /media/:id/purge` requires `media.delete`, session and CSRF. Purges one
+  tombstone immediately, **bypassing the 30-day retention**: deletes the original
+  and published variants at their recorded backend/key, verifies absence, then
+  sets `purged_at` (204). Invalid id 400. Unknown, live (not soft-deleted) or
+  already purged Media 404. A live Content reference, a running job with a valid
+  lease, or a concurrently locked row 409. Storage errors return 500 and keep the
+  tombstone retryable (call again or let `recover-media` purge it).
+- `GET /media/:id/variants` requires `media.read`. Returns
+  `[{variant, mime, bytes}]` sorted by `variant`, only for live `ready` Media
+  (empty array otherwise, for example PDFs or documents). 404 when the Media is
+  not live. No storage backend, key or checksum. Bytes are served by
+  `/media/:id/variants/:variant`.
 - `PATCH /media/:id` requires `media.update`, session and CSRF. Accepts only
   `name` and `folder_id`; explicit `folder_id: null` moves to the root.
   Unknown fields, including visibility and storage fields, return 400.

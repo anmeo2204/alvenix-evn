@@ -25,11 +25,15 @@ func (h *Handler) RegisterLibrary(api *gin.RouterGroup) {
 	publish := rbachttp.RequirePermission(h.authz, rbac.MediaPublish)
 	manage := rbachttp.RequirePermission(h.authz, rbac.MediaManage)
 	g := api.Group("/media", noStore, h.auth)
+	restore := rbachttp.RequirePermission(h.authz, rbac.MediaRestore)
 	g.GET("", read, h.listMedia)
+	g.GET("/deleted", restore, h.listDeleted)
 	g.GET("/:id", read, h.getMedia)
 	g.PATCH("/:id", h.csrf, update, h.patchMedia)
 	g.DELETE("/:id", h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaDelete), h.deleteMedia)
-	g.POST("/:id/restore", h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaRestore), h.restoreMedia)
+	g.DELETE("/:id/purge", h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaDelete), h.purgeMedia)
+	g.POST("/:id/restore", h.csrf, restore, h.restoreMedia)
+	g.GET("/:id/variants", read, h.listVariants)
 	g.POST("/:id/publish", h.csrf, publish, h.visibility(true))
 	g.POST("/:id/unpublish", h.csrf, publish, h.visibility(false))
 	g.GET("/:id/file", read, h.deliver(false))
@@ -49,17 +53,24 @@ func respond(c *gin.Context, status int, v any, e error) {
 	}
 	httpapi.Success(c, status, v)
 }
-func (h *Handler) listMedia(c *gin.Context) {
-	f := media.Filter{}
-	for key, dst := range map[string]*int{"page": &f.Page, "per_page": &f.PerPage} {
+func pageParams(c *gin.Context) (page, perPage int, ok bool) {
+	for key, dst := range map[string]*int{"page": &page, "per_page": &perPage} {
 		if raw, ok := c.GetQuery(key); ok {
 			n, e := strconv.Atoi(raw)
 			if e != nil || n < 1 {
 				httpapi.Fail(c, media.Validation())
-				return
+				return 0, 0, false
 			}
 			*dst = n
 		}
+	}
+	return page, perPage, true
+}
+func (h *Handler) listMedia(c *gin.Context) {
+	f := media.Filter{}
+	var ok bool
+	if f.Page, f.PerPage, ok = pageParams(c); !ok {
+		return
 	}
 	if v, ok := c.GetQuery("folder_id"); ok {
 		f.FolderID = &v
@@ -196,5 +207,24 @@ func (h *Handler) restoreMedia(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), media.OperationTimeout)
 	defer cancel()
 	v, e := h.library.Restore(ctx, c.Param("id"))
+	respond(c, http.StatusOK, v, e)
+}
+func (h *Handler) listDeleted(c *gin.Context) {
+	page, perPage, ok := pageParams(c)
+	if !ok {
+		return
+	}
+	v, e := h.library.ListDeleted(c.Request.Context(), page, perPage)
+	respond(c, http.StatusOK, v, e)
+}
+func (h *Handler) purgeMedia(c *gin.Context) {
+	if e := h.library.PurgeNow(c.Request.Context(), c.Param("id")); e != nil {
+		httpapi.Fail(c, e)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+func (h *Handler) listVariants(c *gin.Context) {
+	v, e := h.library.Variants(c.Request.Context(), c.Param("id"))
 	respond(c, http.StatusOK, v, e)
 }

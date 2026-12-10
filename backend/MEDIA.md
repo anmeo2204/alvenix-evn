@@ -133,6 +133,9 @@ database time, retaining originals and published variants for 30 days. Normal
 list, detail and delivery routes hide tombstones. `POST /api/v1/media/:id/restore`
 checks persisted original and ready-image variant byte counts and SHA-256 before
 restoring as private. Expired, purged, missing or damaged Media remains deleted.
+`DELETE /api/v1/media/:id/purge` (`media.delete`) purges one tombstone on demand
+without waiting for `retention_until`, using the same object deletion, absence
+check, Content-reference and job-lease guards as the recovery command below.
 
 The same recovery command selects bounded due tombstones, skips live Content
 references and valid image-job leases, deletes only recorded original and

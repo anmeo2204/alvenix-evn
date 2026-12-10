@@ -406,3 +406,89 @@ func lifecycleIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 		}
 	})
 }
+
+// purgeNowIntegration covers the operator purge: it ignores retention but keeps
+// the live-Content guard, and lists deleted Media and safe variant metadata.
+func purgeNowIntegration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	store, e := local.New(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	repo := New(pool)
+	lib := media.NewLibrary(repo, media.Registry{"local": store})
+	id := "50000000-0000-4000-8000-0000000000a1"
+	variantKey := "50000000-0000-4000-8000-0000000000a2"
+	b := []byte("purge-now")
+	h := sha256.Sum256(b)
+	if e := store.PutCreate(ctx, id, bytes.NewReader(b), int64(len(b))); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := pool.Exec(ctx, `INSERT INTO media(id,storage_backend,original_key,name,verified_mime,bytes,checksum,kind,visibility,status) VALUES($1,'local',$2,'p.png','image/png',$3,$4,'image','private','ready')`, id, id, len(b), hex.EncodeToString(h[:])); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := pool.Exec(ctx, `INSERT INTO media_variants(media_id,variant_key,storage_backend,storage_key,verified_mime,bytes,checksum) VALUES($1,'webp-v1','local',$2,'image/webp',3,'x')`, id, variantKey); e != nil {
+		t.Fatal(e)
+	}
+	if v, e := lib.Variants(ctx, id); e != nil || len(v) != 1 || v[0].Variant != "webp-v1" || v[0].MIME != "image/webp" {
+		t.Fatal("variants", v, e)
+	}
+	if e := lib.PurgeNow(ctx, id); e == nil {
+		t.Fatal("live Media purged")
+	}
+	var contentID string
+	if e := pool.QueryRow(ctx, `INSERT INTO contents(title,slug,status) VALUES('pn','purge-now-ref','draft') RETURNING id::text`).Scan(&contentID); e != nil {
+		t.Fatal(e)
+	}
+	if e := lib.Delete(ctx, id); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := lib.Variants(ctx, id); e == nil {
+		t.Fatal("variants of deleted Media listed")
+	}
+	if _, _, e := repo.ListDeleted(ctx, 1, 100); e != nil {
+		t.Fatal(e)
+	}
+	page, e := lib.ListDeleted(ctx, 1, 100)
+	found := false
+	for _, m := range page.Items {
+		found = found || (m.ID == id && m.RetentionUntil != nil)
+	}
+	if e != nil || !found {
+		t.Fatal("deleted Media missing from trash", e)
+	}
+	if _, e := pool.Exec(ctx, `INSERT INTO content_media(content_id,media_id,role) VALUES($1,$2,'attachment')`, contentID, id); e != nil {
+		t.Fatal(e)
+	}
+	if e := lib.PurgeNow(ctx, id); e == nil {
+		t.Fatal("referenced Media purged")
+	}
+	if _, e := pool.Exec(ctx, `DELETE FROM content_media WHERE media_id=$1`, id); e != nil {
+		t.Fatal(e)
+	}
+	// Retention is still in the future: the worker skips it, PurgeNow does not.
+	if e := store.PutCreate(ctx, variantKey, bytes.NewReader([]byte("abc")), 3); e != nil {
+		t.Fatal(e)
+	}
+	if e := lib.PurgeNow(ctx, id); e != nil {
+		t.Fatal("purge now failed", e)
+	}
+	var purged bool
+	if e := pool.QueryRow(ctx, `SELECT purged_at IS NOT NULL FROM media WHERE id=$1`, id).Scan(&purged); e != nil || !purged {
+		t.Fatal("purge marker missing", e)
+	}
+	for _, key := range []string{id, variantKey} {
+		if present, _ := store.Exists(ctx, key); present {
+			t.Fatal("object still stored", key)
+		}
+	}
+	if e := lib.PurgeNow(ctx, id); e == nil {
+		t.Fatal("purged Media purged twice")
+	}
+	page, _ = lib.ListDeleted(ctx, 1, 100)
+	for _, m := range page.Items {
+		if m.ID == id {
+			t.Fatal("purged Media still in trash")
+		}
+	}
+}

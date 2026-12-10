@@ -53,8 +53,32 @@ type LibraryPage struct {
 	Items      []Media    `json:"items"`
 	Pagination Pagination `json:"pagination"`
 }
+
+// DeletedMedia is a soft-deleted, not yet purged Media row.
+type DeletedMedia struct {
+	Media
+	DeletedAt      time.Time  `json:"deleted_at"`
+	RetentionUntil *time.Time `json:"retention_until"` // NULL on legacy tombstones: never restorable
+}
+type DeletedPage struct {
+	Items      []DeletedMedia `json:"items"`
+	Pagination Pagination     `json:"pagination"`
+}
+
+// VariantInfo is the safe public shape of a published variant: no backend or key.
+type VariantInfo struct {
+	Variant string `json:"variant"`
+	MIME    string `json:"mime"`
+	Bytes   int64  `json:"bytes"`
+}
 type LibraryRepository interface {
 	ListMedia(context.Context, Filter) ([]Media, int, error)
+	ListDeleted(ctx context.Context, page, perPage int) ([]DeletedMedia, int, error)
+	ListVariants(context.Context, string) ([]VariantInfo, error)
+	// ClaimPurgeNow is ClaimLifecycle for an operator purge: it ignores retention
+	// but keeps the live-Content and running-lease checks. Not eligible: NotFound;
+	// blocked or locked: Conflict.
+	ClaimPurgeNow(context.Context, string) (LifecycleClaim, error)
 	GetMedia(context.Context, string) (Media, error)
 	UpdateMedia(context.Context, string, Patch) (Media, error)
 	SetVisibility(context.Context, string, bool) (Media, error)
@@ -249,28 +273,7 @@ func (s *Library) Purge(ctx context.Context, limit int) (int, error) {
 			continue
 		}
 		if err == nil {
-			for _, object := range claim.Objects() {
-				var store Storage
-				store, err = s.stores.Resolve(object.Backend)
-				if err != nil {
-					break
-				}
-				if err = store.Delete(c, object.Key); err != nil {
-					break
-				}
-				var exists bool
-				exists, err = store.Exists(c, object.Key)
-				if err != nil {
-					break
-				}
-				if exists {
-					err = errors.New("deleted object still present")
-					break
-				}
-			}
-			if err == nil {
-				err = claim.Purge(c)
-			}
+			err = s.purgeClaim(c, claim)
 			_ = claim.Close(context.WithoutCancel(c))
 			if err == nil {
 				done++
@@ -282,4 +285,68 @@ func (s *Library) Purge(ctx context.Context, limit int) (int, error) {
 		cancel()
 	}
 	return done, libraryError(errors.Join(failures...))
+}
+
+// purgeClaim deletes every claimed object, confirms it is gone, then records the purge.
+// Any failure leaves the transaction uncommitted so the tombstone can be retried.
+func (s *Library) purgeClaim(ctx context.Context, claim LifecycleClaim) error {
+	for _, object := range claim.Objects() {
+		store, err := s.stores.Resolve(object.Backend)
+		if err != nil {
+			return err
+		}
+		if err = store.Delete(ctx, object.Key); err != nil {
+			return err
+		}
+		exists, err := store.Exists(ctx, object.Key)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return errors.New("deleted object still present")
+		}
+	}
+	return claim.Purge(ctx)
+}
+
+// PurgeNow permanently removes one tombstone immediately, bypassing retention.
+func (s *Library) PurgeNow(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return Validation()
+	}
+	c, cancel := context.WithTimeout(ctx, OperationTimeout)
+	defer cancel()
+	claim, e := s.repo.ClaimPurgeNow(c, id)
+	if e != nil {
+		return libraryError(e)
+	}
+	e = s.purgeClaim(c, claim)
+	_ = claim.Close(context.WithoutCancel(c))
+	return libraryError(e)
+}
+func (s *Library) ListDeleted(ctx context.Context, page, perPage int) (DeletedPage, error) {
+	if page == 0 {
+		page = 1
+	}
+	if perPage == 0 {
+		perPage = 20
+	}
+	if page < 1 || page > 10000000 || perPage < 1 || perPage > 100 {
+		return DeletedPage{}, Validation()
+	}
+	items, total, e := s.repo.ListDeleted(ctx, page, perPage)
+	if items == nil {
+		items = []DeletedMedia{}
+	}
+	return DeletedPage{items, Pagination{page, perPage, total, (total + perPage - 1) / perPage}}, libraryError(e)
+}
+func (s *Library) Variants(ctx context.Context, id string) ([]VariantInfo, error) {
+	if !ValidID(id) {
+		return nil, Validation()
+	}
+	v, e := s.repo.ListVariants(ctx, id)
+	if v == nil {
+		v = []VariantInfo{}
+	}
+	return v, libraryError(e)
 }

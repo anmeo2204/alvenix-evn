@@ -5,12 +5,14 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang-core/backend/internal/modules/media"
 )
 
 type lifecycleClaim struct {
 	tx      pgx.Tx
 	id      string
+	now     bool // operator purge: retention is ignored
 	objects []media.Media
 }
 
@@ -30,11 +32,14 @@ func (c *lifecycleClaim) Restore(ctx context.Context) (media.Media, error) {
 	return m, c.tx.Commit(ctx)
 }
 func (c *lifecycleClaim) Purge(ctx context.Context) error {
-	tag, e := c.tx.Exec(ctx, `UPDATE media SET purged_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NOT NULL AND purged_at IS NULL AND retention_until<=clock_timestamp()`, c.id)
+	tag, e := c.tx.Exec(ctx, `UPDATE media SET purged_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NOT NULL AND purged_at IS NULL AND ($2 OR retention_until<=clock_timestamp())`, c.id, c.now)
 	if e != nil {
 		return e
 	}
 	if tag.RowsAffected() != 1 {
+		if c.now {
+			return media.Conflict()
+		}
 		return media.ErrUnavailable
 	}
 	return c.tx.Commit(ctx)
@@ -62,6 +67,18 @@ func (r *Repository) DueMedia(ctx context.Context, limit int) ([]string, error) 
 	return ids, rows.Err()
 }
 func (r *Repository) ClaimLifecycle(ctx context.Context, id string, purge bool) (media.LifecycleClaim, error) {
+	return r.claim(ctx, id, purge, false)
+}
+
+// ClaimPurgeNow skips the retention check and reports NotFound/Conflict, not ErrUnavailable.
+func (r *Repository) ClaimPurgeNow(ctx context.Context, id string) (media.LifecycleClaim, error) {
+	return r.claim(ctx, id, true, true)
+}
+func (r *Repository) claim(ctx context.Context, id string, purge, now bool) (media.LifecycleClaim, error) {
+	unavailable := media.ErrUnavailable
+	if now {
+		unavailable = media.Conflict()
+	}
 	tx, e := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if e != nil {
 		return nil, e
@@ -74,23 +91,32 @@ func (r *Repository) ClaimLifecycle(ctx context.Context, id string, purge bool) 
 	var original media.Media
 	// Database time determines eligibility; the lock serializes restore and purge.
 	lock := ` FOR UPDATE`
-	if purge {
+	if now {
+		lock += ` NOWAIT`
+	} else if purge {
 		lock += ` SKIP LOCKED`
 	}
 	e = tx.QueryRow(ctx, `SELECT `+mediaColumns+` FROM media WHERE id=$1`+lock, id).Scan(&original.ID, &original.Name, &original.MIME, &original.Bytes, &original.Checksum, &original.Kind, &original.Visibility, &original.Status, &original.CreatedAt, &original.Backend, &original.Key, &original.FolderID)
 	if errors.Is(e, pgx.ErrNoRows) {
-		if purge {
+		if purge && !now {
 			e = media.ErrUnavailable
 		} else {
 			e = media.NotFound()
 		}
 		return nil, e
 	}
+	var pgErr *pgconn.PgError
+	if now && errors.As(e, &pgErr) && pgErr.Code == "55P03" {
+		e = media.Conflict()
+		return nil, e
+	}
 	if e != nil {
 		return nil, e
 	}
 	var eligible bool
-	if purge {
+	if now {
+		e = tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL AND purged_at IS NULL FROM media WHERE id=$1`, id).Scan(&eligible)
+	} else if purge {
 		e = tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL AND purged_at IS NULL AND retention_until<=clock_timestamp() FROM media WHERE id=$1`, id).Scan(&eligible)
 	} else {
 		e = tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL AND purged_at IS NULL AND retention_until>clock_timestamp() FROM media WHERE id=$1`, id).Scan(&eligible)
@@ -100,7 +126,9 @@ func (r *Repository) ClaimLifecycle(ctx context.Context, id string, purge bool) 
 	}
 	if !eligible {
 		e = media.Conflict()
-		if purge {
+		if now {
+			e = media.NotFound()
+		} else if purge {
 			e = media.ErrUnavailable
 		}
 		return nil, e
@@ -114,7 +142,7 @@ func (r *Repository) ClaimLifecycle(ctx context.Context, id string, purge bool) 
 			return nil, e
 		}
 		if blocked {
-			e = media.ErrUnavailable
+			e = unavailable
 			return nil, e
 		}
 		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM media_jobs WHERE media_id=$1 AND status='running' AND lease_until>clock_timestamp())`, id).Scan(&blocked)
@@ -122,11 +150,11 @@ func (r *Repository) ClaimLifecycle(ctx context.Context, id string, purge bool) 
 			return nil, e
 		}
 		if blocked {
-			e = media.ErrUnavailable
+			e = unavailable
 			return nil, e
 		}
 	}
-	c := &lifecycleClaim{tx: tx, id: id, objects: []media.Media{original}}
+	c := &lifecycleClaim{tx: tx, id: id, now: now, objects: []media.Media{original}}
 	if original.Kind == "image" && original.Status == "ready" || purge {
 		rows, queryErr := tx.Query(ctx, `SELECT storage_backend,storage_key,bytes,checksum FROM media_variants WHERE media_id=$1 ORDER BY variant_key`, id)
 		if queryErr != nil {

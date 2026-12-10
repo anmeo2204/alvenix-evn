@@ -14,6 +14,16 @@ type lifecycleRepo struct {
 	LibraryRepository
 	claim *testLifecycleClaim
 	ids   []string
+	err   error
+	now   int
+}
+
+func (r *lifecycleRepo) ClaimPurgeNow(context.Context, string) (LifecycleClaim, error) {
+	r.now++
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.claim, nil
 }
 
 func (r *lifecycleRepo) ClaimLifecycle(context.Context, string, bool) (LifecycleClaim, error) {
@@ -118,5 +128,42 @@ func TestReconciliationDetectsDivergenceAndRetriesOrphans(t *testing.T) {
 	store.deleteErr = nil
 	if n, e := ReconcileVariants(context.Background(), orphanRepo{[]VariantObject{{Backend: "old", Key: "orphan"}}}, registry, 10); n != 1 || e != nil {
 		t.Fatal(n, e)
+	}
+}
+
+func TestPurgeNowDeletesObjectsThenPurges(t *testing.T) {
+	claim := &testLifecycleClaim{objects: []Media{{Backend: "old", Key: "original"}, {Backend: "old", Key: "variant"}}}
+	store := &lifecycleStore{objects: map[string]string{"original": "hello", "variant": "image"}, deleteErr: errors.New("storage failure")}
+	repo := &lifecycleRepo{claim: claim}
+	lib := NewLibrary(repo, Registry{"old": store})
+	if e := lib.PurgeNow(context.Background(), "bad"); e == nil || repo.now != 0 {
+		t.Fatal("invalid id accepted", e)
+	}
+	if e := lib.PurgeNow(context.Background(), libraryID); e == nil || claim.purged {
+		t.Fatal("purged despite storage failure", e)
+	}
+	store.deleteErr = nil
+	if e := lib.PurgeNow(context.Background(), libraryID); e != nil || !claim.purged || len(store.deleted) != 2 {
+		t.Fatal(e, store.deleted)
+	}
+}
+
+func TestPurgeNowPropagatesClaimErrors(t *testing.T) {
+	for _, want := range []error{NotFound(), Conflict()} {
+		claim := &testLifecycleClaim{}
+		lib := NewLibrary(&lifecycleRepo{claim: claim, err: want}, nil)
+		if e := lib.PurgeNow(context.Background(), libraryID); !errors.Is(e, want) || claim.purged {
+			t.Fatal(e)
+		}
+	}
+}
+
+func TestPurgeNowDoesNotChangeWorkerClaim(t *testing.T) {
+	// The worker path must keep using ClaimLifecycle (retention enforced there).
+	claim := &testLifecycleClaim{objects: []Media{{Backend: "old", Key: "original"}}}
+	store := &lifecycleStore{objects: map[string]string{"original": "x"}}
+	repo := &lifecycleRepo{claim: claim, ids: []string{libraryID}}
+	if n, e := NewLibrary(repo, Registry{"old": store}).Purge(context.Background(), 1); n != 1 || e != nil || repo.now != 0 {
+		t.Fatal(n, e, repo.now)
 	}
 }

@@ -83,6 +83,7 @@ func TestIntentRepositoryIntegration(t *testing.T) {
 	}
 	t.Run("image worker", func(t *testing.T) { imageWorkerIntegration(t, ctx, pool) })
 	t.Run("lifecycle", func(t *testing.T) { lifecycleIntegration(t, ctx, pool) })
+	t.Run("purge now", func(t *testing.T) { purgeNowIntegration(t, ctx, pool) })
 	repo := New(pool)
 	id := "00000000-0000-4000-8000-000000000001"
 	in := media.Intent{ID: id, Backend: "local", Key: id, Name: "x.txt", State: "pending", Deadline: time.Now().Add(-time.Hour)}

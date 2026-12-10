@@ -186,3 +186,51 @@ func (r *Repository) DeleteMedia(ctx context.Context, id string) error {
 	}
 	return tx.Commit(ctx)
 }
+
+const deletedFilter = ` FROM media WHERE deleted_at IS NOT NULL AND purged_at IS NULL`
+
+func (r *Repository) ListDeleted(ctx context.Context, page, perPage int) ([]media.DeletedMedia, int, error) {
+	var total int
+	if e := r.pool.QueryRow(ctx, `SELECT count(*)`+deletedFilter).Scan(&total); e != nil {
+		return nil, 0, e
+	}
+	rows, e := r.pool.Query(ctx, `SELECT `+mediaColumns+`,deleted_at,retention_until`+deletedFilter+` ORDER BY deleted_at DESC,id LIMIT $1 OFFSET $2`, perPage, (page-1)*perPage)
+	if e != nil {
+		return nil, 0, e
+	}
+	defer rows.Close()
+	items := []media.DeletedMedia{}
+	for rows.Next() {
+		var m media.DeletedMedia
+		if e = rows.Scan(&m.ID, &m.Name, &m.MIME, &m.Bytes, &m.Checksum, &m.Kind, &m.Visibility, &m.Status, &m.CreatedAt, &m.Backend, &m.Key, &m.FolderID, &m.DeletedAt, &m.RetentionUntil); e != nil {
+			return nil, 0, e
+		}
+		items = append(items, m)
+	}
+	return items, total, rows.Err()
+}
+
+// ListVariants returns safe metadata only; storage backend, key and checksum stay out.
+func (r *Repository) ListVariants(ctx context.Context, id string) ([]media.VariantInfo, error) {
+	var live bool
+	if e := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM media WHERE id=$1 AND deleted_at IS NULL)`, id).Scan(&live); e != nil {
+		return nil, dbError(e)
+	}
+	if !live {
+		return nil, media.NotFound()
+	}
+	rows, e := r.pool.Query(ctx, `SELECT v.variant_key,v.verified_mime,v.bytes FROM media_variants v JOIN media m ON m.id=v.media_id WHERE m.id=$1 AND m.deleted_at IS NULL AND m.status='ready' ORDER BY v.variant_key`, id)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	items := []media.VariantInfo{}
+	for rows.Next() {
+		var v media.VariantInfo
+		if e = rows.Scan(&v.Variant, &v.MIME, &v.Bytes); e != nil {
+			return nil, e
+		}
+		items = append(items, v)
+	}
+	return items, rows.Err()
+}

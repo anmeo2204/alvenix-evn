@@ -43,6 +43,9 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `categories.manage` | Create, update and delete categories | POST `/categories`, PATCH và DELETE `/categories/:id` |
 | `tags.read` | Read tags | GET `/tags`, GET `/tags/:id` |
 | `tags.manage` | Create, update and delete tags | POST `/tags`, PATCH và DELETE `/tags/:id` |
+| `media.read` | Read media | GET `/media`, GET `/media/:id`, GET `/media/:id/file`, GET `/media/:id/variants`, GET `/media/:id/variants/:variant` |
+| `media.delete` | Delete media | DELETE `/media/:id` (xóa mềm), DELETE `/media/:id/purge` (xóa vĩnh viễn, bỏ qua thời hạn lưu) |
+| `media.restore` | Restore media | POST `/media/:id/restore`, GET `/media/deleted` |
 
 Route liên kết của Taxonomy dùng permission của Content, không có permission riêng: GET `/contents/:id/categories` và `/contents/:id/tags` đòi `content.read`; PUT hai route đó đòi `content.update`. Chi tiết ở [Taxonomy](taxonomy.md).
 

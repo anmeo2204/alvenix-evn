@@ -124,6 +124,16 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 		{"unpublish allowed", "POST", "/media/" + testID + "/unpublish", true, true, rbac.MediaPublish, 200},
 		{"restore requires restore", "POST", "/media/" + testID + "/restore", true, true, rbac.MediaUpdate, 403},
 		{"restore csrf", "POST", "/media/" + testID + "/restore", true, false, rbac.MediaRestore, 403},
+		{"deleted needs restore", "GET", "/media/deleted", true, true, rbac.MediaRead, 403},
+		{"deleted anonymous", "GET", "/media/deleted", false, true, rbac.MediaRestore, 401},
+		{"deleted allowed", "GET", "/media/deleted", true, true, rbac.MediaRestore, 200},
+		{"purge anonymous", "DELETE", "/media/" + testID + "/purge", false, true, rbac.MediaDelete, 401},
+		{"purge csrf", "DELETE", "/media/" + testID + "/purge", true, false, rbac.MediaDelete, 403},
+		{"purge restore-only denied", "DELETE", "/media/" + testID + "/purge", true, true, rbac.MediaRestore, 403},
+		{"purge allowed", "DELETE", "/media/" + testID + "/purge", true, true, rbac.MediaDelete, 204},
+		{"variants needs read", "GET", "/media/" + testID + "/variants", true, true, rbac.MediaUpdate, 403},
+		{"variants anonymous", "GET", "/media/" + testID + "/variants", false, true, rbac.MediaRead, 401},
+		{"variants allowed", "GET", "/media/" + testID + "/variants", true, true, rbac.MediaRead, 200},
 		{"restore allowed", "POST", "/media/" + testID + "/restore", true, true, rbac.MediaRestore, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -254,5 +264,64 @@ func TestRestoreMediaResponses(t *testing.T) {
 		if tc.want != 200 && !strings.Contains(w.Body.String(), `"error"`) {
 			t.Fatal(w.Body.String())
 		}
+	}
+}
+
+func (f *fakeLibrary) ListDeleted(context.Context, int, int) ([]media.DeletedMedia, int, error) {
+	f.calls++
+	return []media.DeletedMedia{{Media: media.Media{ID: testID, Backend: "secret-backend", Key: "secret-key"}}}, 1, nil
+}
+func (f *fakeLibrary) ListVariants(context.Context, string) ([]media.VariantInfo, error) {
+	f.calls++
+	return []media.VariantInfo{{Variant: "webp-v1", MIME: "image/webp", Bytes: 3}}, f.err
+}
+func (f *fakeLibrary) ClaimPurgeNow(context.Context, string) (media.LifecycleClaim, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return fakeLifecycleClaim{m: f.m}, nil
+}
+func TestPurgeAndDeletedAndVariantsResponses(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{nil, 204}, {media.NotFound(), 404}, {media.Conflict(), 409}} {
+		f := &fakeLibrary{err: tc.err}
+		h := New(nil, nil, nil, nil).WithLibrary(media.NewLibrary(f, nil))
+		router := gin.New()
+		router.Use(httpapi.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		router.DELETE("/media/:id/purge", noStore, h.purgeMedia)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("DELETE", "/media/"+testID+"/purge", nil))
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" || f.calls != 1 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	}
+	f := &fakeLibrary{}
+	h := New(nil, nil, nil, nil).WithLibrary(media.NewLibrary(f, nil))
+	router := gin.New()
+	router.Use(httpapi.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	router.GET("/media/deleted", h.listDeleted)
+	router.GET("/media/:id/variants", h.listVariants)
+	router.DELETE("/media/:id/purge", h.purgeMedia)
+	for path, want := range map[string]string{"/media/deleted?page=2": `"deleted_at"`, "/media/" + testID + "/variants": `"variant":"webp-v1"`} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "secret") {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	for _, path := range []string{"/media/deleted?page=0", "/media/deleted?per_page=101", "/media/bad/variants"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 400 {
+			t.Fatalf("%s %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("DELETE", "/media/bad/purge", nil))
+	if w.Code != 400 {
+		t.Fatal(w.Code)
 	}
 }
