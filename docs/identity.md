@@ -36,6 +36,8 @@ Email được trim và lowercase trước khi lưu hay so khớp. Chỉ nhận 
 
 Password không normalize và không cắt bớt: tối thiểu 8 ký tự Unicode, tối đa 128 byte UTF-8. Hash Argon2id: 19 MiB, `t=2`, `p=1`, salt ngẫu nhiên 16 byte, key 32 byte. Chuỗi PHC lưu version và tham số để verify. Rehash khi đăng nhập: sau khi login thành công của user active mà hash có tham số (m, t, p) hoặc độ dài key khác hằng hiện hành (`identity.NeedsRehash`), service hash lại password và ghi bằng `UPDATE users SET password_hash=new WHERE id=$1 AND password_hash=old`, nên đổi password đồng thời thắng. Không đổi `auth_generation`, không thu hồi session. Lỗi hash hoặc ghi chỉ log `warn` cố định `password hash upgrade failed`, login vẫn thành công. Việc này dùng chính hash slot của lượt login (tối đa 4 lượt Argon2). Sai password, user inactive và hash hỏng không bao giờ rehash.
 
+Rủi ro đã chấp nhận: ngưỡng 8 ký tự được chọn để người dùng dễ nhớ. Hệ thống không kiểm tra password phổ biến hoặc đã bị lộ (ví dụ `12345678`), nên các password này vẫn được nhận. Rate limit login (mục dưới) chỉ làm chậm dò online, không bảo vệ khi hash bị lộ. Trước khi lên production, xem lại quyết định này; hướng đã cân nhắc là kiểm tra Pwned Passwords theo k-anonymity khi tạo và đặt lại password.
+
 Email không tồn tại, sai password và user inactive đều trả cùng 401. Nhánh không tồn tại vẫn chạy verify hash giả để giảm lệch thời gian. Mỗi service chờ tối đa 4 lượt Argon2 cùng lúc, theo request context. Không cam kết mọi request có thời gian cố định. Lỗi database là 500, không đổi thành 401.
 
 ## Rate limit login

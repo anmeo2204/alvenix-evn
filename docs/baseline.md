@@ -66,6 +66,7 @@ Quy tắc mở rộng cho consumer:
 ## Việc cố ý chưa làm
 
 - Chưa có đăng ký công khai và quên mật khẩu.
+- Chưa kiểm tra password phổ biến hoặc đã bị lộ; ngưỡng tối thiểu 8 ký tự là rủi ro đã chấp nhận, xem lại trước production ([Identity](identity.md)).
 - Cố ý để sau, không thuộc starter: search FTS, approval workflow, email/notification, multi-tenant, audit module đầy đủ.
 - Admin chưa có rich-text và drag-drop; các màn content, taxonomy, media chỉ là bản tham chiếu, không phải UX CMS đầy đủ.
 - Menu profile ở header bật; user card sidebar vẫn tắt (nếu còn trong shell).
