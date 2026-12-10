@@ -406,7 +406,9 @@ func TestSQLInjectionStrings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := service.Get(ctx, created.ID); err != nil || got.Title != evil || got.Body != evil {
+	// Body is sanitized HTML, so the quote is stored entity-escaped; the text is otherwise intact.
+	evilBody := "x&#39;); DROP TABLE contents; --"
+	if got, err := service.Get(ctx, created.ID); err != nil || got.Title != evil || got.Body != evilBody {
 		t.Fatalf("stored value changed: %+v %v", got, err)
 	}
 	var appErr *apperror.Error
