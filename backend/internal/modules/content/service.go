@@ -60,7 +60,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Content, error) {
 	if len(fields) > 0 {
 		return Content{}, invalid(fields)
 	}
-	created, err := s.repo.Create(ctx, Content{Title: title, Slug: in.Slug, Body: in.Body, Status: StatusDraft})
+	created, err := s.repo.Create(ctx, Content{Title: title, Slug: in.Slug, Body: sanitizeBody(in.Body), Status: StatusDraft})
 	if err != nil {
 		return Content{}, translate("create content", err)
 	}
@@ -93,7 +93,8 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Conten
 	}
 	if in.Body != nil {
 		fields = appendField(fields, "body", checkBody(*in.Body))
-		params.Body = in.Body
+		body := sanitizeBody(*in.Body)
+		params.Body = &body
 	}
 	if in.Status != nil {
 		fields = appendField(fields, "status", checkStatus(*in.Status))
