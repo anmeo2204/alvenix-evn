@@ -1,9 +1,9 @@
 {
     "name": "cms-frontend",
     "private": true,
-    "version": "1.0.0",
+    "version": "0.1.0",
     "type": "module",
-    "description": "CMS frontend base \u2014 extracted from the Lumi (lumi-fe-core) template shell.",
+    "description": "CMS frontend base — extracted from the Lumi (lumi-fe-core) template shell.",
     "scripts": {
         "dev": "vite",
         "build": "tsc -b && vite build",

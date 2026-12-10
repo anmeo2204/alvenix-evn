@@ -14,5 +14,5 @@ export const brand = {
     /** Short descriptor appended to the document title. */
     tagline: 'Admin',
     /** Release version — shown in the footer. */
-    version: '1.0.0',
+    version: '0.1.0',
 } as const
