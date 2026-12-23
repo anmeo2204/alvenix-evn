@@ -220,3 +220,99 @@ it.each(['json', 'upload', 'binary'] as const)(
         expect(fetchMock).toHaveBeenCalledTimes(2)
     },
 )
+
+describe('apiUpload progress', () => {
+    class FakeXhr {
+        static last: FakeXhr
+        upload: {onprogress?: (e: {lengthComputable: boolean; loaded: number; total: number}) => void} = {}
+        onload?: () => void
+        onerror?: () => void
+        onabort?: () => void
+        status = 201
+        responseText = '{"data":{"id":1}}'
+        headers = new Headers()
+        method = ''
+        url = ''
+        body: unknown
+        aborted = false
+        constructor() {
+            FakeXhr.last = this
+        }
+        open(method: string, url: string) {
+            this.method = method
+            this.url = url
+        }
+        setRequestHeader(name: string, value: string) {
+            this.headers.set(name, value)
+        }
+        getAllResponseHeaders() {
+            return 'Retry-After: 7\r\nContent-Type: application/json'
+        }
+        send(body: unknown) {
+            this.body = body
+        }
+        abort() {
+            this.aborted = true
+            this.onabort?.()
+        }
+    }
+    const setup = () => {
+        const fetchMock = vi.fn()
+        vi.stubGlobal('fetch', fetchMock)
+        vi.stubGlobal('XMLHttpRequest', FakeXhr)
+        return fetchMock
+    }
+
+    it('reports sent bytes, keeps CSRF and decodes the envelope, without using fetch', async () => {
+        const fetchMock = setup()
+        setCsrfToken('tok')
+        const seen: number[][] = []
+        const pending = apiUpload<{id: number}>('/files', file(), {
+            expectedStatus: 201,
+            onProgress: (loaded, total) => seen.push([loaded, total]),
+        })
+        const xhr = FakeXhr.last
+        xhr.upload.onprogress?.({lengthComputable: true, loaded: 1, total: 3})
+        xhr.upload.onprogress?.({lengthComputable: false, loaded: 2, total: 0})
+        xhr.upload.onprogress?.({lengthComputable: true, loaded: 3, total: 3})
+        xhr.onload?.()
+        expect(await pending).toEqual({id: 1})
+        expect(seen).toEqual([
+            [1, 3],
+            [3, 3],
+        ])
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(xhr.method).toBe('POST')
+        expect(xhr.url).toBe('/api/v1/files')
+        expect(xhr.headers.get('X-CSRF-Token')).toBe('tok')
+        expect(xhr.headers.get('Accept')).toBe('application/json')
+        expect(xhr.headers.has('Content-Type')).toBe(false)
+        expect((xhr.body as FormData).get('file')).toBeInstanceOf(File)
+    })
+    it('keeps error decoding, status check and network errors', async () => {
+        setup()
+        const failed = apiUpload('/files', file(), {onProgress: () => {}})
+        FakeXhr.last.status = 400
+        FakeXhr.last.responseText = '{"error":{"code":"VALIDATION_ERROR","message":"Too big"}}'
+        FakeXhr.last.onload?.()
+        await expect(failed).rejects.toMatchObject({status: 400, message: 'Too big', retryAfter: 7})
+        const wrong = apiUpload('/files', file(), {expectedStatus: 201, onProgress: () => {}})
+        FakeXhr.last.status = 200
+        FakeXhr.last.onload?.()
+        await expect(wrong).rejects.toMatchObject({code: 'INVALID_RESPONSE'})
+        const offline = apiUpload('/files', file(), {onProgress: () => {}})
+        FakeXhr.last.onerror?.()
+        await expect(offline).rejects.toMatchObject({code: 'NETWORK_ERROR'})
+    })
+    it('aborts through the signal', async () => {
+        setup()
+        const controller = new AbortController()
+        const pending = apiUpload('/files', file(), {signal: controller.signal, onProgress: () => {}})
+        controller.abort()
+        await expect(pending).rejects.toMatchObject({name: 'AbortError'})
+        expect(FakeXhr.last.aborted).toBe(true)
+        await expect(
+            apiUpload('/files', file(), {signal: controller.signal, onProgress: () => {}}),
+        ).rejects.toMatchObject({name: 'AbortError'})
+    })
+})

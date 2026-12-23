@@ -58,7 +58,7 @@ jobs:
       - name: Build all CLIs
         run: |
           out_dir=$(mktemp -d)
-          for cmd in api create-user cleanup-sessions rbac-bootstrap db-seed; do
+          for cmd in api create-user cleanup-sessions rbac-bootstrap db-seed recover-media; do
             go build -o "$out_dir/$cmd" "./cmd/$cmd"
           done
           rm -rf "$out_dir"

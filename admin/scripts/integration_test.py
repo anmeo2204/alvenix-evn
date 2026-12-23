@@ -364,7 +364,8 @@ class ChromiumTests(unittest.TestCase):
 
 class PhaseTests(unittest.TestCase):
     def cases(self):
-        return {('session', 'real-chromium'): {'file': 'session.spec.ts'},
+        return {('catalog', 'real-chromium'): {'file': 'catalog.spec.ts'},
+                ('session', 'real-chromium'): {'file': 'session.spec.ts'},
                 ('users1', 'real-chromium'): {'file': 'users.spec.ts'},
                 ('users2', 'real-chromium'): {'file': 'users.spec.ts'},
                 ('roles', 'real-chromium'): {'file': 'roles.spec.ts'}}
@@ -376,7 +377,7 @@ class PhaseTests(unittest.TestCase):
     def test_partition_is_exact_disjoint_nonempty_and_keeps_all_configured_cases(self):
         with contextlib.redirect_stdout(io.StringIO()):
             phases = integration.partition_cases(self.cases())
-        self.assertEqual([(name, len(cases)) for name, _, cases in phases], [('session-users', 3), ('roles', 1)])
+        self.assertEqual([(name, len(cases)) for name, _, cases in phases], [('session-users', 4), ('roles', 1)])
         self.assertEqual(set().union(*(set(cases) for _, _, cases in phases)), set(self.cases()))
         self.assertFalse(set(phases[0][2]) & set(phases[1][2]))
 
@@ -395,7 +396,7 @@ class PhaseTests(unittest.TestCase):
         report = self.report(results=False)
         report['suites'][0]['specs'] += [
             {'id': name, 'file': name + '.spec.ts', 'tests': [{'projectId': 'real-chromium', 'results': []}]}
-            for name in ('session', 'users')]
+            for name in ('catalog', 'session', 'users')]
         with patch.object(integration, 'run', return_value=json.dumps(report)) as run, contextlib.redirect_stdout(io.StringIO()):
             phases = integration.discover_phases()
         args = run.call_args.args[0]
@@ -429,7 +430,7 @@ class PhaseTests(unittest.TestCase):
 
     def main_run(self, first=None, second=None):
         events = []
-        results = [first or dict(tests=3, passed=3, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True),
+        results = [first or dict(tests=4, passed=4, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True),
                    second or dict(tests=1, passed=1, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True)]
         def phase(name, _files, _cases):
             events.extend([name + ':preflight', name + ':run', name + ':stop', name + ':cleanup'])
@@ -446,12 +447,12 @@ class PhaseTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(events, ['session-users:preflight', 'session-users:run', 'session-users:stop', 'session-users:cleanup',
                                   'roles:preflight', 'roles:run', 'roles:stop', 'roles:cleanup'])
-        self.assertIn('Aggregate: tests=4 passed=4 failed=0 skipped=0 unexecuted=0 unobserved=0 errors=0 exit=0 cleanup=PASS', output)
+        self.assertIn('Aggregate: tests=5 passed=5 failed=0 skipped=0 unexecuted=0 unobserved=0 errors=0 exit=0 cleanup=PASS', output)
 
     def test_first_failure_skip_zero_and_cleanup_stop_later_phase_and_survive_aggregation(self):
-        for change in ({'exit': 7, 'passed': 2, 'failed': 1}, {'passed': 2, 'skipped': 1},
-                       {'passed': 0, 'tests': 0}, {'cleanup': False}, {'passed': 2, 'unexecuted': 1}):
-            first = dict(tests=3, passed=3, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True)
+        for change in ({'exit': 7, 'passed': 3, 'failed': 1}, {'passed': 3, 'skipped': 1},
+                       {'passed': 0, 'tests': 0}, {'cleanup': False}, {'passed': 3, 'unexecuted': 1}):
+            first = dict(tests=4, passed=4, failed=0, skipped=0, unexecuted=0, exit=0, cleanup=True)
             first.update(change)
             code, output, events = self.main_run(first=first)
             self.assertNotEqual(code, 0)
@@ -464,7 +465,7 @@ class PhaseTests(unittest.TestCase):
         code, output, events = self.main_run(second=second)
         self.assertEqual(code, 7)
         self.assertEqual(len(events), 8)
-        self.assertIn('passed=3 failed=1', output)
+        self.assertIn('passed=4 failed=1', output)
         self.assertIn('exit=7 cleanup=FAIL', output)
 
     def test_discovery_failure_starts_no_stack(self):

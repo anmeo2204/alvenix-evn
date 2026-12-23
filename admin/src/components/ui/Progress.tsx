@@ -31,6 +31,8 @@ export interface ProgressProps {
     loop?: boolean
     /** Start offset (seconds) for `loop` — phase-shifts sibling bars so they don't cycle in lockstep. */
     loopDelay?: number
+    /** Accessible name of the progressbar. */
+    label?: string
     className?: string
 }
 
@@ -51,6 +53,7 @@ export function Progress({
     animateOnView = true,
     loop,
     loopDelay = 0,
+    label,
     className,
 }: ProgressProps) {
     const reduce = useReducedMotion()
@@ -78,6 +81,7 @@ export function Progress({
         <div className={cn('flex items-center gap-3', className)}>
             <div
                 role="progressbar"
+                aria-label={label}
                 aria-valuenow={indeterminate ? undefined : pct}
                 aria-valuemin={0}
                 aria-valuemax={100}

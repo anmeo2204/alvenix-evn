@@ -110,12 +110,45 @@ export function classifyForbidden(error: ApiError): 'csrf' | 'origin' | 'permiss
     return error.message === 'Forbidden' ? 'permission' : null
 }
 
-export type UploadOptions = Omit<RequestOptions, 'body'>
+export type UploadOptions = Omit<RequestOptions, 'body'> & {
+    /** Bytes sent so far. Providing it switches the transport to XMLHttpRequest, the only API that reports upload progress. */
+    onProgress?: (loaded: number, total: number) => void
+}
+
+/** XHR transport for uploads with progress; resolves a `Response` so the shared decoding below is unchanged. */
+function xhrSend(
+    url: string,
+    init: {method: string; headers: Headers; body: XMLHttpRequestBodyInit | undefined; signal?: AbortSignal},
+    onProgress: (loaded: number, total: number) => void,
+): Promise<Response> {
+    return new Promise((resolve, reject) => {
+        const {signal} = init
+        if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
+        const xhr = new XMLHttpRequest()
+        xhr.open(init.method, url)
+        xhr.withCredentials = false // same-origin requests always send cookies; matches `credentials: 'same-origin'`
+        init.headers.forEach((value, name) => xhr.setRequestHeader(name, value))
+        xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total)
+        xhr.onload = () => {
+            const headers = new Headers()
+            for (const line of xhr.getAllResponseHeaders().trim().split(/\r?\n/)) {
+                const i = line.indexOf(':')
+                if (i > 0) headers.append(line.slice(0, i).trim(), line.slice(i + 1).trim())
+            }
+            const empty = [101, 204, 205, 304].includes(xhr.status)
+            resolve(new Response(empty ? null : xhr.responseText, {status: xhr.status, headers}))
+        }
+        xhr.onerror = () => reject(new TypeError('Network error'))
+        xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
+        signal?.addEventListener('abort', () => xhr.abort(), {once: true})
+        xhr.send(init.body)
+    })
+}
 
 /** One dispatch, with shared HTTP decoding and no refresh, replay or navigation. */
 async function dispatch<T>(
     path: string,
-    options: RequestOptions,
+    options: UploadOptions & Pick<RequestOptions, 'body'>,
     mode: 'json' | 'upload' | 'binary',
     file?: File,
 ): Promise<T> {
@@ -144,13 +177,26 @@ async function dispatch<T>(
     let response: Response
     let text: string
     try {
-        response = await fetch(`${API_BASE}${path}`, {
-            method,
-            headers: requestHeaders,
-            body: requestBody,
-            credentials: 'same-origin',
-            signal,
-        })
+        const url = `${API_BASE}${path}`
+        response =
+            mode === 'upload' && options.onProgress
+                ? await xhrSend(
+                      url,
+                      {
+                          method,
+                          headers: requestHeaders,
+                          body: requestBody as XMLHttpRequestBodyInit | undefined,
+                          signal,
+                      },
+                      options.onProgress,
+                  )
+                : await fetch(url, {
+                      method,
+                      headers: requestHeaders,
+                      body: requestBody,
+                      credentials: 'same-origin',
+                      signal,
+                  })
         if (
             response.ok &&
             mode === 'binary' &&

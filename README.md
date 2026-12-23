@@ -768,7 +768,7 @@ Hai route đọc không cần session hay CSRF, tách khỏi Admin API: `GET /ap
 ## Taxonomy
 
 Module `internal/modules/taxonomy` quản lý category (cây cha-con), tag và liên kết giữa chúng
-với content: mười lăm route dưới `/api/v1` (`/categories` và `/categories/tree`, `/tags`,
+với content: mười sáu route dưới `/api/v1` (`/categories` và `/categories/tree`, `/tags`,
 `/contents/:id/categories` và `/contents/:id/tags`), bốn bảng ở migration
 `20261118000100_taxonomy.sql`, và bộ lọc `category_id`/`tag_id` của `GET /contents`. Mỗi route đòi một
 permission (`categories.read|manage`, `tags.read|manage`, và `content.read|update` cho liên kết).
@@ -793,8 +793,8 @@ Workflow `.github/workflows/backend.yml` chạy khi push, pull request và chạ
 Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm riêng với
 database `golang_core_test`, không cần secrets hoặc database bên ngoài.
 Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
-với integration test được bật, rồi build năm binary (`api`, `create-user`, `cleanup-sessions`,
-`rbac-bootstrap`, `db-seed`) và chạy smoke test. `recover-media` chưa nằm trong CI và smoke.
+với integration test được bật, rồi build sáu binary (`api`, `create-user`, `cleanup-sessions`,
+`rbac-bootstrap`, `db-seed`, `recover-media`) và chạy smoke test (`smoke.py` chưa chạy `recover-media`).
 Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
 [PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
 

@@ -96,6 +96,24 @@ describe('ContentList', () => {
 })
 
 describe('ContentNew', () => {
+    it('auto-fills slug, keeps a manual slug, and follows again once cleared', async () => {
+        renderApp(<ContentNew />, {
+            permissions: ['content.create'],
+            route: '/contents/new',
+            pattern: '/contents/new',
+            handler: () => undefined,
+        })
+        const title = await screen.findByLabelText('Title')
+        const slug = screen.getByLabelText('Slug') as HTMLInputElement
+        fireEvent.change(title, {target: {value: 'Bài viết Đẹp'}})
+        expect(slug.value).toBe('bai-viet-dep')
+        fireEvent.change(slug, {target: {value: 'mine'}})
+        fireEvent.change(title, {target: {value: 'Khác'}})
+        expect(slug.value).toBe('mine')
+        fireEvent.change(slug, {target: {value: ''}})
+        fireEvent.change(title, {target: {value: 'Khác nữa'}})
+        expect(slug.value).toBe('khac-nua')
+    })
     it('creates with CSRF and navigates to the detail route', async () => {
         const {writes} = renderApp(<ContentNew />, {
             permissions: ['content.create'],

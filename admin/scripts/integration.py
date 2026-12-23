@@ -93,7 +93,7 @@ def probe_port(number):
 
 # Explicit phase assignment: new configured specs require a reviewed assignment.
 PHASE_FILES = (
-    ('session-users', ('session.spec.ts', 'users.spec.ts')),
+    ('session-users', ('catalog.spec.ts', 'session.spec.ts', 'users.spec.ts')),
     ('roles', ('roles.spec.ts',)),
 )
 

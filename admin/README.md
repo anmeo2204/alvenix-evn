@@ -365,3 +365,7 @@ Real Chromium artifacts stay disabled; cleanup stops owned processes before sche
 Fast tests stub all Python harness side effects. Final QA must run the fixture and real suites
 sequentially with Backend database regressions and retain sanitized counts/cleanup evidence.
 Acceptance criteria and cleanup: mục [A02.3](#a023-live-permission-authority) ở trên; tier test ở [docs/testing.md](../docs/testing.md).
+
+## Tự sinh slug
+
+Form tạo Content, Tag, Category tự sinh Slug từ Title/Name (`src/lib/slug.ts`): chữ thường, bỏ dấu tiếng Việt, `đ` thành `d`, ký tự lạ thành `-`, tối đa 255. Sửa tay Slug thì không bị ghi đè; xóa sạch thì tự theo lại. Form sửa không tự đổi Slug.

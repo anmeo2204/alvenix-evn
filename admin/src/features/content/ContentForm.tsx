@@ -1,4 +1,5 @@
 import {lazy, Suspense, useCallback, useState, type FormEvent} from 'react'
+import {useSlug} from '@/lib/slug'
 import {useNavigate, useParams} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
 import {Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Skeleton} from '@/components/ui'
@@ -130,7 +131,7 @@ function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content:
     const can = usePermission()
     const navigate = useNavigate()
     const [title, setTitle] = useState(content?.title ?? '')
-    const [slug, setSlug] = useState(content?.slug ?? '')
+    const {slug, onName, onSlug} = useSlug(content?.slug)
     const [body, setBody] = useState(content?.body ?? '')
     const [error, setError] = useState<unknown>()
     const [pending, setPending] = useState(false)
@@ -158,7 +159,10 @@ function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content:
                     required
                     disabled={!editable}
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                        setTitle(e.target.value)
+                        onName(e.target.value)
+                    }}
                 />
             </Field>
             <Field label={t('slug')} htmlFor="content-slug">
@@ -167,7 +171,7 @@ function ContentForm({content, onSaved}: {content?: Content; onSaved?: (content:
                     required
                     disabled={!editable}
                     value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
+                    onChange={(e) => onSlug(e.target.value)}
                 />
             </Field>
             <Field label={t('body')}>

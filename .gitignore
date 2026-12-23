@@ -9,9 +9,12 @@
 /backend/tmp/
 coverage.out
 
-# Frontend
-/frontend/node_modules/
-/frontend/dist/
+# Admin
+/admin/node_modules/
+/admin/dist/
+
+# Local code graph
+graphify-out/
 
 # macOS
 .DS_Store
