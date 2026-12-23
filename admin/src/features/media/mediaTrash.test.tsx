@@ -25,6 +25,11 @@ const page = (items: DeletedMedia[], p = 1, pages = 1) =>
 const admin: Permission[] = ['media.read', 'media.restore', 'media.delete']
 const trash = (handler: Handler, permissions: Permission[] = admin) =>
     renderApp(<MediaTrash />, {permissions, handler})
+/** Opens the card's "..." menu and returns the named item. */
+async function menuItem(item: string, owner = 'old.png') {
+    fireEvent.click(await screen.findByRole('button', {name: `Actions ${owner}`}))
+    return screen.findByRole('menuitem', {name: `${item} ${owner}`})
+}
 const isList = (path: string) => path.startsWith('/media/deleted')
 
 describe('permission gating', () => {
@@ -34,7 +39,7 @@ describe('permission gating', () => {
                 ? json({items: [], pagination: {page: 1, per_page: 20, total: 0, total_pages: 1}})
                 : undefined
         renderApp(<MediaLibrary />, {permissions: ['media.read'], handler})
-        expect(await screen.findByText('No media found.')).toBeTruthy()
+        expect(await screen.findByText('No files yet.')).toBeTruthy()
         expect(screen.queryByText('Trash')).toBeNull()
         cleanup()
         renderApp(<MediaLibrary />, {permissions: admin, handler})
@@ -47,8 +52,8 @@ describe('permission gating', () => {
     })
     it('shows Delete permanently only with media.delete', async () => {
         trash((path) => (isList(path) ? page([del()]) : undefined), ['media.read', 'media.restore'])
-        expect(await screen.findByRole('button', {name: 'Restore old.png'})).toBeTruthy()
-        expect(screen.queryByRole('button', {name: /Delete permanently/})).toBeNull()
+        expect(await menuItem('Restore')).toBeTruthy()
+        expect(screen.queryByRole('menuitem', {name: /Delete permanently/})).toBeNull()
     })
     it('shows Variants only for ready images with media.read', async () => {
         const img: Media = {...del(), status: 'ready'}
@@ -63,8 +68,13 @@ describe('permission gating', () => {
                 : undefined
         renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: list})
         await screen.findByText('a.pdf')
-        expect(screen.getAllByRole('button', {name: /^Variants/})).toHaveLength(1)
-        expect(screen.getByRole('button', {name: 'Variants old.png'})).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', {name: 'Open details of old.png'}))
+        expect(await screen.findByRole('region', {name: 'Variants'})).toBeTruthy()
+        cleanup()
+        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: list})
+        fireEvent.click(await screen.findByRole('button', {name: 'Open details of a.pdf'}))
+        await screen.findByRole('dialog')
+        expect(screen.queryByRole('region', {name: 'Variants'})).toBeNull()
     })
 })
 
@@ -87,7 +97,7 @@ describe('MediaTrash', () => {
                   ? ((state.items = []), json(del()))
                   : undefined,
         )
-        fireEvent.click(await screen.findByRole('button', {name: 'Restore old.png'}))
+        fireEvent.click(await menuItem('Restore'))
         expect(await screen.findByText('Trash is empty.')).toBeTruthy()
         expect(screen.getByText('Restored old.png as private.')).toBeTruthy()
         expect(screen.queryByRole('dialog')).toBeNull()
@@ -102,13 +112,13 @@ describe('MediaTrash', () => {
                   ? ((state.items = []), new Response(null, {status: 204}))
                   : undefined,
         )
-        fireEvent.click(await screen.findByRole('button', {name: 'Delete permanently old.png'}))
+        fireEvent.click(await menuItem('Delete permanently'))
         expect(await screen.findByRole('dialog')).toBeTruthy()
         expect(writes).toHaveLength(0)
         fireEvent.click(screen.getByRole('button', {name: 'Cancel'}))
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
         expect(writes).toHaveLength(0)
-        fireEvent.click(screen.getByRole('button', {name: 'Delete permanently old.png'}))
+        fireEvent.click(await menuItem('Delete permanently'))
         fireEvent.click(await screen.findByRole('button', {name: 'Confirm'}))
         expect(await screen.findByText('Trash is empty.')).toBeTruthy()
         expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual(['DELETE /media/m1/purge'])
@@ -117,7 +127,7 @@ describe('MediaTrash', () => {
         trash((path, method) =>
             isList(path) ? page([del()]) : method === 'DELETE' ? apiFailure(409, 'in use') : undefined,
         )
-        fireEvent.click(await screen.findByRole('button', {name: 'Delete permanently old.png'}))
+        fireEvent.click(await menuItem('Delete permanently'))
         fireEvent.click(await screen.findByRole('button', {name: 'Confirm'}))
         expect(await screen.findByText(/still used by content/)).toBeTruthy()
         expect(screen.getByText('old.png')).toBeTruthy()
@@ -130,7 +140,7 @@ describe('MediaTrash', () => {
                   ? apiFailure(404, 'gone', 'NOT_FOUND')
                   : undefined,
         )
-        fireEvent.click(await screen.findByRole('button', {name: 'Delete permanently old.png'}))
+        fireEvent.click(await menuItem('Delete permanently'))
         fireEvent.click(await screen.findByRole('button', {name: 'Confirm'}))
         await waitFor(() => expect(reads.filter(isList).length).toBeGreaterThan(1))
     })
@@ -143,25 +153,22 @@ describe('MediaTrash', () => {
             return page([del('m0', 'first.png')], 1, 2)
         })
         fireEvent.click(await screen.findByRole('button', {name: '2'}))
-        fireEvent.click(await screen.findByRole('button', {name: 'Delete permanently old.png'}))
+        fireEvent.click(await menuItem('Delete permanently'))
         fireEvent.click(await screen.findByRole('button', {name: 'Confirm'}))
         await waitFor(() => expect(reads[reads.length - 1]).toBe('/media/deleted?page=1&per_page=20'))
     })
     it('treats a null retention as expired', async () => {
         trash((path) => (isList(path) ? page([del('m1', 'old.png', null)]) : undefined))
         expect(await screen.findByText('Expired')).toBeTruthy()
-        expect((screen.getByRole('button', {name: 'Restore old.png'}) as HTMLButtonElement).disabled).toBe(
-            true,
-        )
+        expect(((await menuItem('Restore')) as HTMLButtonElement).disabled).toBe(true)
     })
     it('disables Restore for expired items but keeps Delete permanently', async () => {
         trash((path) => (isList(path) ? page([del('m1', 'old.png', '2020-01-01T00:00:00Z')]) : undefined))
         expect(await screen.findByText('Expired')).toBeTruthy()
-        expect((screen.getByRole('button', {name: 'Restore old.png'}) as HTMLButtonElement).disabled).toBe(
-            true,
-        )
+        expect(((await menuItem('Restore')) as HTMLButtonElement).disabled).toBe(true)
         expect(
-            (screen.getByRole('button', {name: 'Delete permanently old.png'}) as HTMLButtonElement).disabled,
+            (screen.getByRole('menuitem', {name: 'Delete permanently old.png'}) as HTMLButtonElement)
+                .disabled,
         ).toBe(false)
     })
 })
@@ -181,7 +188,7 @@ describe('MediaVariants', () => {
             permissions: ['media.read'],
             handler: lib([{variant: 'webp-v1', mime: 'image/webp', bytes: 2048}]),
         })
-        fireEvent.click(await screen.findByRole('button', {name: 'Variants old.png'}))
+        fireEvent.click(await screen.findByRole('button', {name: 'Open details of old.png'}))
         expect(await screen.findByText('webp-v1', {selector: 'span'})).toBeTruthy()
         expect(screen.getByRole('img', {name: 'webp-v1'}).getAttribute('src')).toBe(
             '/api/v1/media/m1/variants/webp-v1',
@@ -190,7 +197,7 @@ describe('MediaVariants', () => {
     })
     it('shows the empty state', async () => {
         renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: lib([])})
-        fireEvent.click(await screen.findByRole('button', {name: 'Variants old.png'}))
+        fireEvent.click(await screen.findByRole('button', {name: 'Open details of old.png'}))
         expect(await screen.findByText('No variants yet.')).toBeTruthy()
     })
 })

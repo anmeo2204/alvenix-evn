@@ -1,22 +1,28 @@
 import {useCallback, useState} from 'react'
 import {ArrowLeft} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
-import {Alert, Badge, Button, Card, Modal, Pagination} from '@/components/ui'
-import {ActionLink, EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
-import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
+import {Alert, Badge, Button, Card, DropdownItem, Modal, Pagination} from '@/components/ui'
+import {ActionLink} from '@/components/DataTable'
+import {ApiErrorAlert} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {ApiError} from '@/lib/api'
 import {useLoad} from '@/lib/useLoad'
+import {MediaCard, MediaEmpty, MediaGridSkeleton, MediaList, MediaMenu, MediaToolbar} from './MediaParts'
+import {viewMedia, type MediaSort} from './mediaView'
 import {listDeletedMedia, purgeMedia, restoreMedia, type DeletedMedia} from './api'
 
 export function MediaTrash() {
     const {t, i18n} = useTranslation('media')
+    const {t: tc} = useTranslation('common')
     const can = usePermission()
     const canRestore = can('media.restore')
     const [page, setPage] = useState(1)
     const load = useCallback((signal: AbortSignal) => listDeletedMedia(page, signal), [page])
     const {data, loading, error, reload} = useLoad(load, canRestore)
+    const [search, setSearch] = useState('')
+    const [sort, setSort] = useState<MediaSort>('newest')
+    const items = data && viewMedia(data.items, search, sort)
     const [busy, setBusy] = useState<string>()
     const [target, setTarget] = useState<DeletedMedia>()
     const [actionError, setActionError] = useState<unknown>()
@@ -58,7 +64,9 @@ export function MediaTrash() {
                     </ActionLink>
                 }
             />
+            <p className="mb-4 text-sm text-muted-foreground">{t('trashDescription')}</p>
             <Card>
+                <MediaToolbar search={search} onSearch={setSearch} sort={sort} onSort={setSort} />
                 {notice && (
                     <Alert tone="success">
                         <p role="status">{notice}</p>
@@ -70,47 +78,57 @@ export function MediaTrash() {
                     </Alert>
                 )}
                 <ApiErrorAlert error={actionError} />
-                <LoadState loading={loading} error={error} reload={reload} />
-                {data &&
-                    (data.items.length === 0 ? (
-                        <EmptyState message={t('trashEmpty')} />
+                <ApiErrorAlert
+                    error={error}
+                    action={
+                        <Button size="sm" variant="outline" onClick={reload}>
+                            {tc('retry')}
+                        </Button>
+                    }
+                />
+                {loading && !data && <MediaGridSkeleton />}
+                {items &&
+                    (items.length === 0 ? (
+                        <MediaEmpty
+                            filtered={!!search.trim()}
+                            message={t('trashEmpty')}
+                            onClear={() => setSearch('')}
+                        />
                     ) : (
-                        <Table>
-                            <THead>
-                                <Th>{t('name')}</Th>
-                                <Th>{t('kind')}</Th>
-                                <Th>{t('deletedAt')}</Th>
-                                <Th>{t('retentionUntil')}</Th>
-                                <Th>{t('actions')}</Th>
-                            </THead>
-                            <tbody>
-                                {data.items.map((item) => {
-                                    const until = item.retention_until && new Date(item.retention_until)
-                                    const expired = !until || until.getTime() <= Date.now()
-                                    return (
-                                        <Tr key={item.id}>
-                                            <Td>{item.name}</Td>
-                                            <Td>{t(item.kind)}</Td>
-                                            <Td className="text-muted-foreground">
-                                                {new Date(item.deleted_at).toLocaleString(i18n.language)}
-                                            </Td>
-                                            <Td className="text-muted-foreground">
-                                                {!until || expired ? (
-                                                    <Badge tone="warning" variant="dot">
-                                                        {t('expired')}
-                                                    </Badge>
-                                                ) : (
-                                                    until.toLocaleString(i18n.language)
-                                                )}
-                                            </Td>
-                                            <Td>
-                                                <div className="flex gap-2">
+                        <MediaList view="grid">
+                            {items.map((item) => {
+                                const until = item.retention_until && new Date(item.retention_until)
+                                const expired = !until || until.getTime() <= Date.now()
+                                const name = <span className="sr-only"> {item.name}</span>
+                                return (
+                                    <MediaCard
+                                        key={item.id}
+                                        media={item}
+                                        meta={
+                                            <p className="truncate text-xs text-muted-foreground">
+                                                {t('deletedAt')}:{' '}
+                                                {new Date(item.deleted_at).toLocaleDateString(i18n.language)}
+                                            </p>
+                                        }
+                                        badge={
+                                            expired ? (
+                                                <Badge tone="warning" variant="dot">
+                                                    {t('expired')}
+                                                </Badge>
+                                            ) : (
+                                                <p className="truncate text-xs text-muted-foreground">
+                                                    {t('retentionUntil')}:{' '}
+                                                    {until.toLocaleString(i18n.language)}
+                                                </p>
+                                            )
+                                        }
+                                        menu={
+                                            (canRestore || can('media.delete')) && (
+                                                <MediaMenu label={t('actionsFor', {name: item.name})}>
                                                     {canRestore && (
-                                                        <Button
-                                                            size="sm"
-                                                            aria-label={t('restoreLabel', {name: item.name})}
+                                                        <DropdownItem
                                                             disabled={busy === item.id || expired}
-                                                            onClick={() =>
+                                                            onSelect={() =>
                                                                 void run(
                                                                     item,
                                                                     () => restoreMedia(item.id),
@@ -120,26 +138,26 @@ export function MediaTrash() {
                                                             }
                                                         >
                                                             {t('restore')}
-                                                        </Button>
+                                                            {name}
+                                                        </DropdownItem>
                                                     )}
                                                     {can('media.delete') && (
-                                                        <Button
-                                                            size="sm"
+                                                        <DropdownItem
                                                             tone="danger"
-                                                            aria-label={t('purgeLabel', {name: item.name})}
                                                             disabled={busy === item.id}
-                                                            onClick={() => setTarget(item)}
+                                                            onSelect={() => setTarget(item)}
                                                         >
                                                             {t('purge')}
-                                                        </Button>
+                                                            {name}
+                                                        </DropdownItem>
                                                     )}
-                                                </div>
-                                            </Td>
-                                        </Tr>
-                                    )
-                                })}
-                            </tbody>
-                        </Table>
+                                                </MediaMenu>
+                                            )
+                                        }
+                                    />
+                                )
+                            })}
+                        </MediaList>
                     ))}
                 {data && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
