@@ -24,10 +24,12 @@ var (
 
 // Category is one node of the category hierarchy. ParentID is nil for a root.
 type Category struct {
-	ID        string
-	Name      string
-	Slug      string
-	ParentID  *string
+	ID       string
+	Name     string
+	Slug     string
+	ParentID *string
+	// SortOrder orders siblings (same parent), ascending; ties fall back to name.
+	SortOrder int
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -56,6 +58,14 @@ type CategoryUpdate struct {
 	Parent ParentChange
 }
 
+// MoveDirection says which neighbour MoveCategory swaps with.
+type MoveDirection string
+
+const (
+	MoveUp   MoveDirection = "up"
+	MoveDown MoveDirection = "down"
+)
+
 // TagUpdate changes only the non-nil fields.
 type TagUpdate struct {
 	Name *string
@@ -65,7 +75,7 @@ type TagUpdate struct {
 // Repository callers pass normalized input: lowercase, valid UUID ids and no
 // duplicate ids in a link list. The repository does not re-validate them.
 type Repository interface {
-	// CreateCategory inserts the category; the database generates ID and both
+	// CreateCategory inserts the category at the end of its level; the database generates ID and both
 	// timestamps. Returns ErrCategorySlugTaken on a duplicate slug and
 	// ErrParentNotFound when ParentID names no category.
 	CreateCategory(context.Context, Category) (Category, error)
@@ -74,13 +84,18 @@ type Repository interface {
 	// ListCategories returns one page ordered by name (C collation), id, and
 	// the total number of categories.
 	ListCategories(ctx context.Context, limit, offset int) ([]Category, int, error)
-	// AllCategories returns every category in the list order, to build a tree.
+	// AllCategories returns every category ordered by (sort_order, name, id), to
+	// build a tree whose levels are in manual order.
 	AllCategories(context.Context) ([]Category, error)
 	// UpdateCategory applies the update, sets updated_at and returns the stored
 	// row. Returns ErrCategoryNotFound, ErrCategorySlugTaken (a slug equal to
 	// the row's own slug is not a conflict), ErrParentNotFound, or ErrCycle
 	// when the new parent is the category itself or one of its descendants.
 	UpdateCategory(ctx context.Context, id string, u CategoryUpdate) (Category, error)
+	// MoveCategory swaps the category with its neighbour in the same level
+	// (same parent) and returns the stored row. At the edge of the level it
+	// changes nothing. Returns ErrCategoryNotFound.
+	MoveCategory(ctx context.Context, id string, dir MoveDirection) (Category, error)
 	// DeleteCategory returns ErrCategoryNotFound or, while children exist,
 	// ErrCategoryHasChildren. Links to content are removed with the category.
 	DeleteCategory(ctx context.Context, id string) error

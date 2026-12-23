@@ -22,6 +22,7 @@ const (
 	softDeleteMigr    = "../../../../migrations/20261117000100_content_soft_delete.sql"
 	rbacMigration     = "../../../../migrations/20261117100100_rbac.sql"
 	taxonomyMigration = "../../../../migrations/20261118000100_taxonomy.sql"
+	sortOrderMigr     = "../../../../migrations/20261126000100_category_sort_order.sql"
 )
 
 var taxonomyTables = []string{"categories", "tags", "content_categories", "content_tags"}
@@ -120,6 +121,9 @@ func newRepo(t *testing.T) (context.Context, *pgxpool.Pool, *Repository) {
 	ctx, pool := newBase(t)
 	if _, err := pool.Exec(ctx, migrationSQL(t, taxonomyMigration, "up")); err != nil {
 		t.Fatalf("taxonomy migration Up failed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, migrationSQL(t, sortOrderMigr, "up")); err != nil {
+		t.Fatalf("sort_order migration Up failed: %v", err)
 	}
 	return ctx, pool, New(pool)
 }

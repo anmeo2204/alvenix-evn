@@ -121,7 +121,24 @@ func (r *memoryRepo) AllCategories(context.Context) ([]taxonomy.Category, error)
 	if r.err != nil {
 		return nil, r.err
 	}
-	return r.sorted(), nil
+	out := r.sorted()
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SortOrder < out[j].SortOrder })
+	return out, nil
+}
+
+func (r *memoryRepo) MoveCategory(_ context.Context, id string, dir taxonomy.MoveDirection) (taxonomy.Category, error) {
+	r.writes++
+	if r.err != nil {
+		return taxonomy.Category{}, r.err
+	}
+	i := r.find(id)
+	if i < 0 {
+		return taxonomy.Category{}, taxonomy.ErrCategoryNotFound
+	}
+	if dir == taxonomy.MoveDown {
+		r.cats[i].SortOrder++
+	}
+	return r.cats[i], nil
 }
 
 func (r *memoryRepo) UpdateCategory(_ context.Context, id string, u taxonomy.CategoryUpdate) (taxonomy.Category, error) {
@@ -359,6 +376,7 @@ func TestCategoryWritesRequireCSRFAndOrigin(t *testing.T) {
 			{"POST", base, `{"name":"n","slug":"s"}`},
 			{"PATCH", base + "/" + idN(1), `{"name":"n"}`},
 			{"DELETE", base + "/" + idN(4), ""},
+			{"POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`},
 		} {
 			t.Run(name+" "+tc.method, func(t *testing.T) {
 				repo, authz := threeLevels(), grant(rbac.CategoriesRead, rbac.CategoriesManage)
@@ -393,6 +411,7 @@ func TestCategoryRoutesAskTheirPermission(t *testing.T) {
 		{"post", "POST", base, `{"name":"n","slug":"s"}`, rbac.CategoriesManage, 201},
 		{"patch", "PATCH", base + "/" + idN(4), `{"name":"n"}`, rbac.CategoriesManage, 200},
 		{"delete", "DELETE", base + "/" + idN(4), "", rbac.CategoriesManage, 204},
+		{"move", "POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`, rbac.CategoriesManage, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Holding only the other permission is not enough.
@@ -459,7 +478,7 @@ func TestCategoryCreateRootAndChild(t *testing.T) {
 			var body struct{ Data map[string]any }
 			got.decode(t, &body)
 			d := body.Data
-			if len(d) != 6 || d["name"] != "Hello" || d["parent_id"] != tc.parent {
+			if len(d) != 7 || d["name"] != "Hello" || d["parent_id"] != tc.parent {
 				t.Fatalf("data: %v", d)
 			}
 			if _, ok := d["parent_id"]; !ok {
@@ -564,7 +583,7 @@ func TestCategoryGet(t *testing.T) {
 	}}
 	router := newRouter(repo)
 	got := get(router, "/"+strings.ToUpper(idN(1)))
-	want := `{"data":{"id":"` + idN(1) + `","name":"Name","slug":"name","parent_id":"` + idN(2) + `","created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T03:04:05Z"}}`
+	want := `{"data":{"id":"` + idN(1) + `","name":"Name","slug":"name","parent_id":"` + idN(2) + `","sort_order":0,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T03:04:05Z"}}`
 	if got.status != 200 || got.raw != want {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
@@ -600,7 +619,7 @@ func TestCategoryListEnvelopeAndOrder(t *testing.T) {
 		} `json:"data"`
 	}
 	got.decode(t, &body)
-	if got.status != 200 || len(body.Data.Items) != 2 || len(body.Data.Items[0]) != 6 {
+	if got.status != 200 || len(body.Data.Items) != 2 || len(body.Data.Items[0]) != 7 {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
 	// Byte order puts "B" before "a".
@@ -677,7 +696,7 @@ func TestCategoryTree(t *testing.T) {
 	got := get(newRouter(repo), "/tree")
 	node := func(id, name, slug, parent, children string) string {
 		return `{"id":"` + id + `","name":"` + name + `","slug":"` + slug + `","parent_id":` + parent +
-			`,"created_at":"2026-11-14T12:47:51Z","updated_at":"2026-11-14T12:47:51Z","children":` + children + `}`
+			`,"sort_order":0,"created_at":"2026-11-14T12:47:51Z","updated_at":"2026-11-14T12:47:51Z","children":` + children + `}`
 	}
 	q := func(id string) string { return `"` + id + `"` }
 	grand := node(idN(3), "Grandchild", "grandchild", q(idN(2)), "[]")
@@ -852,4 +871,44 @@ func TestPresentTreeIsNotRecursive(t *testing.T) {
 	if n != depth {
 		t.Fatalf("depth=%d want %d", n, depth)
 	}
+}
+
+func TestCategoryTreeSortOrderInJSON(t *testing.T) {
+	repo := threeLevels()
+	repo.cats[0].SortOrder = 1 // Root after Other
+	got := get(newRouter(repo), "/tree")
+	var body struct {
+		Data []struct {
+			Name      string `json:"name"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"data"`
+	}
+	got.decode(t, &body)
+	if len(body.Data) != 2 || body.Data[0].Name != "Other" || body.Data[1].Name != "Root" || body.Data[1].SortOrder != 1 {
+		t.Fatalf("tree=%s", got.raw)
+	}
+}
+
+func TestCategoryMove(t *testing.T) {
+	move := func(router *gin.Engine, id, body string) reply {
+		return do(router, "POST", base+"/"+id+"/move", body, writeHeaders)
+	}
+	repo := threeLevels()
+	got := move(newRouter(repo), idN(4), `{"direction":"down"}`)
+	var body struct {
+		Data struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"data"`
+	}
+	got.decode(t, &body)
+	if got.status != 200 || body.Data.ID != idN(4) || body.Data.SortOrder != 1 {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	got.requireNoStore(t)
+	move(newRouter(threeLevels()), idN(4), `{}`).requireError(t, 400, "VALIDATION_ERROR", fieldErr("direction", "format"))
+	move(newRouter(threeLevels()), idN(4), `{"direction":"left"}`).requireError(t, 400, "VALIDATION_ERROR", fieldErr("direction", "format"))
+	move(newRouter(threeLevels()), idN(4), `{"direction":1}`).requireError(t, 400, "VALIDATION_ERROR", fieldErr("direction", "type"))
+	move(newRouter(threeLevels()), "nope", `{"direction":"up"}`).requireError(t, 400, "VALIDATION_ERROR", fieldErr("id", "uuid"))
+	move(newRouter(threeLevels()), "00000000-0000-4000-8000-0000000000ff", `{"direction":"up"}`).requireError(t, 404, "NOT_FOUND")
 }

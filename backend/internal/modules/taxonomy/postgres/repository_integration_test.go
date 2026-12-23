@@ -180,7 +180,7 @@ func TestIntegrationCategorySlugConflicts(t *testing.T) {
 }
 
 func TestIntegrationCategoryListOrderAndTotal(t *testing.T) {
-	ctx, _, repo := newRepo(t)
+	ctx, pool, repo := newRepo(t)
 	if items, total, err := repo.ListCategories(ctx, 10, 0); err != nil || items == nil || len(items) != 0 || total != 0 {
 		t.Fatalf("empty list = %v, %d, %v", items, total, err)
 	}
@@ -201,6 +201,8 @@ func TestIntegrationCategoryListOrderAndTotal(t *testing.T) {
 		}
 	}
 	slices.Sort(dupIDs)
+	// Equal sort_order (as legacy rows have) falls back to name order.
+	exec(t, ctx, pool, `UPDATE categories SET sort_order = 0`)
 	wantNames := []string{"10", "2", "B", "Z", "a", "b", "dup", "dup", "dup", "é"}
 
 	all, err := repo.AllCategories(ctx)
@@ -750,5 +752,136 @@ func TestIntegrationHardDeletingContentCascadesLinks(t *testing.T) {
 	}
 	if _, err := repo.TagByID(ctx, tag.ID); err != nil {
 		t.Fatalf("tag removed with its content: %v", err)
+	}
+}
+
+func levelNames(t *testing.T, repo *Repository, parent *string) []string {
+	t.Helper()
+	all, err := repo.AllCategories(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range all {
+		if (c.ParentID == nil) == (parent == nil) && (parent == nil || *c.ParentID == *parent) {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+func TestIntegrationSortOrderDefaultsAndLegacyRows(t *testing.T) {
+	ctx, pool := newBase(t)
+	exec(t, ctx, pool, migrationSQL(t, taxonomyMigration, "up"))
+	// Rows that exist before the sort_order migration.
+	exec(t, ctx, pool, `INSERT INTO categories (name, slug) VALUES ('b', 'b'), ('a', 'a'), ('c', 'c')`)
+	exec(t, ctx, pool, migrationSQL(t, sortOrderMigr, "up"))
+	repo := New(pool)
+
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("legacy order = %v, want name order", got)
+	}
+	if n := queryInt(t, ctx, pool, `SELECT count(*) FROM categories WHERE sort_order = 0`); n != 3 {
+		t.Fatalf("legacy rows with sort_order 0 = %d", n)
+	}
+	// A new category goes to the end of its level, even with a name that sorts first.
+	first := mustCategory(t, repo, "0-new", "new", nil)
+	if first.SortOrder != 1 {
+		t.Fatalf("new sort_order = %d, want 1", first.SortOrder)
+	}
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"a", "b", "c", "0-new"}) {
+		t.Fatalf("order = %v", got)
+	}
+	// The first child of a parent starts at 0 and the next one follows it.
+	parent := mustCategory(t, repo, "P", "p", nil).ID
+	if c := mustCategory(t, repo, "z", "kid-z", &parent); c.SortOrder != 0 {
+		t.Fatalf("first child sort_order = %d", c.SortOrder)
+	}
+	if c := mustCategory(t, repo, "a", "kid-a", &parent); c.SortOrder != 1 {
+		t.Fatalf("second child sort_order = %d", c.SortOrder)
+	}
+	if got := levelNames(t, repo, &parent); !slices.Equal(got, []string{"z", "a"}) {
+		t.Fatalf("children = %v", got)
+	}
+}
+
+func TestIntegrationMoveCategory(t *testing.T) {
+	ctx, _, repo := newRepo(t)
+	a := mustCategory(t, repo, "a", "a", nil)
+	b := mustCategory(t, repo, "b", "b", nil)
+	c := mustCategory(t, repo, "c", "c", nil)
+	kid := mustCategory(t, repo, "kid", "kid", &a.ID)
+	other := mustCategory(t, repo, "other-kid", "other-kid", &b.ID)
+
+	move := func(id string, dir taxonomy.MoveDirection) taxonomy.Category {
+		t.Helper()
+		got, err := repo.MoveCategory(ctx, id, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	move(b.ID, taxonomy.MoveUp)
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"b", "a", "c"}) {
+		t.Fatalf("after b up = %v", got)
+	}
+	move(b.ID, taxonomy.MoveUp) // already first: no change
+	move(c.ID, taxonomy.MoveDown)
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"b", "a", "c"}) {
+		t.Fatalf("edges changed the order: %v", got)
+	}
+	move(a.ID, taxonomy.MoveDown)
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"b", "c", "a"}) {
+		t.Fatalf("after a down = %v", got)
+	}
+	// Children follow the parent and other levels are untouched.
+	if got := levelNames(t, repo, &a.ID); !slices.Equal(got, []string{"kid"}) {
+		t.Fatalf("kid level = %v", got)
+	}
+	if got, _ := repo.CategoryByID(ctx, other.ID); got.SortOrder != 0 || got.ParentID == nil || *got.ParentID != b.ID {
+		t.Fatalf("other level changed: %+v", got)
+	}
+	if got, _ := repo.CategoryByID(ctx, kid.ID); got.UpdatedAt.After(kid.UpdatedAt) {
+		t.Fatal("a move touched updated_at of another level")
+	}
+	if _, err := repo.MoveCategory(ctx, "00000000-0000-4000-8000-0000000000ff", taxonomy.MoveUp); !errors.Is(err, taxonomy.ErrCategoryNotFound) {
+		t.Fatalf("unknown id err = %v", err)
+	}
+}
+
+func TestIntegrationReparentGoesToEndOfNewLevel(t *testing.T) {
+	ctx, _, repo := newRepo(t)
+	a := mustCategory(t, repo, "a", "a", nil)
+	mustCategory(t, repo, "b", "b", nil)
+	x := mustCategory(t, repo, "x", "x", &a.ID)
+	mustCategory(t, repo, "y", "y", &a.ID)
+	mid := mustCategory(t, repo, "0-mid", "mid", nil) // at the end of the roots
+
+	if _, err := repo.UpdateCategory(ctx, x.ID, taxonomy.CategoryUpdate{Parent: taxonomy.ParentChange{Set: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"a", "b", "0-mid", "x"}) {
+		t.Fatalf("roots after reparent to root = %v", got)
+	}
+	// Setting the same parent keeps the position.
+	if _, err := repo.UpdateCategory(ctx, mid.ID, taxonomy.CategoryUpdate{Parent: taxonomy.ParentChange{Set: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"a", "b", "0-mid", "x"}) {
+		t.Fatalf("same parent changed the order: %v", got)
+	}
+	// Moving under a parent with children appends to that level.
+	if _, err := repo.UpdateCategory(ctx, mid.ID, taxonomy.CategoryUpdate{Parent: taxonomy.ParentChange{Set: true, ID: &a.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := levelNames(t, repo, &a.ID); !slices.Equal(got, []string{"y", "0-mid"}) {
+		t.Fatalf("children of a = %v", got)
+	}
+	// Deleting a sibling keeps the relative order of the rest.
+	if err := repo.DeleteCategory(ctx, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := levelNames(t, repo, nil); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("roots after delete = %v", got)
 	}
 }

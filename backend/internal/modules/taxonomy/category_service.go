@@ -121,7 +121,7 @@ func (s *CategoryService) List(ctx context.Context, page, perPage int) (Category
 }
 
 // Tree returns every category as a forest. Roots and the children of each node
-// keep the repository order (name, id). It is built without recursion, so the
+// keep the repository order (sort_order, name, id). It is built without recursion, so the
 // depth is not limited by the stack. No categories give an empty, non-nil slice.
 func (s *CategoryService) Tree(ctx context.Context) ([]*CategoryNode, error) {
 	all, err := s.repo.AllCategories(ctx)
@@ -180,6 +180,21 @@ func (s *CategoryService) Update(ctx context.Context, id string, in CategoryUpda
 		return Category{}, translateCategory("update category", err)
 	}
 	return updated, nil
+}
+
+// Move swaps the category with its neighbour in the same level.
+func (s *CategoryService) Move(ctx context.Context, id string, dir MoveDirection) (Category, error) {
+	if !uuidPattern.MatchString(id) {
+		return Category{}, invalidID()
+	}
+	if dir != MoveUp && dir != MoveDown {
+		return Category{}, invalid([]apperror.FieldError{{Field: "direction", Code: "format"}})
+	}
+	moved, err := s.repo.MoveCategory(ctx, strings.ToLower(id), dir)
+	if err != nil {
+		return Category{}, translateCategory("move category", err)
+	}
+	return moved, nil
 }
 
 // Delete removes a category that has no children.

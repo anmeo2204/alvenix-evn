@@ -55,6 +55,7 @@ var e2eMigrations = []string{
 	"../../migrations/20261120000100_media.sql",
 	"../../migrations/20261123000100_content_publish_retry.sql",
 	"../../migrations/20261125000100_auth_generation.sql",
+	"../../migrations/20261126000100_category_sort_order.sql",
 }
 
 // e2eNewSchemaPool skips unless a dedicated local golang_core_test database is
@@ -379,6 +380,8 @@ type e2eCategory struct {
 	Name     string  `json:"name"`
 	Slug     string  `json:"slug"`
 	ParentID *string `json:"parent_id"`
+	// SortOrder is the manual position among siblings.
+	SortOrder int `json:"sort_order"`
 }
 
 type e2eNode struct {

@@ -27,9 +27,10 @@ var _ taxonomy.Repository = (*Repository)(nil)
 const reparentLockKey int64 = 0x7461786f6e6f6d79 // "taxonomy"
 
 const (
-	categoryColumns = `c.id::text, c.name, c.slug, c.parent_id::text, c.created_at, c.updated_at`
+	categoryColumns = `c.id::text, c.name, c.slug, c.parent_id::text, c.sort_order, c.created_at, c.updated_at`
 	tagColumns      = `t.id::text, t.name, t.slug, t.created_at, t.updated_at`
 	categoryOrder   = `ORDER BY c.name COLLATE "C" ASC, c.id ASC`
+	treeOrder       = `ORDER BY c.sort_order ASC, c.name COLLATE "C" ASC, c.id ASC`
 	tagOrder        = `ORDER BY t.name COLLATE "C" ASC, t.id ASC`
 
 	categorySlugKey      = "categories_slug_key"
@@ -41,28 +42,35 @@ const (
 
 // ---- categories ----
 
+// insertCategorySQL puts the new row at the end of its level: one after the
+// largest sort_order of its siblings (0 for the first child). The caller holds
+// the module advisory lock, so two inserts never read the same maximum.
+const insertCategorySQL = `INSERT INTO categories AS c (name, slug, parent_id, sort_order) VALUES ($1, $2, $3::uuid, ` +
+	`COALESCE((SELECT max(s.sort_order) + 1 FROM categories s WHERE s.parent_id IS NOT DISTINCT FROM $3::uuid), 0)) RETURNING ` + categoryColumns
+
 func (r *Repository) CreateCategory(ctx context.Context, c taxonomy.Category) (taxonomy.Category, error) {
-	const insert = `INSERT INTO categories AS c (name, slug, parent_id) VALUES ($1, $2, $3::uuid) RETURNING ` + categoryColumns
-	if c.ParentID == nil {
-		return scanCategory(r.pool.QueryRow(ctx, insert, c.Name, c.Slug, nil))
-	}
 	tx, err := r.begin(ctx, pgx.TxOptions{})
 	if err != nil {
 		return taxonomy.Category{}, err
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
-	// The key-share lock keeps the parent from being deleted until this
-	// transaction ends. A parent that is already gone is reported here; the
-	// foreign key is the backstop for the same case.
-	var one int
-	err = tx.QueryRow(ctx, `SELECT 1 FROM categories WHERE id = $1::uuid FOR KEY SHARE`, *c.ParentID).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return taxonomy.Category{}, taxonomy.ErrParentNotFound
-	}
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, reparentLockKey); err != nil {
 		return taxonomy.Category{}, err
 	}
-	created, err := scanCategory(tx.QueryRow(ctx, insert, c.Name, c.Slug, *c.ParentID))
+	if c.ParentID != nil {
+		// The key-share lock keeps the parent from being deleted until this
+		// transaction ends. A parent that is already gone is reported here; the
+		// foreign key is the backstop for the same case.
+		var one int
+		err = tx.QueryRow(ctx, `SELECT 1 FROM categories WHERE id = $1::uuid FOR KEY SHARE`, *c.ParentID).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return taxonomy.Category{}, taxonomy.ErrParentNotFound
+		}
+		if err != nil {
+			return taxonomy.Category{}, err
+		}
+	}
+	created, err := scanCategory(tx.QueryRow(ctx, insertCategorySQL, c.Name, c.Slug, c.ParentID))
 	if err != nil {
 		return taxonomy.Category{}, err
 	}
@@ -94,13 +102,16 @@ func (r *Repository) ListCategories(ctx context.Context, limit, offset int) ([]t
 }
 
 func (r *Repository) AllCategories(ctx context.Context) ([]taxonomy.Category, error) {
-	return queryCategories(ctx, r.pool, `SELECT `+categoryColumns+` FROM categories c `+categoryOrder)
+	return queryCategories(ctx, r.pool, `SELECT `+categoryColumns+` FROM categories c `+treeOrder)
 }
 
 // updateCategorySQL is one statement. COALESCE keeps a field the caller did
 // not send; $4 says whether parent_id ($5, possibly NULL) is sent.
 const updateCategorySQL = `UPDATE categories AS c SET name = COALESCE($2, c.name), slug = COALESCE($3, c.slug), ` +
-	`parent_id = CASE WHEN $4::boolean THEN $5::uuid ELSE c.parent_id END, updated_at = now() ` +
+	`parent_id = CASE WHEN $4::boolean THEN $5::uuid ELSE c.parent_id END, ` +
+	`sort_order = CASE WHEN $4::boolean AND c.parent_id IS DISTINCT FROM $5::uuid THEN ` +
+	`COALESCE((SELECT max(s.sort_order) + 1 FROM categories s WHERE s.parent_id IS NOT DISTINCT FROM $5::uuid), 0) ELSE c.sort_order END, ` +
+	`updated_at = now() ` +
 	`WHERE c.id = $1::uuid RETURNING ` + categoryColumns
 
 // descendantsSQL answers whether $2 is $1 itself or one of its descendants.
@@ -112,11 +123,9 @@ const descendantsSQL = `WITH RECURSIVE descendants(id) AS (
 ) SELECT $1::uuid = $2::uuid OR EXISTS (SELECT 1 FROM descendants WHERE id = $2::uuid)`
 
 func (r *Repository) UpdateCategory(ctx context.Context, id string, u taxonomy.CategoryUpdate) (taxonomy.Category, error) {
-	if !u.Parent.Set || u.Parent.ID == nil {
-		// Unchanged or set to NULL: no cycle is possible, so no lock is needed.
-		return scanCategory(r.pool.QueryRow(ctx, updateCategorySQL, id, u.Name, u.Slug, u.Parent.Set, nil))
+	if !u.Parent.Set {
+		return scanCategory(r.pool.QueryRow(ctx, updateCategorySQL, id, u.Name, u.Slug, false, nil))
 	}
-	parent := *u.Parent.ID
 	tx, err := r.begin(ctx, pgx.TxOptions{})
 	if err != nil {
 		return taxonomy.Category{}, err
@@ -131,21 +140,23 @@ func (r *Repository) UpdateCategory(ctx context.Context, id string, u taxonomy.C
 	if err := tx.QueryRow(ctx, `SELECT 1 FROM categories WHERE id = $1::uuid FOR NO KEY UPDATE`, id).Scan(&one); err != nil {
 		return taxonomy.Category{}, mapCategoryError(err)
 	}
-	err = tx.QueryRow(ctx, `SELECT 1 FROM categories WHERE id = $1::uuid FOR KEY SHARE`, parent).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return taxonomy.Category{}, taxonomy.ErrParentNotFound
+	if u.Parent.ID != nil {
+		err = tx.QueryRow(ctx, `SELECT 1 FROM categories WHERE id = $1::uuid FOR KEY SHARE`, *u.Parent.ID).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return taxonomy.Category{}, taxonomy.ErrParentNotFound
+		}
+		if err != nil {
+			return taxonomy.Category{}, err
+		}
+		var cycle bool
+		if err := tx.QueryRow(ctx, descendantsSQL, id, *u.Parent.ID).Scan(&cycle); err != nil {
+			return taxonomy.Category{}, err
+		}
+		if cycle {
+			return taxonomy.Category{}, taxonomy.ErrCycle
+		}
 	}
-	if err != nil {
-		return taxonomy.Category{}, err
-	}
-	var cycle bool
-	if err := tx.QueryRow(ctx, descendantsSQL, id, parent).Scan(&cycle); err != nil {
-		return taxonomy.Category{}, err
-	}
-	if cycle {
-		return taxonomy.Category{}, taxonomy.ErrCycle
-	}
-	updated, err := scanCategory(tx.QueryRow(ctx, updateCategorySQL, id, u.Name, u.Slug, true, parent))
+	updated, err := scanCategory(tx.QueryRow(ctx, updateCategorySQL, id, u.Name, u.Slug, true, u.Parent.ID))
 	if err != nil {
 		return taxonomy.Category{}, err
 	}
@@ -153,6 +164,64 @@ func (r *Repository) UpdateCategory(ctx context.Context, id string, u taxonomy.C
 		return taxonomy.Category{}, fmt.Errorf("commit transaction: %w", err)
 	}
 	return updated, nil
+}
+
+// MoveCategory swaps the category with its neighbour in the same level. The
+// level is renumbered 0..n-1 first, so legacy rows that all hold 0 (ordered by
+// name) get distinct values. Only sort_order changes; updated_at stays.
+func (r *Repository) MoveCategory(ctx context.Context, id string, dir taxonomy.MoveDirection) (taxonomy.Category, error) {
+	tx, err := r.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return taxonomy.Category{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, reparentLockKey); err != nil {
+		return taxonomy.Category{}, err
+	}
+	var parent *string
+	if err := tx.QueryRow(ctx, `SELECT parent_id::text FROM categories WHERE id = $1::uuid`, id).Scan(&parent); err != nil {
+		return taxonomy.Category{}, mapCategoryError(err)
+	}
+	rows, err := tx.Query(ctx, `SELECT c.id::text FROM categories c WHERE c.parent_id IS NOT DISTINCT FROM $1::uuid `+treeOrder, parent)
+	if err != nil {
+		return taxonomy.Category{}, err
+	}
+	ids := []string{}
+	at := -1
+	for rows.Next() {
+		var sibling string
+		if err := rows.Scan(&sibling); err != nil {
+			rows.Close()
+			return taxonomy.Category{}, err
+		}
+		if sibling == id {
+			at = len(ids)
+		}
+		ids = append(ids, sibling)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return taxonomy.Category{}, err
+	}
+	other := at - 1
+	if dir == taxonomy.MoveDown {
+		other = at + 1
+	}
+	if other >= 0 && other < len(ids) {
+		ids[at], ids[other] = ids[other], ids[at]
+	}
+	if _, err := tx.Exec(ctx, `UPDATE categories c SET sort_order = v.pos::int - 1 `+
+		`FROM unnest($1::text[]::uuid[]) WITH ORDINALITY AS v(id, pos) WHERE c.id = v.id AND c.sort_order <> v.pos::int - 1`, ids); err != nil {
+		return taxonomy.Category{}, err
+	}
+	moved, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories c WHERE c.id = $1::uuid`, id))
+	if err != nil {
+		return taxonomy.Category{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return taxonomy.Category{}, fmt.Errorf("commit transaction: %w", err)
+	}
+	return moved, nil
 }
 
 // DeleteCategory relies on the parent foreign key (no ON DELETE action) to
@@ -371,7 +440,7 @@ func (r *Repository) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, err
 
 func scanCategory(row pgx.Row) (taxonomy.Category, error) {
 	var c taxonomy.Category
-	if err := row.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return taxonomy.Category{}, mapCategoryError(err)
 	}
 	c.CreatedAt, c.UpdatedAt = c.CreatedAt.UTC(), c.UpdatedAt.UTC()
@@ -400,7 +469,7 @@ func queryCategories(ctx context.Context, q querier, sql string, args ...any) ([
 	items := []taxonomy.Category{}
 	for rows.Next() {
 		var c taxonomy.Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.CreatedAt, c.UpdatedAt = c.CreatedAt.UTC(), c.UpdatedAt.UTC()

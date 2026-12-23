@@ -19,6 +19,7 @@ backend/
     cleanup-sessions/         CLI xóa session hết hạn (chạy tay hoặc cron; API đã có worker)
     rbac-bootstrap/           CLI đồng bộ permission catalog và system roles, tùy chọn cấp admin; chạy tay, API không gọi
     db-seed/                  CLI đổ dữ liệu local (UserSeeder, RoleSeeder); không chạy trong goose up
+    recover-media/            CLI đối soát và dọn rác media (intent quá hạn, purge thùng rác, variant mồ côi, audit); chạy tay hoặc cron
   internal/
     app/                      NewRouter: middleware chung, health/ready, gọi Register của từng module
     config/                   Load: đọc và kiểm tra biến môi trường
@@ -28,7 +29,7 @@ backend/
         postgres/             adapter PostgreSQL: Repository cho bảng contents (kể cả sáu phép chuyển trạng thái, PublishDue cho worker và hai truy vấn public)
       taxonomy/               gói gốc của module: kiểu Category/Tag, Repository, sentinel, CategoryService, TagService, ContentLinkService. Không import Gin/pgx/net/http, không import module content
         postgres/             adapter PostgreSQL: Repository cho bốn bảng taxonomy (cây category, liên kết với content), một advisory lock cho reparent và các khóa dòng
-        taxonomyhttp/         adapter HTTP: mười lăm route (/categories, /categories/tree, /tags, /contents/:id/categories, /contents/:id/tags), nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
+        taxonomyhttp/         adapter HTTP: mười sáu route (/categories, /categories/tree, /tags, /contents/:id/categories, /contents/:id/tags), nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
       identity/               gói gốc của module: Service, Repository, Principal, mật khẩu. Không import Gin/pgx
         administrationhttp/  adapter HTTP: administration DTO and user lifecycle routes
         managementpg/        shared PostgreSQL management writer lock/live-authority protocol, reused by RBAC persistence
@@ -88,7 +89,7 @@ Module nghiệp vụ (`internal/modules/<tên>`) có ba lớp:
 | SQL | `<tên>/postgres` | gói gốc của chính module, pgx, `internal/shared/*` |
 | HTTP | `<tên>/<tên>http` | gói gốc của chính module, Gin, `internal/platform/httpapi`, `internal/shared/*` |
 
-Giữa các module: chỉ import gói gốc của module khác (hợp đồng: kiểu, interface, sentinel, hàm như `identity.PrincipalFromContext`). Không import `postgres/` hay `<tên>http/` của module khác. Có một ngoại lệ về bảng đã được duyệt (X1): hai bảng liên kết của Taxonomy có khóa ngoại sang `contents`, Taxonomy ghi chúng và đọc `contents`, còn Content chỉ đọc chúng bằng `EXISTS` ở bộ lọc danh sách; xem [Taxonomy](taxonomy.md). Phụ thuộc đi vào qua tham số constructor; riêng middleware xác thực truyền vào adapter HTTP dưới dạng `gin.HandlerFunc`. Chi tiết và ví dụ ở [Mở rộng core](extending.md).
+Giữa các module: chỉ import gói gốc của module khác (hợp đồng: kiểu, interface, sentinel, hàm như `identity.PrincipalFromContext`). Không import `postgres/` hay `<tên>http/` của module khác, trừ hai điểm dùng chung đã chấp nhận: các adapter HTTP import `rbac/rbachttp` cho middleware `RequirePermission`, và `rbac/postgres` dùng lại giao thức khóa quản trị ở `identity/managementpg`. Có một ngoại lệ về bảng đã được duyệt (X1): hai bảng liên kết của Taxonomy có khóa ngoại sang `contents`, Taxonomy ghi chúng và đọc `contents`, còn Content chỉ đọc chúng bằng `EXISTS` ở bộ lọc danh sách; xem [Taxonomy](taxonomy.md). Phụ thuộc đi vào qua tham số constructor; riêng middleware xác thực truyền vào adapter HTTP dưới dạng `gin.HandlerFunc`. Chi tiết và ví dụ ở [Mở rộng core](extending.md).
 
 `apperror` cũng không import Gin. Handler dịch lỗi bằng `httpapi.Fail`; service trả `*apperror.Error` với message an toàn cho client. `Cause` giữ cho `Unwrap`, `errors.Is` và `errors.As`, kể cả khi service bọc bằng `fmt.Errorf("operation: %w", err)`. Cause không đi vào response hay log nguyên văn. Lỗi `internal` luôn trả thông báo chung, bỏ qua message riêng.
 

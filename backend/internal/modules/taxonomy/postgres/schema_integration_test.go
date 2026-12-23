@@ -283,6 +283,7 @@ func TestIntegrationMigrationDownUp(t *testing.T) {
 	}
 
 	exec(t, ctx, pool, migrationSQL(t, taxonomyMigration, "up"))
+	exec(t, ctx, pool, migrationSQL(t, sortOrderMigr, "up"))
 	for _, table := range taxonomyTables {
 		if !tableExists(t, ctx, pool, table) {
 			t.Errorf("%s missing after the second Up", table)

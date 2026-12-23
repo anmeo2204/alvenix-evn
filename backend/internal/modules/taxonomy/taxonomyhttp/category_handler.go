@@ -40,6 +40,7 @@ func (h *CategoryHandler) Register(api *gin.RouterGroup) {
 	categories.GET("/:id", h.require(rbac.CategoriesRead), h.get)
 	categories.POST("", h.csrf, h.require(rbac.CategoriesManage), h.create)
 	categories.PATCH("/:id", h.csrf, h.require(rbac.CategoriesManage), h.update)
+	categories.POST("/:id/move", h.csrf, h.require(rbac.CategoriesManage), h.move)
 	categories.DELETE("/:id", h.csrf, h.require(rbac.CategoriesManage), h.delete)
 }
 
@@ -61,6 +62,7 @@ type categoryResponse struct {
 	Name      string    `json:"name"`
 	Slug      string    `json:"slug"`
 	ParentID  *string   `json:"parent_id"`
+	SortOrder int       `json:"sort_order"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -77,7 +79,7 @@ type categoryTreeNode struct {
 
 func presentCategory(c taxonomy.Category) categoryResponse {
 	return categoryResponse{
-		ID: c.ID, Name: c.Name, Slug: c.Slug, ParentID: c.ParentID,
+		ID: c.ID, Name: c.Name, Slug: c.Slug, ParentID: c.ParentID, SortOrder: c.SortOrder,
 		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(),
 	}
 }
@@ -156,6 +158,29 @@ func (h *CategoryHandler) update(c *gin.Context) {
 		return
 	}
 	httpapi.Success(c, http.StatusOK, presentCategory(updated))
+}
+
+func (h *CategoryHandler) move(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	var input struct {
+		Direction json.RawMessage `json:"direction"`
+	}
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	var fields []apperror.FieldError
+	direction := optionalNullable("direction", input.Direction, &fields)
+	if len(fields) > 0 {
+		httpapi.Fail(c, validation(fields))
+		return
+	}
+	moved, err := h.service.Move(c.Request.Context(), c.Param("id"), taxonomy.MoveDirection(direction))
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, http.StatusOK, presentCategory(moved))
 }
 
 func (h *CategoryHandler) delete(c *gin.Context) {

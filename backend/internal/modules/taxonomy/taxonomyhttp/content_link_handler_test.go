@@ -258,10 +258,10 @@ func TestContentLinkObjectShape(t *testing.T) {
 		Data []map[string]any `json:"data"`
 	}
 	cats.decode(t, &c)
-	if len(c.Data) != 1 || len(c.Data[0]) != 6 {
+	if len(c.Data) != 1 || len(c.Data[0]) != 7 {
 		t.Fatalf("category object: %s", cats.raw)
 	}
-	for _, key := range []string{"id", "name", "slug", "parent_id", "created_at", "updated_at"} {
+	for _, key := range []string{"id", "name", "slug", "parent_id", "sort_order", "created_at", "updated_at"} {
 		if _, ok := c.Data[0][key]; !ok {
 			t.Fatalf("category object lacks %s: %s", key, cats.raw)
 		}

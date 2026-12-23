@@ -55,3 +55,7 @@ historical backends reachable for restore, purge and recovery.
 ## A03.1 authentication generation
 
 `20261125000100_auth_generation.sql` adds internal `users.auth_generation bigint NOT NULL DEFAULT 0` with a nonnegative constraint. Apply Up explicitly before the upgraded API. Credential/status/session mutations increment it atomically with session revocation; login fences insertion against the captured generation. Down discards fencing history: do not run it on dev/production or databases with data. Coordinate explicit RBAC catalog bootstrap/seed with management writers quiesced; neither API startup nor migration runs bootstrap. See [User administration deployment](../../docs/user-administration.md).
+
+## Category sort order
+
+`20261126000100_category_sort_order.sql` adds `categories.sort_order integer NOT NULL DEFAULT 0` (check `>= 0`). Existing rows keep 0, so each level stays in name order until reordered. Apply Up before the upgraded API; the API does not run migrations. Down drops the column and the manual order: do not run it on databases with data. See [Taxonomy](../../docs/taxonomy.md).

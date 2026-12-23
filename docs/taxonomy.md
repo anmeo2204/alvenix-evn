@@ -1,6 +1,6 @@
 # Taxonomy
 
-Module `internal/modules/taxonomy` quản lý category (có cây cha-con), tag và liên kết giữa chúng với content. API có mười lăm route: sáu cho category, năm cho tag, bốn cho liên kết của một content. Mỗi route đòi một permission RBAC (mục Phân quyền). `admin/` có màn Categories (cây) và Tags, cùng bộ chọn nhãn trong form Content. Chưa có category nhiều cha, thứ tự sắp xếp tay, tìm kiếm hay xóa dây chuyền một cây. Module theo quy ước ba lớp ở [Mở rộng core](extending.md); route Content nằm ở [Content](content.md), phân quyền ở [RBAC](rbac.md).
+Module `internal/modules/taxonomy` quản lý category (có cây cha-con), tag và liên kết giữa chúng với content. API có mười sáu route: bảy cho category, năm cho tag, bốn cho liên kết của một content. Mỗi route đòi một permission RBAC (mục Phân quyền). `admin/` có màn Categories (cây) và Tags, cùng bộ chọn nhãn trong form Content. Category sắp xếp tay theo từng cấp (nút Lên/Xuống). Chưa có category nhiều cha, sắp xếp theo tên hoặc ngày tạo, kéo thả, tìm kiếm hay xóa dây chuyền một cây. Module theo quy ước ba lớp ở [Mở rộng core](extending.md); route Content nằm ở [Content](content.md), phân quyền ở [RBAC](rbac.md).
 
 ## Package
 
@@ -14,11 +14,11 @@ Nối dây ở `cmd/api/main.go`: ba service dùng chung `taxonomypg.New(pool)`,
 
 ## Dữ liệu
 
-Migration `backend/migrations/20261118000100_taxonomy.sql` tạo bốn bảng. Down của migration xóa bốn bảng theo thứ tự phụ thuộc và không đụng `contents`; không chạy Down trên database có dữ liệu (xem [backend/migrations/README.md](../backend/migrations/README.md)).
+Migration `backend/migrations/20261118000100_taxonomy.sql` tạo bốn bảng; `20261126000100_category_sort_order.sql` thêm cột `categories.sort_order` (dòng cũ nhận 0, nên mỗi cấp vẫn theo tên cho tới khi có người đổi chỗ; Down bỏ cột và mất thứ tự tay, không chạy trên database có dữ liệu). Down của migration xóa bốn bảng theo thứ tự phụ thuộc và không đụng `contents`; không chạy Down trên database có dữ liệu (xem [backend/migrations/README.md](../backend/migrations/README.md)).
 
 | Bảng | Cột | Ràng buộc |
 | --- | --- | --- |
-| `categories` | `id uuid`, `name`, `slug`, `parent_id uuid NULL`, `created_at`, `updated_at` | `categories_pkey`; `categories_slug_key` (unique); `categories_name_check` (có ký tự không phải khoảng trắng, tối đa 255 ký tự); `categories_slug_check` (`^[a-z0-9-]+$`, tối đa 255); `categories_parent_not_self_check` (`parent_id <> id`); `categories_parent_id_fkey` tới `categories(id)` **không có `ON DELETE`**; index `categories_parent_id_idx` |
+| `categories` | `id uuid`, `name`, `slug`, `parent_id uuid NULL`, `sort_order integer NOT NULL DEFAULT 0`, `created_at`, `updated_at` | `categories_pkey`; `categories_slug_key` (unique); `categories_name_check` (có ký tự không phải khoảng trắng, tối đa 255 ký tự); `categories_slug_check` (`^[a-z0-9-]+$`, tối đa 255); `categories_parent_not_self_check` (`parent_id <> id`); `categories_sort_order_check` (`sort_order >= 0`); `categories_parent_id_fkey` tới `categories(id)` **không có `ON DELETE`**; index `categories_parent_id_idx` |
 | `tags` | `id uuid`, `name`, `slug`, `created_at`, `updated_at` | `tags_pkey`; `tags_slug_key`; `tags_name_check`; `tags_slug_check` |
 | `content_categories` | `content_id`, `category_id` | `content_categories_pkey (content_id, category_id)`; `content_categories_content_id_fkey` tới `contents(id)` `ON DELETE CASCADE`; `content_categories_category_id_fkey` tới `categories(id)` `ON DELETE CASCADE`; index `content_categories_category_id_idx` |
 | `content_tags` | `content_id`, `tag_id` | `content_tags_pkey (content_id, tag_id)`; `content_tags_content_id_fkey` `ON DELETE CASCADE`; `content_tags_tag_id_fkey` `ON DELETE CASCADE`; index `content_tags_tag_id_idx` |
@@ -44,6 +44,7 @@ Category (`CategoryHandler.Register`):
 | GET | `/api/v1/categories/:id` | `Auth()`, `categories.read` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
 | POST | `/api/v1/categories` | `Auth()`, `CSRF()`, `categories.manage` | 201 `{"data":<category>}` | 400, 401, 403, 409 |
 | PATCH | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.manage` | 200 `{"data":<category>}` | 400, 401, 403, 404, 409 |
+| POST | `/api/v1/categories/:id/move` | `Auth()`, `CSRF()`, `categories.manage` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
 | DELETE | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.manage` | 204, không có body | 400, 401, 403, 404, 409 |
 
 Tag (`TagHandler.Register`):
@@ -70,10 +71,10 @@ Không có route nào khác: không có GET `/tags/tree`, không có POST/DELETE
 Đối tượng trả về:
 
 ```json
-{"id":"123e4567-e89b-42d3-a456-426614174000","name":"News","slug":"news","parent_id":null,"created_at":"2026-11-18T03:00:00Z","updated_at":"2026-11-18T03:00:00Z"}
+{"id":"123e4567-e89b-42d3-a456-426614174000","name":"News","slug":"news","parent_id":null,"sort_order":0,"created_at":"2026-11-18T03:00:00Z","updated_at":"2026-11-18T03:00:00Z"}
 ```
 
-Tag có `id`, `name`, `slug`, `created_at`, `updated_at` (không có `parent_id`). Node của tree là category cộng `children`, luôn là mảng (lá có `[]`, không bao giờ `null`). `parent_id` là `null` với category gốc.
+Category có `sort_order` (số nguyên, thứ tự trong cùng cấp). Tag có `id`, `name`, `slug`, `created_at`, `updated_at` (không có `parent_id`). Node của tree là category cộng `children`, luôn là mảng (lá có `[]`, không bao giờ `null`). `parent_id` là `null` với category gốc.
 
 Danh sách phân trang theo cùng quy tắc với Content: `page` từ 1 đến 10.000.000 (mặc định 1), `per_page` từ 1 đến 100 (mặc định 20). Số không hợp lệ trả 400 code `type`, ngoài khoảng trả `min` hoặc `max`; không tự kẹp. Tham số lạ bị bỏ qua. Response `{"data":{"items":[...],"pagination":{"page","per_page","total","total_pages"}}}`, `items` luôn là mảng. Sắp xếp luôn theo `name` rồi `id` tăng dần, với `name` theo collation `C` (so sánh theo byte, không theo locale của database). `total` và trang được đọc trong một transaction `REPEATABLE READ` chỉ đọc, nên nhất quán với nhau.
 
@@ -102,7 +103,7 @@ Thứ tự middleware, ngay sau `noStore`:
 - Đọc: `Auth()` → `RequirePermission` → handler.
 - Ghi: `Auth()` → `CSRF()` → `RequirePermission` → handler.
 
-Hệ quả giống Content: không session trả 401; token hoặc Origin sai trả 403 mà không hỏi quyền; quyền chạy trước handler, nên user thiếu quyền nhận 403 kể cả với `:id` sai dạng hoặc không tồn tại (không phải 400 hay 404); lỗi khi kiểm quyền trả 500 `INTERNAL_ERROR` (fail closed). User chưa có role nào nhận 403 trên cả mười lăm route.
+Hệ quả giống Content: không session trả 401; token hoặc Origin sai trả 403 mà không hỏi quyền; quyền chạy trước handler, nên user thiếu quyền nhận 403 kể cả với `:id` sai dạng hoặc không tồn tại (không phải 400 hay 404); lỗi khi kiểm quyền trả 500 `INTERNAL_ERROR` (fail closed). User chưa có role nào nhận 403 trên cả mười sáu route.
 
 ## Body và code lỗi
 
@@ -171,7 +172,7 @@ PATCH hợp lệ luôn đặt `updated_at = now()`, kể cả khi giá trị g�
 
 ## Tree
 
-`GET /categories/tree` trả toàn bộ category thành một rừng: mảng các gốc, mỗi node có `children`, ở mọi mức sắp xếp theo `name` rồi `id`. Không có category thì `data` là `[]`.
+`GET /categories/tree` trả toàn bộ category thành một rừng: mảng các gốc, mỗi node có `children`, ở mọi mức sắp xếp theo `sort_order`, rồi `name` (collation `C`), rồi `id`. Không có category thì `data` là `[]`.
 
 - **Không phân trang và không có giới hạn cứng** về số category hay độ sâu. Service đọc mọi category bằng một câu truy vấn rồi dựng cây bằng ngăn xếp tường minh (không đệ quy), nên độ sâu không bị giới hạn bởi call stack.
 - **Rủi ro response lớn:** kích thước response và bộ nhớ tăng tuyến tính theo số category. Với số lượng rất lớn, dùng `GET /categories` (phân trang, phẳng, có `parent_id`) để duyệt. Thêm trần hay phân trang cho tree là thay đổi hợp đồng, chưa làm.
@@ -229,3 +230,14 @@ go test -race -count=10 -v ./internal/app -run TestIntegrationTaxonomyConcurrent
 ```
 
 Hai lệnh sau cần `IDENTITY_TEST_DATABASE_URL` trỏ tới `golang_core_test` local, nhập bằng prompt ẩn như README gốc. `python3 scripts/smoke.py` có thêm một hành trình Taxonomy trên binary thật: `GET /permissions` trả 13 item, admin tạo category, tag và content, gắn liên kết, rồi `GET /contents?category_id=...&tag_id=...` trả đúng content đó; smoke cũng kiểm tra Goose áp đủ năm migration và lần `up` thứ hai không áp thêm gì.
+
+## Sắp xếp category
+
+Thứ tự là thủ công và chỉ có nghĩa trong một cấp (cùng `parent_id`, kể cả cấp gốc). `GET /categories/tree` sắp mỗi cấp theo `sort_order`, rồi `name`, rồi `id`; `GET /categories` (phân trang) vẫn theo `name`, `id`.
+
+- Category mới nằm cuối cấp: `sort_order` bằng giá trị lớn nhất của cấp cộng 1 (0 nếu cấp rỗng).
+- `PATCH` đổi `parent_id` sang cha khác đưa category xuống cuối cấp mới; đặt lại đúng cha cũ giữ nguyên vị trí. Con đi theo cha vì thứ tự chỉ nằm ở cấp của chính nó.
+- `POST /categories/:id/move` với `{"direction":"up"|"down"}` đổi chỗ với category liền kề cùng cấp và trả category sau khi đổi. Ở đầu hoặc cuối cấp thì không đổi gì (200). `direction` thiếu hoặc khác `up`/`down` trả 400 field `direction`; `:id` không tồn tại trả 404. Mỗi lần gọi đánh lại số `0..n-1` cho cả cấp (dữ liệu cũ cùng 0 thành dãy riêng theo thứ tự tên) và không đổi `updated_at`.
+- Xóa category không đánh lại số, thứ tự tương đối của các category còn lại giữ nguyên.
+- Create, reparent và move dùng chung advisory lock của module nên hai thao tác song song không cấp trùng số.
+- Admin: mỗi dòng ở màn Categories có nút Lên/Xuống (chỉ hiện với `categories.manage`), vô hiệu ở đầu/cuối cấp, có thông báo thành công/lỗi cho trình đọc màn hình.

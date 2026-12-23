@@ -30,6 +30,7 @@ type memoryRepo struct {
 	err     error
 	created Category
 	updated CategoryUpdate
+	moved   MoveDirection
 	tick    int
 }
 
@@ -103,7 +104,22 @@ func (r *memoryRepo) AllCategories(context.Context) ([]Category, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
-	return r.sorted(), nil
+	out := r.sorted()
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SortOrder < out[j].SortOrder })
+	return out, nil
+}
+
+func (r *memoryRepo) MoveCategory(_ context.Context, id string, dir MoveDirection) (Category, error) {
+	r.writes++
+	r.moved = dir
+	if r.err != nil {
+		return Category{}, r.err
+	}
+	i := r.find(id)
+	if i < 0 {
+		return Category{}, ErrCategoryNotFound
+	}
+	return r.cats[i], nil
 }
 
 func (r *memoryRepo) UpdateCategory(_ context.Context, id string, u CategoryUpdate) (Category, error) {
@@ -561,5 +577,41 @@ func TestCategoryUnexpectedErrorIsInternal(t *testing.T) {
 				t.Fatalf("err=%v message=%q", err, app.PublicMessage)
 			}
 		})
+	}
+}
+
+func TestCategoryTreeManualOrder(t *testing.T) {
+	r := threeLevels()
+	r.cats[0].SortOrder = 1 // Root after Other, which keeps 0
+	r.cats[3].SortOrder = 0
+	r.seed(idN(5), "Alpha", "alpha", ptr(idN(1)))
+	r.cats[4].SortOrder = 1 // Alpha after Child (0)
+	roots, err := NewCategoryService(r).Tree(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roots[0].Category.Name != "Other" || roots[1].Category.Name != "Root" {
+		t.Fatalf("roots=%v", roots)
+	}
+	if kids := roots[1].Children; kids[0].Category.Name != "Child" || kids[1].Category.Name != "Alpha" {
+		t.Fatalf("children=%v", kids)
+	}
+}
+
+func TestCategoryMove(t *testing.T) {
+	r := threeLevels()
+	s := NewCategoryService(r)
+	if _, err := s.Move(context.Background(), strings.ToUpper(idN(1)), MoveDown); err != nil || r.moved != MoveDown {
+		t.Fatalf("move: %v %q", err, r.moved)
+	}
+	_, err := s.Move(context.Background(), unknownID, MoveUp)
+	requireApp(t, err, apperror.NotFound)
+	_, err = s.Move(context.Background(), "nope", MoveUp)
+	requireApp(t, err, apperror.Validation, field("id", "uuid"))
+	writes := r.writes
+	_, err = s.Move(context.Background(), idN(1), "sideways")
+	requireApp(t, err, apperror.Validation, field("direction", "format"))
+	if r.writes != writes {
+		t.Fatal("invalid direction reached the repository")
 	}
 }

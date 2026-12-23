@@ -348,18 +348,21 @@ func e2eFlatten(nodes []e2eNode) int {
 }
 
 // e2eRequireOrdered requires every sibling list of the forest to be ordered by
-// name then id, byte-wise like the C collation of the API.
+// sort_order, then name, then id, byte-wise like the C collation of the API.
 func e2eRequireOrdered(t *testing.T, nodes []e2eNode) {
 	t.Helper()
 	for i := range nodes {
 		if i > 0 {
 			prev, cur := nodes[i-1], nodes[i]
-			c := strings.Compare(prev.Name, cur.Name)
+			c := prev.SortOrder - cur.SortOrder
+			if c == 0 {
+				c = strings.Compare(prev.Name, cur.Name)
+			}
 			if c == 0 {
 				c = strings.Compare(prev.ID, cur.ID)
 			}
 			if c >= 0 {
-				t.Fatalf("siblings %q and %q are not ordered by name, id", prev.Name, cur.Name)
+				t.Fatalf("siblings %q and %q are not ordered by sort_order, name, id", prev.Name, cur.Name)
 			}
 		}
 		e2eRequireOrdered(t, nodes[i].Children)
@@ -386,19 +389,16 @@ func e2eJourneyAdmin(t *testing.T, env *e2eEnv, admin *e2eSession) {
 		name string
 		fn   func(t *testing.T)
 	}{
-		{"tree of three levels ordered by name, id", func(t *testing.T) {
-			// Created out of order on purpose: the API must order them.
+		{"tree of three levels in creation order", func(t *testing.T) {
+			// New categories go to the end of their level, so creation order is the tree order.
 			rootB = env.createCategory(t, admin, "Root B", "j2-root-b", nil)
 			rootA = env.createCategory(t, admin, "Root A", "j2-root-a", nil)
 			zed = env.createCategory(t, admin, "Zed", "j2-zed", &rootA.ID)
 			mid = env.createCategory(t, admin, "Mid", "j2-mid", &rootA.ID)
 			leaf = env.createCategory(t, admin, "Leaf", "j2-leaf", &mid.ID)
-			// Two siblings with the same name are ordered by id.
+			// Two siblings with the same name stay in creation order.
 			twinHigh = env.createCategory(t, admin, "Twin", "j2-twin-1", &rootB.ID)
 			twinLow = env.createCategory(t, admin, "Twin", "j2-twin-2", &rootB.ID)
-			if twinHigh.ID < twinLow.ID {
-				twinHigh, twinLow = twinLow, twinHigh
-			}
 
 			var tree []e2eNode
 			env.do(admin, http.MethodGet, "/categories/tree", nil).want(t, http.StatusOK).data(t, &tree)
@@ -410,11 +410,11 @@ func e2eJourneyAdmin(t *testing.T, env *e2eEnv, admin *e2eSession) {
 			indexOf := func(id string) int {
 				return slices.IndexFunc(tree, func(n e2eNode) bool { return n.ID == id })
 			}
-			if indexOf(rootA.ID) < 0 || indexOf(rootA.ID) > indexOf(rootB.ID) {
-				t.Fatal("Root A must come before Root B")
+			if indexOf(rootB.ID) < 0 || indexOf(rootB.ID) > indexOf(rootA.ID) {
+				t.Fatal("Root B was created first and must come before Root A")
 			}
-			if got := e2eChildIDs(nodeA); !slices.Equal(got, []string{mid.ID, zed.ID}) {
-				t.Fatalf("children of Root A = %d nodes in the wrong order, want Mid then Zed", len(got))
+			if got := e2eChildIDs(nodeA); !slices.Equal(got, []string{zed.ID, mid.ID}) {
+				t.Fatalf("children of Root A = %d nodes in the wrong order, want Zed then Mid", len(got))
 			}
 			nodeMid := e2eFind(nodeA.Children, mid.ID)
 			if got := e2eChildIDs(nodeMid); !slices.Equal(got, []string{leaf.ID}) {
@@ -423,8 +423,8 @@ func e2eJourneyAdmin(t *testing.T, env *e2eEnv, admin *e2eSession) {
 			if nodeLeaf := e2eFind(nodeMid.Children, leaf.ID); nodeLeaf == nil || nodeLeaf.Children == nil || len(nodeLeaf.Children) != 0 {
 				t.Fatal("Leaf must have an empty, non-null children list")
 			}
-			if got := e2eChildIDs(nodeB); !slices.Equal(got, []string{twinLow.ID, twinHigh.ID}) {
-				t.Fatal("twins are not ordered by id")
+			if got := e2eChildIDs(nodeB); !slices.Equal(got, []string{twinHigh.ID, twinLow.ID}) {
+				t.Fatal("twins are not in creation order")
 			}
 
 			var all e2ePage[e2eCategory]
