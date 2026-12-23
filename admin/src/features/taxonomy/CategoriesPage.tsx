@@ -1,6 +1,7 @@
-import {useState, type FormEvent} from 'react'
+import {useEffect, useRef, useState, type FormEvent} from 'react'
+import {useSlug} from '@/lib/slug'
 import {useTranslation} from 'react-i18next'
-import {CornerDownRight, Pencil, Plus, Trash2} from 'lucide-react'
+import {ArrowDown, ArrowUp, CornerDownRight, Pencil, Plus, Trash2} from 'lucide-react'
 import {Button, Card, Input, Modal, Select} from '@/components/ui'
 import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
@@ -12,6 +13,7 @@ import {
     deleteCategory,
     flattenTree,
     getCategoryTree,
+    moveCategory,
     patchCategory,
     type Category,
 } from './api'
@@ -27,6 +29,36 @@ export function CategoriesPage() {
     const [actionError, setActionError] = useState<unknown>()
     const manage = can('categories.manage')
     const flat = flattenTree(data ?? [])
+    const moving = useRef(false)
+    const [notice, setNotice] = useState('')
+    const focusAfter = useRef<{id: string; dir: 'up' | 'down'} | null>(null)
+
+    // After a move the pressed button may become disabled; keep focus on a usable one.
+    useEffect(() => {
+        const target = focusAfter.current
+        if (!target || loading) return
+        focusAfter.current = null
+        const pick = (dir: string) =>
+            document.querySelector<HTMLButtonElement>(`[data-move="${target.id}:${dir}"]:not(:disabled)`)
+        ;(pick(target.dir) ?? pick(target.dir === 'up' ? 'down' : 'up'))?.focus()
+    }, [data, loading])
+
+    async function move(category: Category, dir: 'up' | 'down') {
+        if (moving.current) return // one move at a time: the list is renumbered on the server
+        moving.current = true
+        setActionError(undefined)
+        setNotice('')
+        try {
+            await moveCategory(category.id, dir)
+            focusAfter.current = {id: category.id, dir}
+            setNotice(t('orderUpdated'))
+            reload()
+        } catch (e) {
+            setActionError(e)
+            setNotice(t('orderFailed'))
+        }
+        moving.current = false
+    }
 
     async function confirmDelete() {
         if (!removing) return
@@ -53,6 +85,9 @@ export function CategoriesPage() {
                 }
             />
             <ApiErrorAlert error={actionError} />
+            <p role="status" className="sr-only">
+                {notice}
+            </p>
             <Card>
                 <LoadState loading={loading} error={error} reload={reload} />
                 {data &&
@@ -66,7 +101,7 @@ export function CategoriesPage() {
                                 {manage && <Th />}
                             </THead>
                             <tbody>
-                                {flat.map(({category, depth}) => (
+                                {flat.map(({category, depth, first, last}) => (
                                     <Tr key={category.id}>
                                         <Td>
                                             <span
@@ -90,6 +125,28 @@ export function CategoriesPage() {
                                         {manage && (
                                             <Td>
                                                 <div className="flex justify-end gap-1">
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        data-move={`${category.id}:up`}
+                                                        disabled={first}
+                                                        aria-label={t('moveUpNamed', {name: category.name})}
+                                                        onClick={() => void move(category, 'up')}
+                                                    >
+                                                        <ArrowUp aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('moveUp')}
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        data-move={`${category.id}:down`}
+                                                        disabled={last}
+                                                        aria-label={t('moveDownNamed', {name: category.name})}
+                                                        onClick={() => void move(category, 'down')}
+                                                    >
+                                                        <ArrowDown aria-hidden className="h-3.5 w-3.5" />
+                                                        {t('moveDown')}
+                                                    </Button>
                                                     <Button
                                                         size="sm"
                                                         variant="ghost"
@@ -171,7 +228,7 @@ function CategoryForm({
 }) {
     const {t} = useTranslation('taxonomy')
     const [name, setName] = useState(category?.name ?? '')
-    const [slug, setSlug] = useState(category?.slug ?? '')
+    const {slug, onName, onSlug} = useSlug(category?.slug)
     const [parent, setParent] = useState(category?.parent_id ?? '')
     const [error, setError] = useState<unknown>()
     const [pending, setPending] = useState(false)
@@ -204,11 +261,14 @@ function CategoryForm({
         >
             <label className="block">
                 {t('name')}
-                <Input required value={name} onChange={(e) => setName(e.target.value)} />
+                <Input required value={name} onChange={(e) => {
+                        setName(e.target.value)
+                        onName(e.target.value)
+                    }} />
             </label>
             <label className="block">
                 {t('slug')}
-                <Input required value={slug} onChange={(e) => setSlug(e.target.value)} />
+                <Input required value={slug} onChange={(e) => onSlug(e.target.value)} />
             </label>
             <div>
                 <span>{t('parent')}</span>

@@ -11,6 +11,7 @@ export interface Category {
     name: string
     slug: string
     parent_id: string | null
+    sort_order: number
     created_at: string
     updated_at: string
 }
@@ -43,6 +44,12 @@ export const createCategory = (body: CategoryBody) =>
     apiRequest<Category>('/categories', {method: 'POST', body, requiredPermission: 'categories.manage'})
 export const patchCategory = (id: string, body: CategoryBody) =>
     apiRequest<Category>(categoryPath(id), {method: 'PATCH', body, requiredPermission: 'categories.manage'})
+export const moveCategory = (id: string, direction: 'up' | 'down') =>
+    apiRequest<Category>(`${categoryPath(id)}/move`, {
+        method: 'POST',
+        body: {direction},
+        requiredPermission: 'categories.manage',
+    })
 export const deleteCategory = (id: string) =>
     apiRequest(categoryPath(id), {
         method: 'DELETE',
@@ -65,10 +72,15 @@ export const deleteTag = (id: string) =>
 export interface FlatCategory {
     category: Category
     depth: number
+    /** First / last among its siblings (same parent), after `excludeId` is skipped. */
+    first: boolean
+    last: boolean
 }
-/** Depth-first flatten of the tree, skipping `excludeId` and its descendants. */
+/** Depth-first flatten of the tree in sibling order, skipping `excludeId` and its descendants. */
 export function flattenTree(nodes: CategoryNode[], excludeId?: string, depth = 0): FlatCategory[] {
-    return nodes.flatMap((n) =>
-        n.id === excludeId ? [] : [{category: n, depth}, ...flattenTree(n.children, excludeId, depth + 1)],
-    )
+    const siblings = nodes.filter((n) => n.id !== excludeId)
+    return siblings.flatMap((n, i) => [
+        {category: n, depth, first: i === 0, last: i === siblings.length - 1},
+        ...flattenTree(n.children, excludeId, depth + 1),
+    ])
 }

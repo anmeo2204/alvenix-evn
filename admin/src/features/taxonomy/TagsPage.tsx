@@ -1,4 +1,5 @@
 import {useCallback, useState, type FormEvent} from 'react'
+import {useSlug} from '@/lib/slug'
 import {useTranslation} from 'react-i18next'
 import {Pencil, Plus, Trash2} from 'lucide-react'
 import {Button, Card, Input, Modal, Pagination} from '@/components/ui'
@@ -151,7 +152,7 @@ export function TagsPage() {
 function TagForm({tag, onDone, onCancel}: {tag?: Tag; onDone: () => void; onCancel: () => void}) {
     const {t} = useTranslation('taxonomy')
     const [name, setName] = useState(tag?.name ?? '')
-    const [slug, setSlug] = useState(tag?.slug ?? '')
+    const {slug, onName, onSlug} = useSlug(tag?.slug)
     const [error, setError] = useState<unknown>()
     const [pending, setPending] = useState(false)
     async function submit(e: FormEvent) {
@@ -170,11 +171,14 @@ function TagForm({tag, onDone, onCancel}: {tag?: Tag; onDone: () => void; onCanc
         <form onSubmit={submit} className="space-y-3" aria-label={tag ? t('editTag') : t('newTag')}>
             <label className="block">
                 {t('name')}
-                <Input required value={name} onChange={(e) => setName(e.target.value)} />
+                <Input required value={name} onChange={(e) => {
+                        setName(e.target.value)
+                        onName(e.target.value)
+                    }} />
             </label>
             <label className="block">
                 {t('slug')}
-                <Input required value={slug} onChange={(e) => setSlug(e.target.value)} />
+                <Input required value={slug} onChange={(e) => onSlug(e.target.value)} />
             </label>
             <ApiErrorAlert error={error} />
             <div className="flex justify-end gap-2">

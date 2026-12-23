@@ -19,5 +19,11 @@
     "save": "Lưu",
     "cancel": "Hủy",
     "confirm": "Xác nhận",
-    "totalTags": "{{count}} thẻ"
+    "totalTags": "{{count}} thẻ",
+    "moveUp": "Lên",
+    "moveDown": "Xuống",
+    "moveUpNamed": "Chuyển {{name}} lên",
+    "moveDownNamed": "Chuyển {{name}} xuống",
+    "orderUpdated": "Đã cập nhật thứ tự",
+    "orderFailed": "Không thể đổi thứ tự"
 }

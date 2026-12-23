@@ -19,5 +19,11 @@
     "save": "Save",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "totalTags": "{{count}} tags"
+    "totalTags": "{{count}} tags",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveUpNamed": "Move {{name}} up",
+    "moveDownNamed": "Move {{name}} down",
+    "orderUpdated": "Order updated",
+    "orderFailed": "Could not change order"
 }
