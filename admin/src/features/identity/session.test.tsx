@@ -171,3 +171,62 @@ it('keeps invalid-credentials feedback and permits another interactive attempt',
     )
     expect(screen.getByRole('alert')).toBeTruthy()
 })
+
+describe('login failure stays on the form', () => {
+    const cases: [string, () => Response | Promise<Response>, string][] = [
+        ['400', () => new Response(null, {status: 400}), 'Incorrect email or password.'],
+        ['401', () => new Response(null, {status: 401}), 'Incorrect email or password.'],
+        [
+            '429 with Retry-After',
+            () => new Response(null, {status: 429, headers: {'Retry-After': '30'}}),
+            'Too many login attempts. Try again in 30 seconds.',
+        ],
+        ['429', () => new Response(null, {status: 429}), 'Too many login attempts. Try again later.'],
+        [
+            'network error',
+            () => Promise.reject(new TypeError('offline')),
+            "Couldn't sign in. Check your connection and try again.",
+        ],
+    ]
+    it.each(cases)(
+        '%s shows the alert, keeps the email and never swaps in the loader',
+        async (_n, fail, text) => {
+            const {LoginRoute} = await import('./LoginRoute')
+            let meCalls = 0
+            // The initial session check answers at once; the re-check after the failure is slow, so a
+            // loader swap would be observable.
+            const fetch = vi
+                .fn()
+                .mockImplementation((url: string) =>
+                    url.endsWith('/auth/login')
+                        ? fail()
+                        : ++meCalls === 1
+                          ? Promise.resolve(new Response(null, {status: 401}))
+                          : new Promise((r) => setTimeout(() => r(new Response(null, {status: 401})), 100)),
+                )
+            vi.stubGlobal('fetch', fetch)
+            const {container} = render(
+                <MemoryRouter initialEntries={['/auth/login']}>
+                    <LayoutProvider>
+                        <AuthProvider>
+                            <LoginRoute />
+                        </AuthProvider>
+                    </LayoutProvider>
+                </MemoryRouter>,
+            )
+            const email = (await screen.findByLabelText('Email address')) as HTMLInputElement
+            // Any unmount of the form (loader swap) detaches this node.
+            fireEvent.change(email, {target: {value: 'person@example.com'}})
+            fireEvent.change(screen.getByLabelText('Password', {exact: true}), {target: {value: 'password'}})
+            fireEvent.click(screen.getByRole('button', {name: 'Sign in'}))
+            expect((await screen.findByRole('alert')).textContent).toContain(text)
+            await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+            expect(container.contains(email)).toBe(true)
+            await new Promise((r) => setTimeout(r, 150))
+            expect(container.contains(email)).toBe(true)
+            expect(screen.getByRole('alert').textContent).toContain(text)
+            expect(email.value).toBe('person@example.com')
+            expect(screen.getAllByRole('heading', {level: 1})).toHaveLength(1)
+        },
+    )
+})

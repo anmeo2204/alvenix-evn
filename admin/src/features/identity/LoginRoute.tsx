@@ -1,3 +1,4 @@
+import {useRef} from 'react'
 import {Navigate, useLocation} from 'react-router-dom'
 import {LoginView} from '@/components/auth/LoginView'
 import {AuthLayout} from '@/components/auth/AuthLayout'
@@ -10,13 +11,17 @@ import {useAuth} from './useAuth'
 export function LoginRoute() {
     const {status, transitioning} = useAuth()
     const location = useLocation()
+    // Once the form is up, a re-check after a failed login must not swap it for the loader.
+    const formShown = useRef(false)
 
-    if (status === 'loading' || (transitioning && status !== 'unauthenticated')) return <PageLoader />
+    if ((status === 'loading' && !formShown.current) || (transitioning && status !== 'unauthenticated'))
+        return <PageLoader />
     if (status === 'error') return <AuthErrorPanel />
     if (status === 'authenticated') {
         const from = (location.state as {from?: unknown} | null)?.from
         return <Navigate to={safeRedirectPath(from)} replace />
     }
+    formShown.current = true
     return (
         <AuthLayout>
             <LoginView />
