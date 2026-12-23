@@ -1,6 +1,7 @@
 import {useLocation} from 'react-router-dom'
 import {motion, useReducedMotion} from 'motion/react'
 import {EASE_OUT} from '@/lib/motion'
+import {useLayout} from '@/context/LayoutContext'
 
 /**
  * Thin top loading bar that animates across on each route change. Remounts on
@@ -10,7 +11,9 @@ import {EASE_OUT} from '@/lib/motion'
 export function RouteProgress() {
     const {pathname} = useLocation()
     const reduce = useReducedMotion()
-    if (reduce) return null
+    // A selected page transition is already the route-change cue; the bar would stack on it.
+    const {config} = useLayout()
+    if (reduce || config.pageTransition !== 'none') return null
     return (
         <motion.div
             key={pathname}

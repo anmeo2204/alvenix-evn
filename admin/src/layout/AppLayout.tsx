@@ -1,5 +1,6 @@
-import {useEffect, useState} from 'react'
-import {Outlet, useLocation} from 'react-router-dom'
+import {PAGE_HEADER_SLOT} from './PageHeader'
+import {Suspense, useEffect, useState} from 'react'
+import {UNSAFE_LocationContext as LocationContext, useLocation, useNavigationType, useOutlet} from 'react-router-dom'
 import {AnimatePresence} from 'motion/react'
 import {useTranslation} from 'react-i18next'
 import {Sidebar} from './Sidebar'
@@ -9,6 +10,7 @@ import {LayoutCustomizer} from './overlays/LayoutCustomizer'
 import {SearchOverlay} from './overlays/SearchOverlay'
 import {NotificationsPanel} from './overlays/NotificationsPanel'
 import {ShortcutsModal} from './overlays/ShortcutsModal'
+import {PageLoader} from '@/components/loading/PageLoader'
 import {BackToTop, RouteProgress} from '@/components/ui'
 import {CursorGlow} from '@/components/motion'
 import {useNotifications} from '@/hooks/useNotifications'
@@ -25,6 +27,10 @@ export function AppLayout() {
     const [searchOpen, setSearchOpen] = useState(false)
     const [notificationsOpen, setNotificationsOpen] = useState(false)
     const location = useLocation()
+    // useOutlet() element is captured per render, so AnimatePresence keeps the OLD page while it exits (a live <Outlet/> would already show the new route).
+    const outlet = useOutlet()
+    // Pin the location too: the exiting page (RequirePermission keys on location, PageHeader reads pathname) would otherwise re-render/remount against the NEW route.
+    const pinned = {location, navigationType: useNavigationType()}
     const {config} = useLayout()
     const {t} = useTranslation('common')
     const {notifications, unreadCount, markRead, markAllRead, resolve} = useNotifications()
@@ -94,12 +100,16 @@ export function AppLayout() {
                     onNotificationsClick={() => setNotificationsOpen(true)}
                     unreadCount={unreadCount}
                 />
+                <div id={PAGE_HEADER_SLOT} className="contents" />
                 <main id="main-content" className={`flex-1 ${fullBleed ? '' : 'px-4 py-6 lg:px-6 lg:py-6'}`}>
-                    <AnimatePresence mode="wait">
-                        <PageTransition key={location.pathname}>
-                            <Outlet />
-                        </PageTransition>
-                    </AnimatePresence>
+                    {/* Suspense sits outside PageTransition so the loader is not itself animated and the page animates once, after it loads. */}
+                    <Suspense fallback={<PageLoader />}>
+                        <AnimatePresence mode="wait">
+                            <PageTransition key={location.pathname}>
+                                <LocationContext.Provider value={pinned}>{outlet}</LocationContext.Provider>
+                            </PageTransition>
+                        </AnimatePresence>
+                    </Suspense>
                 </main>
                 <Footer />
             </div>
