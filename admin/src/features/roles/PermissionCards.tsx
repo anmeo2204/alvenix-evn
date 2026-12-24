@@ -127,7 +127,7 @@ export function PermissionCards({
                 </div>
             </div>
             {groups.length === 0 && <p className="text-sm text-muted-foreground">{t('noResourceMatch')}</p>}
-            <div className="grid items-start gap-4 xl:grid-cols-2">
+            <div className="space-y-4">
                 {groups.map(([resource, perms]) => {
                     // The read-only catalog has no controls at all: cards always open.
                     const open = readOnly || !closed.includes(resource)
@@ -170,7 +170,7 @@ export function PermissionCards({
                                     <div
                                         className={cn(
                                             'grid gap-x-4 gap-y-2',
-                                            readOnly ? 'grid-cols-1' : 'sm:grid-cols-2 2xl:grid-cols-3',
+                                            readOnly ? 'md:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4',
                                         )}
                                     >
                                         {sorted.map((p) =>
