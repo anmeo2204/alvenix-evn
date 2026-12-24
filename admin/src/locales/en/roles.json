@@ -5,7 +5,6 @@
     "role": "Role",
     "noRoles": "No roles.",
     "noPermissions": "No permissions.",
-    "permission": "Permission",
     "description": "Description",
     "catalogNote": "Read-only permission catalog",
     "system": "System",
@@ -70,5 +69,17 @@
     "action.manage": "Manage",
     "action.roles.read": "Read roles",
     "action.roles.manage": "Assign roles",
-    "action.credentials.manage": "Manage credentials"
+    "action.credentials.manage": "Manage credentials",
+    "tabInfo": "Info",
+    "tabPermissions": "Permissions",
+    "permissionCount": "Permissions",
+    "type": "Type",
+    "custom": "Custom",
+    "allPermissions": "All",
+    "roleNotFound": "Role not found.",
+    "selectedCount": "{{count}}/{{total}} selected",
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
+    "noResourceMatch": "No resource matches.",
+    "unsaved": "Unsaved change"
 }

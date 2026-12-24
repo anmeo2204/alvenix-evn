@@ -41,6 +41,8 @@ describe('combined production registration', () => {
             ['/users/new', 'users.manage'],
             ['/users/:id', 'users.read'],
             ['/roles', 'roles.read'],
+            ['/roles/new', 'roles.manage'],
+            ['/roles/:id', 'roles.read'],
             ['/permissions', 'roles.read'],
             ['/contents', 'content.read'],
             ['/contents/new', 'content.create'],
@@ -199,7 +201,10 @@ describe('combined production registration', () => {
                     expect(paths.filter((url) => url === '/api/v1/roles')).toHaveLength(
                         allowed && path === '/roles' ? 1 : 0,
                     )
-                    expect(paths.filter((url) => url === '/api/v1/permissions')).toHaveLength(allowed ? 1 : 0)
+                    // The role list no longer loads the catalog; only the catalog page does.
+                    expect(paths.filter((url) => url === '/api/v1/permissions')).toHaveLength(
+                        allowed && path === '/permissions' ? 1 : 0,
+                    )
                 })
             },
         )

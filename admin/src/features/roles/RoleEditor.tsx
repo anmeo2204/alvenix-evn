@@ -1,6 +1,18 @@
-import {useRef, useState, type FormEvent} from 'react'
+import {useEffect, useRef, useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Button, Card, CardBody, CardHeader, Alert, Badge, Input, Modal} from '@/components/ui'
+import {
+    Button,
+    Card,
+    CardBody,
+    CardHeader,
+    Alert,
+    Badge,
+    Input,
+    Modal,
+    Tab,
+    TabList,
+    Tabs,
+} from '@/components/ui'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {useAuth} from '@/features/identity/useAuth'
 import {
@@ -14,6 +26,7 @@ import {
     type CatalogPermission,
 } from './api'
 import {PermissionCards} from './PermissionCards'
+import {usePermissionLabel} from './permissionLabel'
 import {RoleError} from './shared'
 import {useOwned} from './useRoleLoad'
 
@@ -32,6 +45,9 @@ export function RoleEditor({
     onDeleted: () => void
 }) {
     const {t} = useTranslation('roles')
+    const label = usePermissionLabel()
+    // Both panels stay mounted (hidden) so drafts survive switching tabs.
+    const [tab, setTab] = useState(initial ? 'permissions' : 'info')
     const auth = useAuth()
     const can = usePermission()
     const owned = useOwned()
@@ -80,6 +96,18 @@ export function RoleEditor({
         ...(name !== role?.name ? {name} : {}),
         ...(description !== role?.description ? {description} : {}),
     }
+    const savedPermissions = role?.permissions ?? []
+    const dirty =
+        Object.keys(body).length > 0 ||
+        selection.length !== savedPermissions.length ||
+        selection.some((p) => !savedPermissions.includes(p))
+    useEffect(() => {
+        if (!dirty) return
+        // shortcut: only reload/close is guarded; in-app links need a data router (useBlocker) to confirm.
+        const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+        window.addEventListener('beforeunload', warn)
+        return () => window.removeEventListener('beforeunload', warn)
+    }, [dirty])
     async function run(action: 'save' | Confirmation) {
         if (
             busy.current ||
@@ -159,95 +187,112 @@ export function RoleEditor({
     const fieldLabel = 'block space-y-1.5 text-sm font-medium text-foreground'
     return (
         <section aria-label={role?.name ?? t('newRole')} className="space-y-6">
-            <Card>
-                <CardHeader
-                    title={<span className="text-base">{role?.name ?? t('newRole')}</span>}
-                    subtitle={
-                        role && (
-                            <>
-                                {role.is_system ? t('systemRole') : t('customRole')} · {role.id}
-                            </>
-                        )
-                    }
-                    action={role?.is_system && <Badge tone="neutral">{t('system')}</Badge>}
-                />
-                <CardBody className="space-y-4">
-                    {role && (
-                        <p className="text-xs text-muted-foreground">
-                            {t('created', {created: role.created_at, updated: role.updated_at})}
-                        </p>
+            {role && (
+                <Tabs defaultValue="permissions" value={tab} onValueChange={setTab}>
+                    <TabList>
+                        <Tab value="info">{t('tabInfo')}</Tab>
+                        <Tab value="permissions">
+                            {t('tabPermissions')} <Badge tone="neutral">{selection.length}</Badge>
+                        </Tab>
+                    </TabList>
+                </Tabs>
+            )}
+            <div hidden={tab !== 'info'}>
+                <Card>
+                    <CardHeader
+                        title={<span className="text-base">{role?.name ?? t('newRole')}</span>}
+                        subtitle={
+                            role && (
+                                <>
+                                    {role.is_system ? t('systemRole') : t('customRole')} · {role.id}
+                                </>
+                            )
+                        }
+                        action={role?.is_system && <Badge tone="neutral">{t('system')}</Badge>}
+                    />
+                    <CardBody className="space-y-4">
+                        {role && (
+                            <p className="text-xs text-muted-foreground">
+                                {t('created', {created: role.created_at, updated: role.updated_at})}
+                            </p>
+                        )}
+                        {role && readonlyRole(role) && (
+                            <p className="text-sm text-muted-foreground">{t('readOnlyRole')}</p>
+                        )}
+                        {role && !readonlyRole(role) && !roleInScope && (
+                            <p className="text-sm text-muted-foreground">{t('outOfScopeRole')}</p>
+                        )}
+                        <form onSubmit={submit} className="space-y-4">
+                            <label className={fieldLabel}>
+                                {t('name')}
+                                <Input
+                                    required
+                                    value={name}
+                                    disabled={locked}
+                                    onChange={(e) => setName(e.target.value)}
+                                />
+                            </label>
+                            <label className={fieldLabel}>
+                                {t('description')}
+                                <Input
+                                    value={description}
+                                    disabled={locked}
+                                    onChange={(e) => setDescription(e.target.value)}
+                                />
+                            </label>
+                            {allowed && (
+                                <div className="flex justify-end gap-2">
+                                    {role && (
+                                        <Button
+                                            type="button"
+                                            variant="danger"
+                                            disabled={pending || !!confirm}
+                                            onClick={() => setConfirm({kind: 'delete'})}
+                                        >
+                                            {t('deleteRole')}
+                                        </Button>
+                                    )}
+                                    <Button
+                                        type="submit"
+                                        disabled={pending || !!confirm || (role && !Object.keys(body).length)}
+                                    >
+                                        {role ? t('saveRole') : t('createRole')}
+                                    </Button>
+                                </div>
+                            )}
+                        </form>
+                    </CardBody>
+                </Card>
+            </div>
+            {role && (
+                <div hidden={tab !== 'permissions'} className="space-y-3">
+                    {held && <p className="text-sm text-muted-foreground">{t('heldNotice')}</p>}
+                    {!can('users.roles.read') && allowed && (
+                        <p className="text-sm text-muted-foreground">{t('heldUnknown')}</p>
                     )}
-                    {role && readonlyRole(role) && (
-                        <p className="text-sm text-muted-foreground">{t('readOnlyRole')}</p>
-                    )}
-                    {role && !readonlyRole(role) && !roleInScope && (
+                    {!readonlyRole(role) && !roleInScope && (
                         <p className="text-sm text-muted-foreground">{t('outOfScopeRole')}</p>
                     )}
-                    <form onSubmit={submit} className="space-y-4">
-                        <label className={fieldLabel}>
-                            {t('name')}
-                            <Input
-                                required
-                                value={name}
-                                disabled={locked}
-                                onChange={(e) => setName(e.target.value)}
-                            />
-                        </label>
-                        <label className={fieldLabel}>
-                            {t('description')}
-                            <Input
-                                value={description}
-                                disabled={locked}
-                                onChange={(e) => setDescription(e.target.value)}
-                            />
-                        </label>
-                        {allowed && (
-                            <div className="flex justify-end">
+                    <PermissionCards
+                        names={names}
+                        selected={selection}
+                        original={role.permissions}
+                        onChange={setSelection}
+                        isProtected={(p) => protectedPermissions.includes(p)}
+                        labelFor={(p) => `${p}${!catalog?.some((c) => c.name === p) ? t('absent') : ''}`}
+                        disabledReason={(p) =>
+                            !permissionEditable || pending || confirm
+                                ? 'locked'
+                                : inScope(p)
+                                  ? ''
+                                  : protectedPermissions.includes(p)
+                                    ? t('protectedHint')
+                                    : t('notHeldHint')
+                        }
+                        toolbar={
+                            allowed && (
                                 <Button
-                                    type="submit"
-                                    disabled={pending || !!confirm || (role && !Object.keys(body).length)}
-                                >
-                                    {role ? t('saveRole') : t('createRole')}
-                                </Button>
-                            </div>
-                        )}
-                    </form>
-                </CardBody>
-            </Card>
-            {role && (
-                <Card>
-                    <CardHeader title={t('permissions')} />
-                    <CardBody className="space-y-4">
-                        {held && <p className="text-sm text-muted-foreground">{t('heldNotice')}</p>}
-                        {!can('users.roles.read') && allowed && (
-                            <p className="text-sm text-muted-foreground">{t('heldUnknown')}</p>
-                        )}
-                        <PermissionCards
-                            names={names}
-                            selected={selection}
-                            onChange={setSelection}
-                            isProtected={(p) => protectedPermissions.includes(p)}
-                            labelFor={(p) => `${p}${!catalog?.some((c) => c.name === p) ? t('absent') : ''}`}
-                            disabledReason={(p) =>
-                                !permissionEditable || pending || confirm
-                                    ? 'locked'
-                                    : inScope(p)
-                                      ? ''
-                                      : protectedPermissions.includes(p)
-                                        ? t('protectedHint')
-                                        : t('notHeldHint')
-                            }
-                        />
-                        {allowed && (
-                            <div className="flex justify-end gap-2">
-                                <Button
-                                    variant="danger"
-                                    disabled={pending || !!confirm}
-                                    onClick={() => setConfirm({kind: 'delete'})}
-                                >
-                                    {t('deleteRole')}
-                                </Button>
-                                <Button
+                                    size="sm"
                                     disabled={!permissionEditable || pending || !!confirm}
                                     onClick={() =>
                                         setConfirm({kind: 'permissions', permissions: [...selection]})
@@ -255,10 +300,10 @@ export function RoleEditor({
                                 >
                                     {t('savePermissions')}
                                 </Button>
-                            </div>
-                        )}
-                    </CardBody>
-                </Card>
+                            )
+                        }
+                    />
+                </div>
             )}
             <RoleError error={error} />
             {(message === 'verifying' || message === 'permissionsRechecked') && auth.error && (
@@ -298,7 +343,7 @@ export function RoleEditor({
                             <>
                                 <p>
                                     {t('fullReplacement', {
-                                        list: confirm.permissions.join(', ') || t('emptySet'),
+                                        list: confirm.permissions.map(label).join(', ') || t('emptySet'),
                                     })}
                                 </p>
                                 <p>
@@ -306,6 +351,7 @@ export function RoleEditor({
                                         list:
                                             confirm.permissions
                                                 .filter((p) => !role?.permissions.includes(p))
+                                                .map(label)
                                                 .join(', ') || t('none'),
                                     })}
                                 </p>
@@ -314,6 +360,7 @@ export function RoleEditor({
                                         list:
                                             role?.permissions
                                                 .filter((p) => !confirm.permissions.includes(p))
+                                                .map(label)
                                                 .join(', ') || t('none'),
                                     })}
                                 </p>

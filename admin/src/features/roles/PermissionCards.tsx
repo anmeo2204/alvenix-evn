@@ -1,7 +1,7 @@
-import {useState} from 'react'
+import {useState, type ReactNode} from 'react'
 import {useTranslation} from 'react-i18next'
-import {ChevronDown, Lock} from 'lucide-react'
-import {Checkbox, Input} from '@/components/ui'
+import {ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock} from 'lucide-react'
+import {Badge, Checkbox, Input} from '@/components/ui'
 import {cn} from '@/lib/cn'
 import {groupByResource} from './api'
 
@@ -27,25 +27,35 @@ const rank = (p: string) => {
 }
 
 /**
- * One collapsible card per resource (Filament Shield layout): a select-all toggle
- * and a 4-column grid of actions. `disabledReason` returns why a cell is locked
- * (shown as a tooltip), or '' when it is editable.
+ * Filament Shield layout: one card per resource with a select-all toggle and a
+ * grid of actions, under a sticky toolbar (search, select all, expand/collapse,
+ * counter, `toolbar` slot). `disabledReason` returns why a cell is locked
+ * (tooltip), or '' when editable. `readOnly` renders the catalog without inputs.
  */
 export function PermissionCards({
     names,
-    selected,
+    selected = [],
+    original,
     onChange,
-    disabledReason,
-    labelFor,
-    isProtected,
+    disabledReason = () => 'readOnly',
+    labelFor = (p) => p,
+    isProtected = () => false,
+    describe,
+    readOnly = false,
+    toolbar,
 }: {
     names: string[]
-    selected: string[]
-    onChange: (next: string[]) => void
-    disabledReason: (permission: string) => string
+    selected?: string[]
+    /** Saved selection; cells that differ get a change marker. */
+    original?: string[]
+    onChange?: (next: string[]) => void
+    disabledReason?: (permission: string) => string
     /** Accessible name of a checkbox: the full permission name. */
-    labelFor: (permission: string) => string
-    isProtected: (permission: string) => boolean
+    labelFor?: (permission: string) => string
+    isProtected?: (permission: string) => boolean
+    describe?: (permission: string) => string
+    readOnly?: boolean
+    toolbar?: ReactNode
 }) {
     const {t} = useTranslation('roles')
     const [query, setQuery] = useState('')
@@ -53,106 +63,194 @@ export function PermissionCards({
     const resourceLabel = (r: string) => t(`resource.${r}`, {defaultValue: r})
     const actionLabel = (p: string) => t(`action.${actionOf(p)}`, {defaultValue: actionOf(p)})
     const q = query.trim().toLowerCase()
-    const groups = groupByResource(names, (p) => p).filter(
-        ([r]) => !q || r.includes(q) || resourceLabel(r).toLowerCase().includes(q),
-    )
-    const enabled = (perms: string[]) => perms.filter((p) => !disabledReason(p))
+    const all = groupByResource(names, (p) => p)
+    const groups = all.filter(([r]) => !q || r.includes(q) || resourceLabel(r).toLowerCase().includes(q))
+    const enabled = (perms: string[]) => (readOnly ? [] : perms.filter((p) => !disabledReason(p)))
     const allOn = (perms: string[]) =>
         enabled(perms).length > 0 && enabled(perms).every((p) => selected.includes(p))
     const toggle = (perms: string[]) => {
         const e = enabled(perms)
-        onChange(allOn(perms) ? selected.filter((p) => !e.includes(p)) : [...new Set([...selected, ...e])])
+        onChange?.(allOn(perms) ? selected.filter((p) => !e.includes(p)) : [...new Set([...selected, ...e])])
     }
-    const everything = groups.flatMap(([, perms]) => perms)
+    const changed = (p: string) => original !== undefined && original.includes(p) !== selected.includes(p)
     // Hidden when nothing in it is editable (read-only roles show no controls).
     const bulk = (perms: string[], label: string) =>
         enabled(perms).length > 0 && (
             <button
                 type="button"
                 aria-label={label}
-                disabled={enabled(perms).length === 0}
                 onClick={() => toggle(perms)}
-                className="text-sm font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                className="text-sm font-medium text-primary hover:underline"
             >
                 {allOn(perms) ? t('deselectAll') : t('selectAll')}
             </button>
         )
+    const allOpen = closed.length === 0
+    const visible = groups.flatMap(([, perms]) => perms)
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="permission-toolbar sticky z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface/95 px-3 py-2 backdrop-blur">
                 <Input
                     aria-label={t('searchResource')}
                     placeholder={t('searchResource')}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    className="max-w-xs"
+                    className="w-56"
                 />
-                {bulk(everything, t('selectEverything'))}
-            </div>
-            {groups.map(([resource, perms]) => {
-                const open = !closed.includes(resource)
-                const sorted = [...perms].sort((a, b) => rank(a) - rank(b))
-                return (
-                    <section key={resource} className="rounded-xl border border-border bg-surface">
+                {bulk(visible, t('selectEverything'))}
+                {!readOnly && (
+                    <span className="text-sm text-muted-foreground" aria-live="polite">
+                        {t('selectedCount', {
+                            count: selected.filter((p) => names.includes(p)).length,
+                            total: names.length,
+                        })}
+                    </span>
+                )}
+                <div className="ml-auto flex items-center gap-2">
+                    {!readOnly && (
                         <button
                             type="button"
-                            aria-expanded={open}
-                            onClick={() =>
-                                setClosed(open ? [...closed, resource] : closed.filter((r) => r !== resource))
-                            }
-                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                            aria-expanded={allOpen}
+                            onClick={() => setClosed(allOpen ? all.map(([r]) => r) : [])}
+                            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
                         >
-                            <span>
-                                <span className="block font-semibold text-foreground">
-                                    {resourceLabel(resource)}
-                                </span>
-                                <span className="block text-xs text-muted-foreground">{resource}.*</span>
-                            </span>
-                            <ChevronDown
-                                className={cn('h-4 w-4 transition-transform', open && 'rotate-180')}
-                            />
+                            {allOpen ? (
+                                <ChevronsDownUp className="h-4 w-4" />
+                            ) : (
+                                <ChevronsUpDown className="h-4 w-4" />
+                            )}
+                            {allOpen ? t('collapseAll') : t('expandAll')}
                         </button>
-                        {open && (
-                            <div className="space-y-3 border-t border-border px-4 py-3">
-                                {bulk(perms, t('selectRow', {resource: resourceLabel(resource)}))}
-                                <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
-                                    {sorted.map((p) => {
-                                        const reason = disabledReason(p)
-                                        return (
-                                            <span
-                                                key={p}
-                                                title={reason || undefined}
-                                                className="inline-flex items-center gap-1.5"
-                                            >
-                                                <Checkbox
-                                                    aria-label={labelFor(p)}
-                                                    label={actionLabel(p)}
-                                                    checked={selected.includes(p)}
-                                                    disabled={!!reason}
-                                                    onChange={(e) =>
-                                                        onChange(
-                                                            e.target.checked
-                                                                ? [...selected, p]
-                                                                : selected.filter((v) => v !== p),
-                                                        )
-                                                    }
-                                                />
-                                                {isProtected(p) && (
-                                                    <Lock
-                                                        className="h-3.5 w-3.5 text-muted-foreground"
-                                                        aria-label={t('protectedHint')}
+                    )}
+                    {toolbar}
+                </div>
+            </div>
+            {groups.length === 0 && <p className="text-sm text-muted-foreground">{t('noResourceMatch')}</p>}
+            <div className="grid items-start gap-4 xl:grid-cols-2">
+                {groups.map(([resource, perms]) => {
+                    // The read-only catalog has no controls at all: cards always open.
+                    const open = readOnly || !closed.includes(resource)
+                    const sorted = [...perms].sort((a, b) => rank(a) - rank(b))
+                    const on = perms.filter((p) => selected.includes(p)).length
+                    return (
+                        <section key={resource} className="rounded-xl border border-border bg-surface">
+                            <Header
+                                readOnly={readOnly}
+                                open={open}
+                                onToggle={() =>
+                                    setClosed(
+                                        open ? [...closed, resource] : closed.filter((r) => r !== resource),
+                                    )
+                                }
+                            >
+                                <span>
+                                    <span className="block font-semibold text-foreground">
+                                        {resourceLabel(resource)}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">{resource}.*</span>
+                                </span>
+                                <span className="flex items-center gap-2">
+                                    <Badge tone={on ? 'primary' : 'neutral'}>
+                                        {readOnly ? perms.length : `${on}/${perms.length}`}
+                                    </Badge>
+                                    {!readOnly && (
+                                        <ChevronDown
+                                            className={cn(
+                                                'h-4 w-4 transition-transform',
+                                                open && 'rotate-180',
+                                            )}
+                                        />
+                                    )}
+                                </span>
+                            </Header>
+                            {open && (
+                                <div className="space-y-3 border-t border-border px-4 py-3">
+                                    {bulk(perms, t('selectRow', {resource: resourceLabel(resource)}))}
+                                    <div
+                                        className={cn(
+                                            'grid gap-x-4 gap-y-2',
+                                            readOnly ? 'grid-cols-1' : 'sm:grid-cols-2 2xl:grid-cols-3',
+                                        )}
+                                    >
+                                        {sorted.map((p) =>
+                                            readOnly ? (
+                                                <div
+                                                    key={p}
+                                                    className="flex flex-wrap items-baseline gap-x-2 text-sm"
+                                                >
+                                                    <span className="font-medium text-foreground">
+                                                        {actionLabel(p)}
+                                                    </span>
+                                                    <code className="text-xs text-muted-foreground">{p}</code>
+                                                    {describe && (
+                                                        <span className="w-full text-muted-foreground">
+                                                            {describe(p)}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <span
+                                                    key={p}
+                                                    title={disabledReason(p) || undefined}
+                                                    className="inline-flex items-center gap-1.5"
+                                                >
+                                                    <Checkbox
+                                                        aria-label={labelFor(p)}
+                                                        label={actionLabel(p)}
+                                                        checked={selected.includes(p)}
+                                                        disabled={!!disabledReason(p)}
+                                                        onChange={(e) =>
+                                                            onChange?.(
+                                                                e.target.checked
+                                                                    ? [...selected, p]
+                                                                    : selected.filter((v) => v !== p),
+                                                            )
+                                                        }
                                                     />
-                                                )}
-                                            </span>
-                                        )
-                                    })}
+                                                    {isProtected(p) && (
+                                                        <Lock
+                                                            className="h-3.5 w-3.5 text-muted-foreground"
+                                                            aria-label={t('protectedHint')}
+                                                        />
+                                                    )}
+                                                    {changed(p) && (
+                                                        <span
+                                                            className="h-1.5 w-1.5 rounded-full bg-warning"
+                                                            aria-label={t('unsaved')}
+                                                            title={t('unsaved')}
+                                                        />
+                                                    )}
+                                                </span>
+                                            ),
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
-                    </section>
-                )
-            })}
+                            )}
+                        </section>
+                    )
+                })}
+            </div>
         </div>
+    )
+}
+
+function Header({
+    readOnly,
+    open,
+    onToggle,
+    children,
+}: {
+    readOnly: boolean
+    open: boolean
+    onToggle: () => void
+    children: ReactNode
+}) {
+    const className = 'flex w-full items-center justify-between gap-3 px-4 py-3 text-left'
+    if (readOnly) return <div className={className}>{children}</div>
+    return (
+        <button type="button" aria-expanded={open} onClick={onToggle} className={className}>
+            {children}
+        </button>
     )
 }

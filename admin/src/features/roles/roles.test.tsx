@@ -1,5 +1,5 @@
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react'
-import {MemoryRouter, useNavigate} from 'react-router-dom'
+import {MemoryRouter, Route, Routes, useNavigate} from 'react-router-dom'
 import {describe, it, expect, vi} from 'vitest'
 import {LayoutProvider} from '@/context/LayoutContext'
 import {AuthProvider} from '@/features/identity/AuthProvider'
@@ -8,6 +8,7 @@ import type {AuthContextValue} from '@/features/identity/AuthContext'
 import type {Permission} from '@/features/identity/permissions'
 import {setCsrfToken} from '@/lib/api'
 import {RolesPage} from './RolesPage'
+import {RoleDetailPage} from './RoleDetailPage'
 import {PermissionsPage} from './PermissionsPage'
 import {
     createRole,
@@ -58,12 +59,14 @@ function setup({
     held = false,
     catalogPage = false,
     developer = false,
+    path = '/roles/Support',
 }: {
     permissions?: Permission[]
     roles?: Role[]
     held?: boolean
     catalogPage?: boolean
     developer?: boolean
+    path?: string
 } = {}) {
     const state = {
         permissions,
@@ -109,11 +112,17 @@ function setup({
     })
     vi.stubGlobal('fetch', fetch)
     render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[catalogPage ? '/permissions' : path]}>
             <LayoutProvider>
                 <AuthProvider>
                     <Probe />
-                    {catalogPage ? <PermissionsPage /> : <RolesPage />}
+                    <Routes>
+                        <Route path="/roles" element={<RolesPage />} />
+                        <Route path="/roles/new" element={<RoleDetailPage creating />} />
+                        <Route path="/roles/:id" element={<RoleDetailPage />} />
+                        <Route path="/permissions" element={<PermissionsPage />} />
+                        <Route path="*" element={null} />
+                    </Routes>
                 </AuthProvider>
             </LayoutProvider>
         </MemoryRouter>,
@@ -160,6 +169,8 @@ describe('Roles wire contract', () => {
     it('exports only the agreed registration contract', () => {
         expect(rolesRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([
             ['/roles', 'roles.read'],
+            ['/roles/new', 'roles.manage'],
+            ['/roles/:id', 'roles.read'],
             ['/permissions', 'roles.read'],
         ])
         expect(rolesMenuItems.map((r) => [r.key, r.to, r.requiredPermission])).toEqual([
@@ -194,7 +205,7 @@ it.each([role('system'), role('DeVeLoPeR')])(
     'protects readonly role $name regardless of actor grants',
     async (r) => {
         r.is_system = r.name === 'system'
-        setup({roles: [r]})
+        setup({roles: [r], path: `/roles/${r.name}`})
         const region = within(await screen.findByRole('region', {name: r.name}))
         expect(controls(region)).toHaveLength(0)
         expect((region.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true)
@@ -310,12 +321,15 @@ it('fences identity/navigation and permission transitions, removes portals and s
     await act(async () => auth.refresh())
     await ready()
     fireEvent.change(editor().getByLabelText('Name'), {target: {value: 'old draft'}})
+    // Leaving the detail page drops the draft; coming back starts from the server value.
     await act(async () => navigate('/elsewhere'))
+    expect(screen.queryByRole('region')).toBeNull()
+    await act(async () => navigate('/roles/Support'))
     await ready()
     expect((editor().getByLabelText('Name') as HTMLInputElement).value).toBe('Support')
 })
 it('handles empty reads and ignores abort-ignoring loads after authority loss', async () => {
-    const {fetch, state} = setup({roles: []})
+    const {fetch, state} = setup({roles: [], path: '/roles'})
     await screen.findByText('No roles.')
     const original = fetch.getMockImplementation()!
     let resolve!: (value: Response) => void
@@ -334,9 +348,8 @@ it('handles empty reads and ignores abort-ignoring loads after authority loss', 
     expect(screen.queryByText('stale')).toBeNull()
 })
 it('validates create, locks pending payload and sends one mutation on duplicate submission', async () => {
-    const {fetch, state} = setup()
-    await ready()
-    fireEvent.click(screen.getByText('New role'))
+    const {fetch, state} = setup({path: '/roles'})
+    fireEvent.click(await screen.findByRole('button', {name: 'New role'}))
     const e = within(screen.getByRole('region', {name: 'New role'}))
     fireEvent.change(e.getByLabelText('Name'), {target: {value: 'DeVeLoPeR'}})
     fireEvent.click(e.getByText('Create role'))
@@ -385,12 +398,23 @@ it('retries a failed read only on request', async () => {
     fireEvent.click(screen.getByText('Retry'))
     await ready()
 })
-it('retains Backend order and complete roles without a detail GET', async () => {
-    const {fetch} = setup({roles: [role('Zulu'), {...role('Alpha'), is_system: true}]})
-    await screen.findByRole('region', {name: 'Alpha'})
-    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Zulu', 'Alpha'])
-    expect(screen.getByText('System role · Alpha')).toBeTruthy()
+it('lists roles in Backend order with counts and links, without a detail GET', async () => {
+    const {fetch} = setup({roles: [role('Zulu'), {...role('Alpha'), is_system: true}], path: '/roles'})
+    await screen.findByRole('link', {name: 'Alpha'})
+    expect(
+        within(screen.getByRole('table'))
+            .getAllByRole('link')
+            .map((a) => [a.textContent, a.getAttribute('href')]),
+    ).toEqual([
+        ['Zulu', '/roles/Zulu'],
+        ['Alpha', '/roles/Alpha'],
+    ])
+    expect(screen.getByText('System')).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', {name: 'Alpha'}))
+    await screen.findByText('System role · Alpha')
+    // The detail reads the list again (the API has no single-role GET).
     expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/v1/roles')).map(([url]) => url)).toEqual([
+        '/api/v1/roles',
         '/api/v1/roles',
     ])
 })
@@ -423,6 +447,7 @@ it('invalidates a confirmation when authority changes while read/manage remain g
     state.permissions = ['roles.read', 'roles.manage', 'users.roles.read']
     await act(async () => auth.refresh())
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    console.log('WRITES', JSON.stringify(state.writes))
     expect(state.writes).toHaveLength(0)
 })
 it('discards a late mutation completion after a newer authority snapshot', async () => {

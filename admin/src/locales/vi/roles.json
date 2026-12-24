@@ -5,7 +5,6 @@
     "role": "Vai trò",
     "noRoles": "Chưa có vai trò.",
     "noPermissions": "Chưa có quyền.",
-    "permission": "Quyền",
     "description": "Mô tả",
     "catalogNote": "Danh mục quyền (chỉ xem)",
     "system": "Hệ thống",
@@ -70,5 +69,17 @@
     "action.manage": "Quản lý",
     "action.roles.read": "Xem vai trò",
     "action.roles.manage": "Gán vai trò",
-    "action.credentials.manage": "Quản lý thông tin đăng nhập"
+    "action.credentials.manage": "Quản lý thông tin đăng nhập",
+    "tabInfo": "Thông tin",
+    "tabPermissions": "Quyền",
+    "permissionCount": "Số quyền",
+    "type": "Loại",
+    "custom": "Tùy chỉnh",
+    "allPermissions": "Tất cả",
+    "roleNotFound": "Không tìm thấy vai trò.",
+    "selectedCount": "Đã chọn {{count}}/{{total}}",
+    "collapseAll": "Thu gọn tất cả",
+    "expandAll": "Mở tất cả",
+    "noResourceMatch": "Không có tài nguyên phù hợp.",
+    "unsaved": "Thay đổi chưa lưu"
 }

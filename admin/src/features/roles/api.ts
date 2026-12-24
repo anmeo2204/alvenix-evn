@@ -38,3 +38,5 @@ export function groupByResource<T>(items: T[], key: (item: T) => string) {
     }
     return [...groups]
 }
+
+export const rolePath = (id: string) => `/roles/${encodeURIComponent(id)}`

@@ -67,3 +67,12 @@
         // whether stuck or not.
     }
 }
+
+// Sticky toolbar of the role permission cards: below the fixed nav, and below
+// the page-context bar (h-11) too when that one is sticky.
+.permission-toolbar {
+    top: var(--page-header-sticky-top);
+    .app-shell[data-sticky-header='true'] & {
+        top: calc(var(--page-header-sticky-top) + 2.75rem);
+    }
+}

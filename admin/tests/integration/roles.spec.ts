@@ -92,12 +92,16 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         const region = page.getByRole('region', {name, exact: true})
         await expect(region).toBeVisible()
         id = (await roles(context.request)).find((r) => r.name === name)!.id
+        // Creating opens the role's detail page (/roles/:id), on the Permissions tab.
+        await expect(page).toHaveURL(`/roles/${id}`)
+        await region.getByRole('tab', {name: 'Info', exact: true}).click()
         await region.getByLabel('Description', {exact: true}).fill('Changed description')
         await region.getByRole('button', {name: 'Save role', exact: true}).click()
         await expect(region.getByText('Changes saved.', {exact: true})).toBeVisible()
         expect((await roles(context.request)).find((r) => r.id === id)?.description).toBe(
             'Changed description',
         )
+        await region.getByRole('tab', {name: /^Permissions/}).click()
         const readCheckbox = region.getByRole('checkbox', {name: 'roles.read', exact: true})
         await test.step('Select custom role read permission', async () => {
             // `has` starts at each label; its inner locator must not include the region ancestor.
@@ -254,9 +258,11 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
                 await context.request.put(`/api/v1/users/${targetId}/roles`, {headers, data: {roles: []}})
             ).status(),
         ).toBe(200)
+        await region.getByRole('tab', {name: 'Info', exact: true}).click()
         await region.getByRole('button', {name: 'Delete role', exact: true}).click()
         await confirm(page, 'Delete role?')
         await expect(region).toHaveCount(0)
+        await expect(page).toHaveURL('/roles')
         expect((await roles(context.request)).some((r) => r.id === id)).toBe(false)
         id = undefined
     } finally {
