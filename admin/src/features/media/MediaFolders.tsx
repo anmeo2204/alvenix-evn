@@ -1,7 +1,7 @@
-import {useState, type FormEvent} from 'react'
+import {useId, useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
 import {Folder as FolderIcon, FolderPlus} from 'lucide-react'
-import {Button, DropdownItem, Input, Modal, Skeleton} from '@/components/ui'
+import {Button, DropdownItem, Field, Input, Modal, Skeleton} from '@/components/ui'
 import {ApiErrorAlert} from '@/components/ApiErrorAlert'
 import {cn} from '@/lib/cn'
 import {createFolder, deleteFolder, renameFolder, type Folder} from './api'
@@ -26,6 +26,7 @@ export function Folders({
 }) {
     const {t} = useTranslation('media')
     const {t: tc} = useTranslation('common')
+    const fieldId = useId()
     const [name, setName] = useState('')
     // `null` = creating, a Folder = renaming, undefined = closed.
     const [editing, setEditing] = useState<Folder | null>()
@@ -155,10 +156,9 @@ export function Folders({
                 }
             >
                 <form id="media-folder-form" onSubmit={submit} className="space-y-3">
-                    <label className="block text-sm">
-                        {t('folderName')}
-                        <Input required value={name} onChange={(e) => setName(e.target.value)} />
-                    </label>
+                    <Field label={t('folderName')} htmlFor={fieldId}>
+                        <Input id={fieldId} required value={name} onChange={(e) => setName(e.target.value)} />
+                    </Field>
                     <ApiErrorAlert error={editing !== undefined ? error : undefined} />
                 </form>
             </Modal>

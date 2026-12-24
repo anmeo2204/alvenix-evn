@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type FormEvent} from 'react'
+import {useEffect, useId, useRef, useState, type FormEvent} from 'react'
 import {useTranslation} from 'react-i18next'
 import {
     Button,
@@ -7,6 +7,7 @@ import {
     CardHeader,
     Alert,
     Badge,
+    Field,
     Input,
     Modal,
     Tab,
@@ -184,7 +185,7 @@ export function RoleEditor({
     const names = [
         ...new Set([...(catalog?.map((p) => p.name) ?? []), ...selection, ...(role?.permissions ?? [])]),
     ]
-    const fieldLabel = 'block space-y-1.5 text-sm font-medium text-foreground'
+    const fieldId = useId()
     return (
         <section aria-label={role?.name ?? t('newRole')} className="space-y-6">
             {role && (
@@ -223,23 +224,23 @@ export function RoleEditor({
                             <p className="text-sm text-muted-foreground">{t('outOfScopeRole')}</p>
                         )}
                         <form onSubmit={submit} className="space-y-4">
-                            <label className={fieldLabel}>
-                                {t('name')}
+                            <Field label={t('name')} htmlFor={`${fieldId}-name`}>
                                 <Input
+                                    id={`${fieldId}-name`}
                                     required
                                     value={name}
                                     disabled={locked}
                                     onChange={(e) => setName(e.target.value)}
                                 />
-                            </label>
-                            <label className={fieldLabel}>
-                                {t('description')}
+                            </Field>
+                            <Field label={t('description')} htmlFor={`${fieldId}-description`}>
                                 <Input
+                                    id={`${fieldId}-description`}
                                     value={description}
                                     disabled={locked}
                                     onChange={(e) => setDescription(e.target.value)}
                                 />
-                            </label>
+                            </Field>
                             {allowed && (
                                 <div className="flex justify-end gap-2">
                                     {role && (

@@ -1,8 +1,8 @@
-import {useEffect, useRef, useState, type FormEvent} from 'react'
+import {useEffect, useId, useRef, useState, type FormEvent} from 'react'
 import {useSlug} from '@/lib/slug'
 import {useTranslation} from 'react-i18next'
 import {ArrowDown, ArrowUp, CornerDownRight, Pencil, Plus, Trash2} from 'lucide-react'
-import {Button, Card, Input, Modal, Select} from '@/components/ui'
+import {Button, Card, Field, Input, Modal, Select} from '@/components/ui'
 import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
@@ -227,6 +227,7 @@ function CategoryForm({
     onCancel: () => void
 }) {
     const {t} = useTranslation('taxonomy')
+    const fieldId = useId()
     const [name, setName] = useState(category?.name ?? '')
     const {slug, onName, onSlug} = useSlug(category?.slug)
     const [parent, setParent] = useState(category?.parent_id ?? '')
@@ -259,21 +260,28 @@ function CategoryForm({
             className="space-y-3"
             aria-label={category ? t('editCategory') : t('newCategory')}
         >
-            <label className="block">
-                {t('name')}
-                <Input required value={name} onChange={(e) => {
+            <Field label={t('name')} htmlFor={`${fieldId}-name`}>
+                <Input
+                    id={`${fieldId}-name`}
+                    required
+                    value={name}
+                    onChange={(e) => {
                         setName(e.target.value)
                         onName(e.target.value)
-                    }} />
-            </label>
-            <label className="block">
-                {t('slug')}
-                <Input required value={slug} onChange={(e) => onSlug(e.target.value)} />
-            </label>
-            <div>
-                <span>{t('parent')}</span>
+                    }}
+                />
+            </Field>
+            <Field label={t('slug')} htmlFor={`${fieldId}-slug`}>
+                <Input
+                    id={`${fieldId}-slug`}
+                    required
+                    value={slug}
+                    onChange={(e) => onSlug(e.target.value)}
+                />
+            </Field>
+            <Field label={t('parent')}>
                 <Select aria-label={t('parent')} value={parent} options={options} onChange={setParent} />
-            </div>
+            </Field>
             <ApiErrorAlert error={error} />
             <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={onCancel}>
