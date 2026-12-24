@@ -27,3 +27,13 @@ func TestResourceDoesNotShareStateBetweenCalls(t *testing.T) {
 		t.Fatalf("len = %d", len(got))
 	}
 }
+
+func TestActionsLabelsUnderscoresAsSpaces(t *testing.T) {
+	defs := Actions("media_folders", List, Delete)
+	if defs[0].Name != "media_folders.list" || defs[0].Description != "List media folders" {
+		t.Fatalf("def = %+v", defs[0])
+	}
+	if len(defs) != 2 {
+		t.Fatalf("len = %d", len(defs))
+	}
+}

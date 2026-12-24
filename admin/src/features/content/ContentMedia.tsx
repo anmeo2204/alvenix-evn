@@ -14,8 +14,8 @@ export function ContentMedia({contentId}: {contentId: string}) {
     const load = useCallback((signal: AbortSignal) => getContentMedia(contentId, signal), [contentId])
     const {data, loading, error, reload} = useLoad(load)
     const [picking, setPicking] = useState(false)
-    // Picking needs media.read for the library; without it only the current ids are shown.
-    const canPick = can('content.update') && can('media.read')
+    // Picking needs media.list for the library; without it only the current ids are shown.
+    const canPick = can('content.update') && can('media.list')
 
     async function save(refs: MediaRef[]) {
         await putContentMedia(contentId, refs)

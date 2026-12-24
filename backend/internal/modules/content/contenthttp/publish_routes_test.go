@@ -308,7 +308,7 @@ func TestTransitionRoutesRequireContentPublish(t *testing.T) {
 			for _, id := range []string{existingID, "not-a-uuid", missingID} {
 				repo := repoWith(content.StatusDraft)
 				before := repo.items[0]
-				authz := grant(rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete)
+				authz := grant(rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentRestore, rbac.ContentPurge)
 				got := call(newRouterWith(repo, authz), id, route.name, route.requestBody(futureTime()))
 				requireError(t, "no content.publish "+id, got, http.StatusForbidden, "FORBIDDEN")
 				if repo.transitions != 0 || !reflect.DeepEqual(repo.items[0], before) {

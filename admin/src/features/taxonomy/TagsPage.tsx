@@ -17,7 +17,7 @@ export function TagsPage() {
     const can = usePermission()
     const [page, setPage] = useState(1)
     const load = useCallback((signal: AbortSignal) => listTags(page, signal), [page])
-    const {data, loading, error, reload} = useLoad(load, can('tags.read'))
+    const {data, loading, error, reload} = useLoad(load, can('tags.list'))
     const [editing, setEditing] = useState<Editing>(null)
     const [removing, setRemoving] = useState<Tag | null>(null)
     const [actionError, setActionError] = useState<unknown>()

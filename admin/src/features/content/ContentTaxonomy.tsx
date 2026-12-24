@@ -21,8 +21,8 @@ export function ContentTaxonomy({contentId}: {contentId: string}) {
     const linkedCategories = useLoad(loadLinked)
     const linkedTags = useLoad(loadLinkedTags)
     // Candidates need categories.read / tags.read; without them show only the current labels.
-    const tree = useLoad(getCategoryTree, can('categories.read'))
-    const tags = useLoad(loadTags, can('tags.read'))
+    const tree = useLoad(getCategoryTree, can('categories.list'))
+    const tags = useLoad(loadTags, can('tags.list'))
     return (
         <Card role="region" aria-label={t('taxonomy')}>
             <CardHeader title={t('taxonomy')} />
@@ -37,7 +37,7 @@ export function ContentTaxonomy({contentId}: {contentId: string}) {
                         title={t('categories')}
                         linked={linkedCategories.data.map((c) => ({id: c.id, label: c.name}))}
                         candidates={
-                            can('categories.read') && tree.data
+                            can('categories.list') && tree.data
                                 ? flattenTree(tree.data).map(({category, depth}) => ({
                                       id: category.id,
                                       label: `${'— '.repeat(depth)}${category.name}`,
@@ -54,7 +54,7 @@ export function ContentTaxonomy({contentId}: {contentId: string}) {
                         linked={linkedTags.data.map((tag) => ({id: tag.id, label: tag.name}))}
                         // shortcut: first 100 tags only, add search/paging when a site has more.
                         candidates={
-                            can('tags.read') && tags.data
+                            can('tags.list') && tags.data
                                 ? tags.data.items.map((tag) => ({id: tag.id, label: tag.name}))
                                 : undefined
                         }

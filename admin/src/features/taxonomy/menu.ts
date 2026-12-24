@@ -7,7 +7,7 @@ export const taxonomyMenuItems: MenuItem[] = [
         label: 'Categories',
         to: '/categories',
         icon: FolderTree,
-        requiredPermission: 'categories.read',
+        requiredPermission: 'categories.list',
     },
-    {key: 'tags', label: 'Tags', to: '/tags', icon: Tags, requiredPermission: 'tags.read'},
+    {key: 'tags', label: 'Tags', to: '/tags', icon: Tags, requiredPermission: 'tags.list'},
 ]

@@ -39,8 +39,8 @@ Category (`CategoryHandler.Register`):
 
 | Method | Path | Xác thực | Thành công | Lỗi |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/categories` | `Auth()`, `categories.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
-| GET | `/api/v1/categories/tree` | `Auth()`, `categories.read` | 200 `{"data":[<node>,...]}` | 401, 403 |
+| GET | `/api/v1/categories` | `Auth()`, `categories.list` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
+| GET | `/api/v1/categories/tree` | `Auth()`, `categories.list` | 200 `{"data":[<node>,...]}` | 401, 403 |
 | GET | `/api/v1/categories/:id` | `Auth()`, `categories.read` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
 | POST | `/api/v1/categories` | `Auth()`, `CSRF()`, `categories.create` | 201 `{"data":<category>}` | 400, 401, 403, 409 |
 | PATCH | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.update` | 200 `{"data":<category>}` | 400, 401, 403, 404, 409 |
@@ -51,7 +51,7 @@ Tag (`TagHandler.Register`):
 
 | Method | Path | Xác thực | Thành công | Lỗi |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/tags` | `Auth()`, `tags.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
+| GET | `/api/v1/tags` | `Auth()`, `tags.list` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | GET | `/api/v1/tags/:id` | `Auth()`, `tags.read` | 200 `{"data":<tag>}` | 400, 401, 403, 404 |
 | POST | `/api/v1/tags` | `Auth()`, `CSRF()`, `tags.create` | 201 `{"data":<tag>}` | 400, 401, 403, 409 |
 | PATCH | `/api/v1/tags/:id` | `Auth()`, `CSRF()`, `tags.update` | 200 `{"data":<tag>}` | 400, 401, 403, 404, 409 |
@@ -84,9 +84,11 @@ Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`; per
 
 | Route | Permission | bundle `admin` | bundle `editor` | bundle `viewer` |
 | --- | --- | --- | --- | --- |
-| GET `/categories`, `/categories/tree`, `/categories/:id` | `categories.read` | có | có | có |
+| GET `/categories`, `/categories/tree` | `categories.list` | có | có | có |
+| GET `/categories/:id` | `categories.read` | có | có | có |
 | POST, PATCH, DELETE, POST `/move` `/categories` | `categories.create`, `.update`, `.delete`, `.reorder` (mỗi route một quyền) | có | có | không |
-| GET `/tags`, `/tags/:id` | `tags.read` | có | có | có |
+| GET `/tags` | `tags.list` | có | có | có |
+| GET `/tags/:id` | `tags.read` | có | có | có |
 | POST, PATCH, DELETE `/tags` | `tags.create`, `.update`, `.delete` (mỗi route một quyền) | có | có | không |
 | GET `/contents/:id/categories`, GET `/contents/:id/tags` | `content.read` | có | có | có |
 | PUT `/contents/:id/categories`, PUT `/contents/:id/tags` | `content.update` | có | có | không |

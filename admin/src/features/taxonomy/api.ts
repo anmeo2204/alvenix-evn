@@ -39,7 +39,7 @@ const categoryPath = (id: string) => `/categories/${encodeURIComponent(id)}`
 const tagPath = (id: string) => `/tags/${encodeURIComponent(id)}`
 
 export const getCategoryTree = (signal: AbortSignal) =>
-    apiRequest<CategoryNode[]>('/categories/tree', {signal, requiredPermission: 'categories.read'})
+    apiRequest<CategoryNode[]>('/categories/tree', {signal, requiredPermission: 'categories.list'})
 export const createCategory = (body: CategoryBody) =>
     apiRequest<Category>('/categories', {method: 'POST', body, requiredPermission: 'categories.create'})
 export const patchCategory = (id: string, body: CategoryBody) =>
@@ -60,7 +60,7 @@ export const deleteCategory = (id: string) =>
 export const listTags = (page: number, signal: AbortSignal, perPage = 20) =>
     apiRequest<TagPage>(`/tags?page=${page}&per_page=${perPage}`, {
         signal,
-        requiredPermission: 'tags.read',
+        requiredPermission: 'tags.list',
     })
 export const createTag = (body: {name: string; slug: string}) =>
     apiRequest<Tag>('/tags', {method: 'POST', body, requiredPermission: 'tags.create'})

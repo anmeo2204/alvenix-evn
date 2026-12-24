@@ -56,11 +56,11 @@ func TestListPermissionsIsTheSortedCatalog(t *testing.T) {
 		got = append(got, item.Name)
 	}
 	want := []string{
-		"categories.create", "categories.delete", "categories.read", "categories.reorder", "categories.update",
-		"content.create", "content.delete", "content.publish", "content.read", "content.update",
-		"media.delete", "media.publish", "media.read", "media.restore", "media.update", "media.upload",
-		"media_folders.create", "media_folders.delete", "media_folders.read", "media_folders.update",
-		"roles.manage", "roles.read", "tags.create", "tags.delete", "tags.read", "tags.update",
+		"categories.create", "categories.delete", "categories.list", "categories.read", "categories.reorder", "categories.update",
+		"content.create", "content.delete", "content.list", "content.publish", "content.purge", "content.read", "content.restore", "content.update",
+		"media.create", "media.delete", "media.list", "media.publish", "media.purge", "media.read", "media.restore", "media.update",
+		"media_folders.create", "media_folders.delete", "media_folders.list", "media_folders.update",
+		"roles.manage", "roles.read", "tags.create", "tags.delete", "tags.list", "tags.read", "tags.update",
 		"users.credentials.manage", "users.manage", "users.read", "users.roles.manage", "users.roles.read",
 	}
 	if !slices.Equal(got, want) {
@@ -291,7 +291,7 @@ func TestReplaceRolePermissionsStatelessValidation(t *testing.T) {
 		want  []apperror.FieldError
 	}{
 		{"duplicate", []string{"content.read", "content.read"}, []apperror.FieldError{field("permissions", "unique")}},
-		{"outside catalog", []string{"content.purge"}, []apperror.FieldError{field("permissions", "oneof")}},
+		{"outside catalog", []string{"content.archive"}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"empty name", []string{""}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"case differs", []string{"Content.Read"}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"duplicate and unknown", []string{"x", "x"}, []apperror.FieldError{field("permissions", "oneof"), field("permissions", "unique")}},

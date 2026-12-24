@@ -30,20 +30,20 @@ type Role struct {
 func Roles() []Role {
 	return []Role{
 		{Admin, "Full access to content, roles and user roles", []rbac.Permission{
-			rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentPublish,
+			rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentRestore, rbac.ContentPurge, rbac.ContentPublish,
 			rbac.RolesRead, rbac.RolesManage, rbac.UsersRolesRead, rbac.UsersRolesManage, rbac.UsersRead, rbac.UsersManage, rbac.UsersCredentialsManage,
-			rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
-			rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
-			rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPublish,
-			rbac.MediaFoldersRead, rbac.MediaFoldersCreate, rbac.MediaFoldersUpdate, rbac.MediaFoldersDelete,
+			rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
+			rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
+			rbac.MediaList, rbac.MediaRead, rbac.MediaCreate, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPurge, rbac.MediaPublish,
+			rbac.MediaFoldersList, rbac.MediaFoldersCreate, rbac.MediaFoldersUpdate, rbac.MediaFoldersDelete,
 		}},
 		{Editor, "Read, create and update content", []rbac.Permission{
-			rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentPublish,
-			rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
-			rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
-			rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate,
+			rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentPublish,
+			rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
+			rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
+			rbac.MediaList, rbac.MediaRead, rbac.MediaCreate, rbac.MediaUpdate,
 		}},
-		{Viewer, "Read content", []rbac.Permission{rbac.ContentRead, rbac.CategoriesRead, rbac.TagsRead, rbac.MediaRead}},
+		{Viewer, "Read content", []rbac.Permission{rbac.ContentList, rbac.ContentRead, rbac.CategoriesList, rbac.CategoriesRead, rbac.TagsList, rbac.TagsRead, rbac.MediaList, rbac.MediaRead}},
 	}
 }
 

@@ -23,7 +23,7 @@ type Editing = {category?: Category} | null
 export function CategoriesPage() {
     const {t} = useTranslation('taxonomy')
     const can = usePermission()
-    const {data, loading, error, reload} = useLoad(getCategoryTree, can('categories.read'))
+    const {data, loading, error, reload} = useLoad(getCategoryTree, can('categories.list'))
     const [editing, setEditing] = useState<Editing>(null)
     const [removing, setRemoving] = useState<Category | null>(null)
     const [actionError, setActionError] = useState<unknown>()

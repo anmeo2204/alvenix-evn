@@ -224,7 +224,7 @@ func (f tagFixture) call(r tagRoute, id string) *httptest.ResponseRecorder {
 }
 
 var tagRoutes = []tagRoute{
-	{"GET list", http.MethodGet, tagBase, "", rbac.TagsRead, http.StatusOK},
+	{"GET list", http.MethodGet, tagBase, "", rbac.TagsList, http.StatusOK},
 	{"GET by id", http.MethodGet, tagBase + "/{id}", "", rbac.TagsRead, http.StatusOK},
 	{"POST", http.MethodPost, tagBase, tagCreateBody, rbac.TagsCreate, http.StatusCreated},
 	{"PATCH", http.MethodPatch, tagBase + "/{id}", tagPatchBody, rbac.TagsUpdate, http.StatusOK},

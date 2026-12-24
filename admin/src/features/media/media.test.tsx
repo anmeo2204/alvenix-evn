@@ -31,10 +31,10 @@ const page = (items: Media[]) => ({
 describe('media registration and refs', () => {
     it('gates the route and menu with media.read', () => {
         expect(mediaRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([
-            ['/media', 'media.read'],
+            ['/media', 'media.list'],
             ['/media/trash', 'media.restore'],
         ])
-        expect(mediaMenuItems.map((m) => [m.to, m.requiredPermission])).toEqual([['/media', 'media.read']])
+        expect(mediaMenuItems.map((m) => [m.to, m.requiredPermission])).toEqual([['/media', 'media.list']])
     })
     it('builds a full replacement list and keeps attachments', () => {
         const attachment: MediaRef = {media_id: 'x', role: 'attachment', position: 3}
@@ -56,7 +56,7 @@ describe('MediaLibrary', () => {
 
     it('hides upload, folders and item actions with read only', async () => {
         const {reads} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read'],
+            permissions: ['media.list', 'media.read'],
             handler: library([media('m1', 'a.png')]),
         })
         expect(await screen.findByText('a.png')).toBeTruthy()
@@ -76,7 +76,7 @@ describe('MediaLibrary', () => {
     it('uploads one multipart file and reloads the library', async () => {
         const items = [media('m1', 'a.png')]
         const {writes, reads} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.upload'],
+            permissions: ['media.list', 'media.read', 'media.create'],
             handler: library(items, (path, method) => {
                 if (path === '/media' && method === 'POST') {
                     items.unshift(media('m2', 'new.png'))
@@ -97,7 +97,7 @@ describe('MediaLibrary', () => {
     it('polls while an image is processing and shows its thumbnail once ready', async () => {
         const item = media('m1', 'a.png', {status: 'processing'})
         const {reads} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read'],
+            permissions: ['media.list', 'media.read'],
             handler: library([item], (path) => {
                 if (path.startsWith('/media?') && reads.length >= 2) item.status = 'ready'
                 return undefined
@@ -112,7 +112,7 @@ describe('MediaLibrary', () => {
     }, 15_000)
     it('uploads several files and keeps going after one fails', async () => {
         const {writes} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.upload'],
+            permissions: ['media.list', 'media.read', 'media.create'],
             handler: library([], (path, method, body) =>
                 path === '/media' && method === 'POST'
                     ? (body as FormData).get('file') instanceof File &&
@@ -145,7 +145,7 @@ describe('MediaLibrary', () => {
         const writeText = vi.fn().mockResolvedValue(undefined)
         Object.assign(navigator, {clipboard: {writeText}})
         renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.publish'],
+            permissions: ['media.list', 'media.read', 'media.publish'],
             handler: library([media('m1', 'a.png', {visibility: 'public'}), media('m2', 'b.png')]),
         })
         fireEvent.click(await screen.findByRole('button', {name: 'Open details of a.png'}))
@@ -163,7 +163,7 @@ describe('MediaLibrary', () => {
     })
     it('deletes the selection per file, reports failures and keeps them selected', async () => {
         const {writes} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.delete'],
+            permissions: ['media.list', 'media.read', 'media.delete'],
             handler: library([media('m1', 'a.png'), media('m2', 'b.png')], (path, method) =>
                 method === 'DELETE'
                     ? path === '/media/m2'
@@ -187,7 +187,10 @@ describe('MediaLibrary', () => {
         expect(screen.queryByRole('region', {name: 'Selected files'})).toBeNull()
     })
     it('clears the selection on Escape and when the filter changes', async () => {
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: library([media('m1', 'a.png')])})
+        renderApp(<MediaLibrary />, {
+            permissions: ['media.list', 'media.read'],
+            handler: library([media('m1', 'a.png')]),
+        })
         const box = await screen.findByLabelText('Select a.png')
         fireEvent.click(box)
         expect(screen.getByText('1 files selected')).toBeTruthy()
@@ -199,7 +202,7 @@ describe('MediaLibrary', () => {
     })
     it('shows a loading thumbnail with its own progress bar in the grid while uploading', async () => {
         renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.upload'],
+            permissions: ['media.list', 'media.read', 'media.create'],
             handler: library([], (path, method) =>
                 path === '/media' && method === 'POST' ? json(media('m9', 'ok.png'), 201) : undefined,
             ),
@@ -216,7 +219,7 @@ describe('MediaLibrary', () => {
     })
     it('opens on a frame click when nothing is selected, toggles while selecting, and the name always opens', async () => {
         renderApp(<MediaLibrary />, {
-            permissions: ['media.read'],
+            permissions: ['media.list', 'media.read'],
             handler: library([media('m1', 'a.png'), media('m2', 'b.png')]),
         })
         const frame = async (name: string) =>
@@ -238,7 +241,10 @@ describe('MediaLibrary', () => {
         expect((screen.getByLabelText('Select a.png') as HTMLInputElement).checked).toBe(true)
     })
     it('renders the selection bar inside the list card, above the pagination', async () => {
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: library([media('m1', 'a.png')])})
+        renderApp(<MediaLibrary />, {
+            permissions: ['media.list', 'media.read'],
+            handler: library([media('m1', 'a.png')]),
+        })
         fireEvent.click(await screen.findByLabelText('Select a.png'))
         const bar = screen.getByRole('region', {name: 'Selected files'})
         const total = screen.getByText('1 files')
@@ -248,7 +254,7 @@ describe('MediaLibrary', () => {
     })
     it('shows an upload error', async () => {
         renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.upload'],
+            permissions: ['media.list', 'media.read', 'media.create'],
             handler: library([], (path, method) =>
                 path === '/media' && method === 'POST'
                     ? new Response(
@@ -266,7 +272,14 @@ describe('MediaLibrary', () => {
     })
     it('manages folders with media_folders permissions', async () => {
         const {writes} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media_folders.read', 'media_folders.create', 'media_folders.update', 'media_folders.delete'],
+            permissions: [
+                'media.list',
+                'media.read',
+                'media_folders.list',
+                'media_folders.create',
+                'media_folders.update',
+                'media_folders.delete',
+            ],
             handler: library([], (path, method) =>
                 path === '/media/folders'
                     ? method === 'GET'
@@ -293,7 +306,7 @@ describe('MediaLibrary', () => {
     })
     it('publishes media with media.publish', async () => {
         const {writes} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.publish'],
+            permissions: ['media.list', 'media.read', 'media.publish'],
             handler: library([media('m1', 'a.png')], (path, method) =>
                 path === '/media/m1/publish' && method === 'POST' ? json(media('m1', 'a.png')) : undefined,
             ),
@@ -319,7 +332,7 @@ describe('ContentMedia picker', () => {
 
     it('saves featured and ordered gallery with PUT and keeps attachments', async () => {
         const {writes, reads} = renderApp(<ContentMedia contentId="c1" />, {
-            permissions: ['content.read', 'content.update', 'media.read'],
+            permissions: ['content.list', 'content.read', 'content.update', 'media.list', 'media.read'],
             handler: handler((path, method, body) =>
                 path === '/contents/c1/media' && method === 'PUT' ? json(body) : undefined,
             ),
@@ -348,7 +361,7 @@ describe('ContentMedia picker', () => {
     })
     it('without media.read or content.update only shows ids and no picker', async () => {
         const {reads} = renderApp(<ContentMedia contentId="c1" />, {
-            permissions: ['content.read'],
+            permissions: ['content.list', 'content.read'],
             handler: handler(() => undefined),
         })
         expect(await screen.findByText(/gallery #0 · m1/)).toBeTruthy()

@@ -13,7 +13,7 @@ import {listDeletedContents, purgeContent, statusTone, undeleteContent, type Del
 export function ContentTrash() {
     const {t, i18n} = useTranslation('content')
     const can = usePermission()
-    const allowed = can('content.delete')
+    const allowed = can('content.restore')
     const [page, setPage] = useState(1)
     const load = useCallback((signal: AbortSignal) => listDeletedContents(page, signal), [page])
     const {data, loading, error, reload} = useLoad(load, allowed)
@@ -111,15 +111,17 @@ export function ContentTrash() {
                                                     >
                                                         {t('restore')}
                                                     </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        tone="danger"
-                                                        aria-label={t('purgeLabel', {title: item.title})}
-                                                        disabled={busy === item.id}
-                                                        onClick={() => setTarget(item)}
-                                                    >
-                                                        {t('purge')}
-                                                    </Button>
+                                                    {can('content.purge') && (
+                                                        <Button
+                                                            size="sm"
+                                                            tone="danger"
+                                                            aria-label={t('purgeLabel', {title: item.title})}
+                                                            disabled={busy === item.id}
+                                                            onClick={() => setTarget(item)}
+                                                        >
+                                                            {t('purge')}
+                                                        </Button>
+                                                    )}
                                                 </div>
                                             )}
                                         </Td>

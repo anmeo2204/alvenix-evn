@@ -23,15 +23,18 @@ Xóa user, role hay permission xóa các dòng junction tương ứng. Xóa dòn
 
 ## Đặt tên permission
 
-Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code: mỗi module khai báo permission của mình, `rbac.Catalog()` gom lại; không do API tạo. Đăng ký vào database bằng `go run ./cmd/permission-sync` (xem [Mở rộng core](extending.md)). Catalog có 31 permission (con số do `permissions_test.go` ghim):
+Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code: mỗi module khai báo permission của mình, `rbac.Catalog()` gom lại; không do API tạo. Đăng ký vào database bằng `go run ./cmd/permission-sync` (xem [Mở rộng core](extending.md)). Catalog có 38 permission (con số do `permissions_test.go` ghim). Resource có đủ tính năng dùng bộ chuẩn `list`, `read`, `create`, `update`, `delete` (xóa mềm hoặc xóa hẳn), `restore`, `purge`; resource nào không có tính năng nào thì không khai báo quyền đó:
 
 | Permission | Mô tả | Dùng ở |
 | --- | --- | --- |
-| `content.read` | Read content | GET `/contents`, GET `/contents/:id` |
+| `content.list` | List content | GET `/contents` |
+| `content.read` | Read content | GET `/contents/:id`, `/contents/:id/media`, `/contents/:id/categories`, `/contents/:id/tags` |
 | `content.create` | Create content | POST `/contents` |
-| `content.update` | Update content | PATCH `/contents/:id` |
-| `content.delete` | Delete content | DELETE `/contents/:id`, POST `/contents/:id/undelete`, DELETE `/contents/:id/purge`, GET `/contents/deleted` |
-| `content.publish` | Publish, schedule, unpublish, archive and restore content | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` |
+| `content.update` | Update content | PATCH `/contents/:id`, PUT `/contents/:id/media` |
+| `content.delete` | Delete content | DELETE `/contents/:id` (xóa mềm) |
+| `content.restore` | Restore content | POST `/contents/:id/undelete`, GET `/contents/deleted` |
+| `content.purge` | Purge content | DELETE `/contents/:id/purge` |
+| `content.publish` | Publish content | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` (archived về draft, khác `content.restore`) |
 | `roles.read` | Read roles and their permissions | GET `/permissions`, GET `/roles` |
 | `roles.manage` | Create, update and delete custom roles | POST, PATCH, DELETE `/roles`, PUT `/roles/:id/permissions` |
 | `users.roles.read` | Read the roles assigned to users | GET `/users/:id/roles` |
@@ -39,25 +42,31 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `users.read` | Read users | GET `/users`, GET `/users/:id` |
 | `users.manage` | Create users and manage account status | POST `/users`, PATCH active |
 | `users.credentials.manage` | Manage credentials and revoke sessions | PATCH email, PUT password, DELETE sessions |
-| `categories.read` | Read categories | GET `/categories`, GET `/categories/tree`, GET `/categories/:id` |
+| `categories.list` | List categories | GET `/categories`, GET `/categories/tree` |
+| `categories.read` | Read categories | GET `/categories/:id` |
 | `categories.create` | Create categories | POST `/categories` |
 | `categories.update` | Update categories | PATCH `/categories/:id` |
 | `categories.delete` | Delete categories | DELETE `/categories/:id` |
-| `categories.reorder` | Move and reorder categories | POST `/categories/:id/move` |
-| `tags.read` | Read tags | GET `/tags`, GET `/tags/:id` |
+| `categories.reorder` | Reorder categories | POST `/categories/:id/move` |
+| `tags.list` | List tags | GET `/tags` |
+| `tags.read` | Read tags | GET `/tags/:id` |
 | `tags.create` | Create tags | POST `/tags` |
 | `tags.update` | Update tags | PATCH `/tags/:id` |
 | `tags.delete` | Delete tags | DELETE `/tags/:id` |
-| `media.read` | Read media | GET `/media`, GET `/media/:id`, GET `/media/:id/file`, GET `/media/:id/variants`, GET `/media/:id/variants/:variant` |
-| `media.delete` | Delete media | DELETE `/media/:id` (xóa mềm), DELETE `/media/:id/purge` (xóa vĩnh viễn, bỏ qua thời hạn lưu) |
+| `media.list` | List media | GET `/media` |
+| `media.read` | Read media | GET `/media/:id`, GET `/media/:id/file`, GET `/media/:id/variants`, GET `/media/:id/variants/:variant` |
+| `media.create` | Create media | POST `/media` (upload) |
+| `media.update` | Update media | PATCH `/media/:id` |
+| `media.delete` | Delete media | DELETE `/media/:id` (xóa mềm) |
 | `media.restore` | Restore media | POST `/media/:id/restore`, GET `/media/deleted` |
-| `media.upload`, `media.update`, `media.publish` | Upload, update, publish media | POST `/media`; PATCH `/media/:id`; POST `/media/:id/publish`, `/unpublish` |
-| `media_folders.read` | Read media folders | GET `/media/folders` |
+| `media.purge` | Purge media | DELETE `/media/:id/purge` (xóa vĩnh viễn, bỏ qua thời hạn lưu) |
+| `media.publish` | Publish media | POST `/media/:id/publish`, `/unpublish` |
+| `media_folders.list` | List media folders | GET `/media/folders` (chưa có route xem một thư mục và chưa xóa mềm, nên không có `read`, `restore`, `purge`) |
 | `media_folders.create` | Create media folders | POST `/media/folders` |
-| `media_folders.update` | Rename media folders | PATCH `/media/folders/:id` |
+| `media_folders.update` | Update media folders | PATCH `/media/folders/:id` |
 | `media_folders.delete` | Delete media folders | DELETE `/media/folders/:id` |
 
-Trước migration `20261127000100`/`20261127000200`, ba quyền gộp `categories.manage`, `tags.manage` và `media.manage` (chỉ dùng cho thư mục) cấp mọi thao tác ghi. Migration tách chúng: role nào giữ quyền gộp nhận đủ các quyền mới tương ứng, rồi quyền gộp bị xóa; Down gộp lại.
+Migration `20261128000100` chuẩn hóa tên theo bộ này mà không đổi khả năng của role hiện có: holder của `content.read`, `categories.read`, `tags.read`, `media.read` nhận thêm `*.list`; holder của `content.delete` nhận thêm `content.restore` và `content.purge`; holder của `media.delete` nhận thêm `media.purge`; `media.upload` đổi tên thành `media.create` và `media_folders.read` thành `media_folders.list` (phép gán giữ nguyên). Down gộp lại. Trước migration `20261127000100`/`20261127000200`, ba quyền gộp `categories.manage`, `tags.manage` và `media.manage` (chỉ dùng cho thư mục) cấp mọi thao tác ghi; migration đó tách chúng và xóa quyền gộp.
 
 Route liên kết của Taxonomy dùng permission của Content, không có permission riêng: GET `/contents/:id/categories` và `/contents/:id/tags` đòi `content.read`; PUT hai route đó đòi `content.update`. Chi tiết ở [Taxonomy](taxonomy.md).
 

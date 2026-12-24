@@ -24,7 +24,7 @@ const page = (items: Content[]) => ({
     pagination: {page: 1, per_page: 20, total: items.length, total_pages: 1},
 })
 const category = {id: 'cat1', name: 'News', slug: 'news', parent_id: null, created_at: '', updated_at: ''}
-const base: Permission[] = ['content.read']
+const base: Permission[] = ['content.list', 'content.read']
 const buttons = () => screen.queryAllByRole('button').map((b) => b.textContent)
 
 /** Edit-page fake: one mutable content record plus empty link lists. */
@@ -49,13 +49,13 @@ const edit = (permissions: Permission[], handler: Handler) =>
 describe('content registration', () => {
     it('gates routes and menu by the RBAC catalog', () => {
         expect(contentRoutes.map((r) => [r.path, r.requiredPermission])).toEqual([
-            ['/contents', 'content.read'],
+            ['/contents', 'content.list'],
             ['/contents/new', 'content.create'],
-            ['/contents/trash', 'content.delete'],
+            ['/contents/trash', 'content.restore'],
             ['/contents/:id', 'content.read'],
         ])
         expect(contentMenuItems.map((m) => [m.to, m.requiredPermission])).toEqual([
-            ['/contents', 'content.read'],
+            ['/contents', 'content.list'],
         ])
     })
 })
@@ -63,7 +63,7 @@ describe('content registration', () => {
 describe('ContentList', () => {
     it('lists, filters via query and hides taxonomy filters without read permission', async () => {
         const {reads} = renderApp(<ContentList />, {
-            permissions: [...base, 'categories.read'],
+            permissions: [...base, 'categories.list', 'categories.read'],
             handler: (path) =>
                 path.startsWith('/contents?')
                     ? json(page([item()]))
@@ -261,8 +261,12 @@ describe('ContentEdit write actions', () => {
         const handler = editHandler({content: item()}, (path, method, body) =>
             path === '/contents/c1/categories' && method === 'PUT' ? json(body && [category]) : undefined,
         )
-        const first = edit([...base, 'content.update', 'categories.read'], (path, method, body) =>
-            path === '/categories/tree' ? json([{...category, children: []}]) : handler(path, method, body),
+        const first = edit(
+            [...base, 'content.update', 'categories.list', 'categories.read'],
+            (path, method, body) =>
+                path === '/categories/tree'
+                    ? json([{...category, children: []}])
+                    : handler(path, method, body),
         )
         const box = await screen.findByLabelText('News')
         expect((box as HTMLInputElement).checked).toBe(true)

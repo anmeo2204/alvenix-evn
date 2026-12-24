@@ -27,11 +27,11 @@ export function ContentList() {
     const can = usePermission()
     const [query, setQuery] = useState<ContentQuery>({page: 1, status: '', category_id: '', tag_id: ''})
     const load = useCallback((signal: AbortSignal) => listContents(query, signal), [query])
-    const {data, loading, error, reload} = useLoad(load, can('content.read'))
+    const {data, loading, error, reload} = useLoad(load, can('content.list'))
     // Filter candidates need the taxonomy read permissions; without them the filter is hidden.
-    const categories = useLoad(getCategoryTree, can('categories.read'))
+    const categories = useLoad(getCategoryTree, can('categories.list'))
     const loadTags = useCallback((signal: AbortSignal) => listTags(1, signal, 100), [])
-    const tags = useLoad(loadTags, can('tags.read'))
+    const tags = useLoad(loadTags, can('tags.list'))
     const filter = (patch: Partial<ContentQuery>) => setQuery({...query, ...patch, page: 1})
     return (
         <>
@@ -39,7 +39,7 @@ export function ContentList() {
                 title={t('title')}
                 action={
                     <div className="flex items-center gap-2">
-                        {can('content.delete') && (
+                        {can('content.restore') && (
                             <ActionLink to="/contents/trash">
                                 <Trash2 aria-hidden className="h-3.5 w-3.5" />
                                 {t('trash')}
@@ -65,7 +65,7 @@ export function ContentList() {
                         ]}
                         onChange={(status) => filter({status})}
                     />
-                    {can('categories.read') && (
+                    {can('categories.list') && (
                         <Select
                             aria-label={t('category')}
                             value={query.category_id}
@@ -79,7 +79,7 @@ export function ContentList() {
                             onChange={(category_id) => filter({category_id})}
                         />
                     )}
-                    {can('tags.read') && (
+                    {can('tags.list') && (
                         <Select
                             aria-label={t('tag')}
                             value={query.tag_id}

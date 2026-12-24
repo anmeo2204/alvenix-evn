@@ -21,26 +21,26 @@ const del = (id = 'c1', title = 'Old post'): DeletedContent => ({
 })
 const page = (items: DeletedContent[], p = 1, pages = 1) =>
     json({items, pagination: {page: p, per_page: 20, total: items.length, total_pages: pages}})
-const admin: Permission[] = ['content.read', 'content.delete']
+const admin: Permission[] = ['content.list', 'content.read', 'content.restore', 'content.purge']
 const trash = (handler: Handler, permissions: Permission[] = admin) =>
     renderApp(<ContentTrash />, {permissions, handler})
 
 describe('trash permissions', () => {
-    it('registers the route under content.delete', () => {
+    it('registers the route under content.restore', () => {
         expect(contentRoutes.find((r) => r.path === '/contents/trash')?.requiredPermission).toBe(
-            'content.delete',
+            'content.restore',
         )
     })
-    it('shows the Trash link in ContentList only with content.delete', async () => {
+    it('shows the Trash link in ContentList only with content.restore', async () => {
         const handler: Handler = (path) =>
             path.startsWith('/contents?')
                 ? json({items: [], pagination: {page: 1, per_page: 20, total: 0, total_pages: 1}})
                 : undefined
-        renderApp(<ContentList />, {permissions: ['content.read'], handler})
+        renderApp(<ContentList />, {permissions: ['content.list', 'content.read'], handler})
         expect(await screen.findByText('No content found.')).toBeTruthy()
         expect(screen.queryByText('Trash')).toBeNull()
     })
-    it('shows the Trash link with content.delete', async () => {
+    it('shows the Trash link with content.restore', async () => {
         const handler: Handler = (path) =>
             path.startsWith('/contents?')
                 ? json({items: [], pagination: {page: 1, per_page: 20, total: 0, total_pages: 1}})
@@ -48,8 +48,8 @@ describe('trash permissions', () => {
         renderApp(<ContentList />, {permissions: admin, handler})
         expect((await screen.findByText('Trash')).closest('a')?.getAttribute('href')).toBe('/contents/trash')
     })
-    it('does not load or show actions without content.delete', async () => {
-        const {reads} = trash(() => undefined, ['content.read'])
+    it('does not load or show actions without content.restore', async () => {
+        const {reads} = trash(() => undefined, ['content.list', 'content.read'])
         expect(await screen.findByText('Trash')).toBeTruthy()
         expect(reads.some((r) => r.startsWith('/contents/deleted'))).toBe(false)
         expect(screen.queryByText('Restore')).toBeNull()

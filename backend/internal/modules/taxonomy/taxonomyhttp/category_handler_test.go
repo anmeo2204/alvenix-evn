@@ -244,7 +244,7 @@ func fakeCSRF(c *gin.Context) {
 }
 
 func newRouter(repo *memoryRepo) *gin.Engine {
-	return newRouterWith(repo, grant(rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder))
+	return newRouterWith(repo, grant(rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder))
 }
 
 func newRouterWith(repo *memoryRepo, authz rbachttp.Authorizer) *gin.Engine {
@@ -379,7 +379,7 @@ func TestCategoryWritesRequireCSRFAndOrigin(t *testing.T) {
 			{"POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`},
 		} {
 			t.Run(name+" "+tc.method, func(t *testing.T) {
-				repo, authz := threeLevels(), grant(rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder)
+				repo, authz := threeLevels(), grant(rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder)
 				headers := map[string]string{}
 				for k, v := range writeHeaders {
 					headers[k] = v
@@ -405,8 +405,8 @@ func TestCategoryRoutesAskTheirPermission(t *testing.T) {
 		perm                     rbac.Permission
 		ok                       int
 	}{
-		{"list", "GET", base, "", rbac.CategoriesRead, 200},
-		{"tree", "GET", base + "/tree", "", rbac.CategoriesRead, 200},
+		{"list", "GET", base, "", rbac.CategoriesList, 200},
+		{"tree", "GET", base + "/tree", "", rbac.CategoriesList, 200},
 		{"get", "GET", base + "/" + idN(4), "", rbac.CategoriesRead, 200},
 		{"post", "POST", base, `{"name":"n","slug":"s"}`, rbac.CategoriesCreate, 201},
 		{"patch", "PATCH", base + "/" + idN(4), `{"name":"n"}`, rbac.CategoriesUpdate, 200},
@@ -416,7 +416,7 @@ func TestCategoryRoutesAskTheirPermission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Holding every other category permission is not enough.
 			var others []rbac.Permission
-			for _, p := range []rbac.Permission{rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder} {
+			for _, p := range []rbac.Permission{rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder} {
 				if p != tc.perm {
 					others = append(others, p)
 				}

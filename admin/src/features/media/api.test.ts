@@ -24,7 +24,7 @@ describe('media trash and variants api', () => {
             'purgeMedia',
             () => api.purgeMedia('m1'),
             '/media/m1/purge',
-            {method: 'DELETE', expectedStatus: 204, requiredPermission: 'media.delete'},
+            {method: 'DELETE', expectedStatus: 204, requiredPermission: 'media.purge'},
         ],
         [
             'listVariants',

@@ -47,7 +47,7 @@ export function listContents(query: ContentQuery, signal: AbortSignal) {
     for (const key of ['status', 'category_id', 'tag_id'] as const) {
         if (query[key]) params.set(key, query[key])
     }
-    return apiRequest<ContentPage>(`/contents?${params}`, {signal, requiredPermission: 'content.read'})
+    return apiRequest<ContentPage>(`/contents?${params}`, {signal, requiredPermission: 'content.list'})
 }
 export const getContent = (id: string, signal: AbortSignal) =>
     apiRequest<Content>(path(id), {signal, requiredPermission: 'content.read'})
@@ -63,16 +63,16 @@ export const listDeletedContents = (page: number, signal: AbortSignal) =>
         `/contents/deleted?${new URLSearchParams({page: String(page), per_page: '20'})}`,
         {
             signal,
-            requiredPermission: 'content.delete',
+            requiredPermission: 'content.restore',
         },
     )
 export const undeleteContent = (id: string) =>
-    apiRequest<Content>(`${path(id)}/undelete`, {method: 'POST', requiredPermission: 'content.delete'})
+    apiRequest<Content>(`${path(id)}/undelete`, {method: 'POST', requiredPermission: 'content.restore'})
 export const purgeContent = (id: string) =>
     apiRequest(`${path(id)}/purge`, {
         method: 'DELETE',
         expectedStatus: 204,
-        requiredPermission: 'content.delete',
+        requiredPermission: 'content.purge',
     })
 export const transitionContent = (id: string, action: Transition, scheduledAt?: string) =>
     apiRequest<Content>(`${path(id)}/${action}`, {

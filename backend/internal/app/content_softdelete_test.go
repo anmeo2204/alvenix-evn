@@ -9,15 +9,15 @@ import (
 )
 
 var softDeleteRoutes = []authzRoute{
-	{"undelete", http.MethodPost, "/api/v1/contents/{id}/undelete", "", rbac.ContentDelete, http.StatusOK},
-	{"purge", http.MethodDelete, "/api/v1/contents/{id}/purge", "", rbac.ContentDelete, http.StatusNoContent},
-	{"list deleted", http.MethodGet, "/api/v1/contents/deleted", "", rbac.ContentDelete, http.StatusOK},
+	{"undelete", http.MethodPost, "/api/v1/contents/{id}/undelete", "", rbac.ContentRestore, http.StatusOK},
+	{"purge", http.MethodDelete, "/api/v1/contents/{id}/purge", "", rbac.ContentPurge, http.StatusNoContent},
+	{"list deleted", http.MethodGet, "/api/v1/contents/deleted", "", rbac.ContentRestore, http.StatusOK},
 }
 
-func TestSoftDeleteRoutesNeedContentDelete(t *testing.T) {
+func TestSoftDeleteRoutesNeedTheirPermission(t *testing.T) {
 	for _, r := range softDeleteRoutes {
 		t.Run(r.name, func(t *testing.T) {
-			denied := newAuthzSession(t, authzRole("no-delete", permissionsExcept(rbac.ContentDelete)...))
+			denied := newAuthzSession(t, authzRole("no-"+string(r.perm), permissionsExcept(r.perm)...))
 			requireForbidden(t, denied.call(r, denied.created.ID))
 			none := newAuthzSession(t)
 			requireForbidden(t, none.call(r, none.created.ID))
@@ -26,7 +26,7 @@ func TestSoftDeleteRoutesNeedContentDelete(t *testing.T) {
 }
 
 func TestSoftDeleteRoutesRequireCSRF(t *testing.T) {
-	s := newAuthzSession(t, authzRole("deleter", rbac.ContentDelete))
+	s := newAuthzSession(t, authzRole("deleter", rbac.ContentRestore, rbac.ContentPurge))
 	for _, r := range softDeleteRoutes[:2] {
 		response := s.do(r.method, "/api/v1/contents/"+s.created.ID+r.path[len("/api/v1/contents/{id}"):], "", s.cookie, nil)
 		requireAuthTestError(t, response, http.StatusForbidden, "FORBIDDEN")
@@ -34,7 +34,7 @@ func TestSoftDeleteRoutesRequireCSRF(t *testing.T) {
 }
 
 func TestSoftDeleteFlow(t *testing.T) {
-	s := newAuthzSession(t, authzRole("deleter", rbac.ContentDelete, rbac.ContentRead))
+	s := newAuthzSession(t, authzRole("deleter", rbac.ContentDelete, rbac.ContentRestore, rbac.ContentPurge, rbac.ContentRead))
 	id := s.created.ID
 	undelete, purge, list := softDeleteRoutes[0], softDeleteRoutes[1], softDeleteRoutes[2]
 
@@ -82,7 +82,7 @@ func TestSoftDeleteFlow(t *testing.T) {
 }
 
 func TestSoftDeleteIDAndPaginationValidation(t *testing.T) {
-	s := newAuthzSession(t, authzRole("deleter", rbac.ContentDelete))
+	s := newAuthzSession(t, authzRole("deleter", rbac.ContentRestore, rbac.ContentPurge))
 	requireAuthTestError(t, s.call(softDeleteRoutes[0], authzMalformedID), http.StatusBadRequest, "VALIDATION_ERROR")
 	requireAuthTestError(t, s.call(softDeleteRoutes[1], authzMalformedID), http.StatusBadRequest, "VALIDATION_ERROR")
 	requireAuthTestError(t, s.do(http.MethodGet, "/api/v1/contents/deleted?page=0", "", s.cookie, nil), http.StatusBadRequest, "VALIDATION_ERROR")

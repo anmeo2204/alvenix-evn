@@ -609,3 +609,39 @@ func TestIntegrationSplitManagePermissionsMigration(t *testing.T) {
 		t.Fatalf("after Down = %v", got)
 	}
 }
+
+// TestIntegrationStandardizePermissionsMigration: every old holder keeps the
+// same reach under the standard action names, and Down restores the old set.
+func TestIntegrationStandardizePermissionsMigration(t *testing.T) {
+	const standardize = "../../../../migrations/20261128000100_standardize_permissions.sql"
+	ctx, pool := newDB(t)
+	role := insertRole(t, ctx, pool, "Editors", false)
+	other := insertRole(t, ctx, pool, "Readers", false)
+	old := []string{"content.read", "content.delete", "media.read", "media.delete", "media.upload", "media_folders.read", "categories.read"}
+	for _, p := range old {
+		id := insertPermission(t, ctx, pool, p)
+		exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, role, id)
+		if p == "content.read" {
+			exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, other, id)
+		}
+	}
+	held := func(r string) []string {
+		return collect(t, ctx, pool, `SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = $1 ORDER BY p.name`, r)
+	}
+	exec(t, ctx, pool, migrationSQL(t, standardize, "up"))
+	want := []string{"categories.list", "categories.read", "content.delete", "content.list", "content.purge", "content.read", "content.restore",
+		"media.create", "media.delete", "media.list", "media.purge", "media.read", "media_folders.list"}
+	if got := held(role); !slices.Equal(got, want) {
+		t.Fatalf("after Up = %v, want %v", got, want)
+	}
+	if got := held(other); !slices.Equal(got, []string{"content.list", "content.read"}) {
+		t.Fatalf("reader after Up = %v", got)
+	}
+	exec(t, ctx, pool, migrationSQL(t, standardize, "down"))
+	if got, want := held(role), []string{"categories.read", "content.delete", "content.read", "media.delete", "media.read", "media.upload", "media_folders.read"}; !slices.Equal(got, want) {
+		t.Fatalf("after Down = %v, want %v", got, want)
+	}
+	if got := held(other); !slices.Equal(got, []string{"content.read"}) {
+		t.Fatalf("reader after Down = %v", got)
+	}
+}

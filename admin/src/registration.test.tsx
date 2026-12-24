@@ -44,13 +44,13 @@ describe('combined production registration', () => {
             ['/roles/new', 'roles.manage'],
             ['/roles/:id', 'roles.read'],
             ['/permissions', 'roles.read'],
-            ['/contents', 'content.read'],
+            ['/contents', 'content.list'],
             ['/contents/new', 'content.create'],
-            ['/contents/trash', 'content.delete'],
+            ['/contents/trash', 'content.restore'],
             ['/contents/:id', 'content.read'],
-            ['/categories', 'categories.read'],
-            ['/tags', 'tags.read'],
-            ['/media', 'media.read'],
+            ['/categories', 'categories.list'],
+            ['/tags', 'tags.list'],
+            ['/media', 'media.list'],
             ['/media/trash', 'media.restore'],
         ])
         for (const route of [...rolesRoutes, ...contentRoutes, ...taxonomyRoutes, ...mediaRoutes]) {
@@ -81,10 +81,10 @@ describe('combined production registration', () => {
             ['users', '/users', 'users.read'],
             ['roles', '/roles', 'roles.read'],
             ['permissions', '/permissions', 'roles.read'],
-            ['contents', '/contents', 'content.read'],
-            ['categories', '/categories', 'categories.read'],
-            ['tags', '/tags', 'tags.read'],
-            ['media', '/media', 'media.read'],
+            ['contents', '/contents', 'content.list'],
+            ['categories', '/categories', 'categories.list'],
+            ['tags', '/tags', 'tags.list'],
+            ['media', '/media', 'media.list'],
         ])
         for (const item of [
             ...rolesMenuItems,
@@ -103,8 +103,8 @@ describe('combined production registration', () => {
             )
         expect(to([])).toEqual(['/'])
         expect(to(['content.create'])).toEqual(['/'])
-        expect(to(['content.read'])).toEqual(['/', '/contents'])
-        expect(to(['categories.read', 'tags.read', 'media.read'])).toEqual([
+        expect(to(['content.list'])).toEqual(['/', '/contents'])
+        expect(to(['categories.list', 'tags.list', 'media.list'])).toEqual([
             '/',
             '/categories',
             '/tags',

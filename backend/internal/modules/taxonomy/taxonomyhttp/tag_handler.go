@@ -35,7 +35,7 @@ func NewTagHandler(service *taxonomy.TagService, auth, csrf gin.HandlerFunc, aut
 // at startup.
 func (h *TagHandler) Register(api *gin.RouterGroup) {
 	tags := api.Group("/tags", noStore, h.auth)
-	tags.GET("", h.require(rbac.TagsRead), h.list)
+	tags.GET("", h.require(rbac.TagsList), h.list)
 	tags.GET("/:id", h.require(rbac.TagsRead), h.get)
 	tags.POST("", h.csrf, h.require(rbac.TagsCreate), h.create)
 	tags.PATCH("/:id", h.csrf, h.require(rbac.TagsUpdate), h.update)

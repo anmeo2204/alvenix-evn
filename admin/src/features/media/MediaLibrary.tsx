@@ -26,8 +26,8 @@ export function MediaLibrary() {
     const can = usePermission()
     const [query, setQuery] = useState<MediaQuery>({page: 1})
     const load = useCallback((signal: AbortSignal) => listMedia(query, signal), [query])
-    const media = useLoad(load, can('media.read'))
-    const folders = useLoad(listFolders, can('media_folders.read'))
+    const media = useLoad(load, can('media.list'))
+    const folders = useLoad(listFolders, can('media_folders.list'))
     const settling = media.data?.items.some((m) => m.status === 'processing' || m.status === 'uploading')
     const {refresh} = media
     useEffect(() => {
@@ -99,7 +99,7 @@ export function MediaLibrary() {
                 // Same contract as `uploadMedia` in api.ts, plus byte progress.
                 await apiUpload<Media>('/media', file, {
                     expectedStatus: 201,
-                    requiredPermission: 'media.upload',
+                    requiredPermission: 'media.create',
                     onProgress,
                 })
                 uploaded++
@@ -162,7 +162,7 @@ export function MediaLibrary() {
         ...(folders.data ?? []).map((f) => ({value: f.id, label: f.name})),
     ]
     const items = media.data && viewMedia(media.data.items, search, sort)
-    const canMove = can('media.update') && can('media_folders.read')
+    const canMove = can('media.update') && can('media_folders.list')
     const openIndex = items ? items.findIndex((m) => m.id === openId) : -1
     const detail = openIndex >= 0 ? items?.[openIndex] : undefined
     const filtered = !!(query.kind || query.status || query.folder_id || search.trim())
@@ -182,7 +182,7 @@ export function MediaLibrary() {
                                 {t('trash')}
                             </ActionLink>
                         )}
-                        {can('media.upload') && (
+                        {can('media.create') && (
                             <Button disabled={uploading} onClick={() => fileInput.current?.click()}>
                                 <Upload aria-hidden className="h-3.5 w-3.5" />
                                 {t('uploadButton')}
@@ -193,7 +193,7 @@ export function MediaLibrary() {
             />
             <div onKeyDown={onKeyDown}>
                 <p className="mb-4 text-sm text-muted-foreground">{t('description')}</p>
-                {can('media.upload') && (
+                {can('media.create') && (
                     <>
                         <input
                             ref={fileInput}
@@ -213,7 +213,7 @@ export function MediaLibrary() {
                         />
                     </>
                 )}
-                {can('media_folders.read') && (
+                {can('media_folders.list') && (
                     <Folders
                         folders={folders}
                         canCreate={can('media_folders.create')}

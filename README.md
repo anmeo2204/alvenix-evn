@@ -581,7 +581,7 @@ go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts
 
 **Route dùng đầu tiên là Content**: `contenthttp.New(service, auth.Auth(), auth.CSRF(), authz)`
 nhận `authz = rbac.NewAuthorizationService(rbacpg.New(pool))` từ `cmd/api/main.go` và gắn
-`RequirePermission` cho cả mười bốn route `/api/v1/contents` (năm route CRUD, sáu route chuyển trạng thái và ba route thùng rác `undelete`, `purge`, `deleted` dùng `content.delete`), xem mục "Content authorization" bên dưới.
+`RequirePermission` cho cả mười bốn route `/api/v1/contents` (năm route CRUD, sáu route chuyển trạng thái và ba route thùng rác: `undelete` và `deleted` dùng `content.restore`, `purge` dùng `content.purge`), xem mục "Content authorization" bên dưới.
 Management API (tám route role/permission/user-role) dùng cùng `authz`, xem mục "RBAC management API".
 
 - `rbac.NewAuthorizationService(checker).HasPermission(ctx, userID, perm)` (không import
@@ -617,10 +617,13 @@ Mỗi route Content đòi đúng một permission, gắn bằng `rbachttp.Requir
 
 | Route | Permission |
 | --- | --- |
-| GET `/api/v1/contents`, GET `/api/v1/contents/:id` | `content.read` |
+| GET `/api/v1/contents` | `content.list` |
+| GET `/api/v1/contents/:id` | `content.read` |
 | POST `/api/v1/contents` | `content.create` |
 | PATCH `/api/v1/contents/:id` | `content.update` |
 | DELETE `/api/v1/contents/:id` | `content.delete` |
+| POST `/api/v1/contents/:id/undelete`, GET `/api/v1/contents/deleted` | `content.restore` |
+| DELETE `/api/v1/contents/:id/purge` | `content.purge` |
 | POST `/api/v1/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` | `content.publish` |
 
 Thứ tự middleware: đọc `noStore` → `Auth()` → `RequirePermission` → handler; ghi
@@ -774,7 +777,7 @@ Module `internal/modules/taxonomy` quản lý category (cây cha-con), tag và l
 với content: mười sáu route dưới `/api/v1` (`/categories` và `/categories/tree`, `/tags`,
 `/contents/:id/categories` và `/contents/:id/tags`), bốn bảng ở migration
 `20261118000100_taxonomy.sql`, và bộ lọc `category_id`/`tag_id` của `GET /contents`. Mỗi route đòi một
-permission (`categories.read|manage`, `tags.read|manage`, và `content.read|update` cho liên kết).
+permission (`categories.list|read|create|update|delete|reorder`, `tags.list|read|create|update|delete`, và `content.read|update` cho liên kết).
 Route, body, code lỗi, thứ tự kiểm tra, chiến lược đồng thời và ngoại lệ kiến trúc X1 nằm ở
 [docs/taxonomy.md](docs/taxonomy.md).
 

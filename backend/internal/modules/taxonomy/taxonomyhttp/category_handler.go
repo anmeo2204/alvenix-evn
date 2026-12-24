@@ -35,8 +35,8 @@ func NewCategoryHandler(service *taxonomy.CategoryService, auth, csrf gin.Handle
 // built here, so a permission outside the catalog panics at startup.
 func (h *CategoryHandler) Register(api *gin.RouterGroup) {
 	categories := api.Group("/categories", noStore, h.auth)
-	categories.GET("", h.require(rbac.CategoriesRead), h.list)
-	categories.GET("/tree", h.require(rbac.CategoriesRead), h.tree)
+	categories.GET("", h.require(rbac.CategoriesList), h.list)
+	categories.GET("/tree", h.require(rbac.CategoriesList), h.tree)
 	categories.GET("/:id", h.require(rbac.CategoriesRead), h.get)
 	categories.POST("", h.csrf, h.require(rbac.CategoriesCreate), h.create)
 	categories.PATCH("/:id", h.csrf, h.require(rbac.CategoriesUpdate), h.update)

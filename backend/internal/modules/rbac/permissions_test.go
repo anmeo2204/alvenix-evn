@@ -8,13 +8,13 @@ import (
 
 func TestCatalogHasExactlyTheV1Permissions(t *testing.T) {
 	want := []Permission{
-		"content.read", "content.create", "content.update", "content.delete", "content.publish",
+		"content.list", "content.read", "content.create", "content.update", "content.delete", "content.restore", "content.purge", "content.publish",
 		"roles.read", "roles.manage", "users.roles.read", "users.roles.manage",
 		"users.read", "users.manage", "users.credentials.manage",
-		"categories.read", "categories.create", "categories.update", "categories.delete", "categories.reorder",
-		"tags.read", "tags.create", "tags.update", "tags.delete",
-		"media.read", "media.upload", "media.update", "media.delete", "media.restore", "media.publish",
-		"media_folders.read", "media_folders.create", "media_folders.update", "media_folders.delete",
+		"categories.list", "categories.read", "categories.create", "categories.update", "categories.delete", "categories.reorder",
+		"tags.list", "tags.read", "tags.create", "tags.update", "tags.delete",
+		"media.list", "media.read", "media.create", "media.update", "media.delete", "media.restore", "media.purge", "media.publish",
+		"media_folders.list", "media_folders.create", "media_folders.update", "media_folders.delete",
 	}
 	var got []Permission
 	seen := map[Permission]bool{}
@@ -37,7 +37,7 @@ func TestCatalogHasExactlyTheV1Permissions(t *testing.T) {
 // (permission x admin/editor/viewer).
 func TestCatalogIsACopy(t *testing.T) {
 	Catalog()[0].Name = "changed"
-	if Catalog()[0].Name != ContentRead {
+	if Catalog()[0].Name != ContentList {
 		t.Fatal("callers can mutate the catalog")
 	}
 }

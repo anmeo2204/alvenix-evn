@@ -25,7 +25,7 @@ func New(s *media.Service, auth, csrf gin.HandlerFunc, authz rbachttp.Authorizer
 func (h *Handler) WithLibrary(l *media.Library) *Handler { h.library = l; return h }
 func (h *Handler) Register(api *gin.RouterGroup) {
 	h.RegisterLibrary(api)
-	api.POST("/media", func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() }, h.auth, h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaUpload), h.upload)
+	api.POST("/media", func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() }, h.auth, h.csrf, rbachttp.RequirePermission(h.authz, rbac.MediaCreate), h.upload)
 }
 func (h *Handler) upload(c *gin.Context) {
 	if c.Request.ContentLength > media.MaxRequestBytes {

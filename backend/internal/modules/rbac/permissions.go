@@ -19,16 +19,21 @@ const (
 	UsersRead              Permission = identity.PermUsersRead
 	UsersManage            Permission = identity.PermUsersManage
 	UsersCredentialsManage Permission = identity.PermUsersCredentialsManage
+	ContentList            Permission = content.PermList
 	ContentRead            Permission = content.PermRead
 	ContentCreate          Permission = content.PermCreate
 	ContentUpdate          Permission = content.PermUpdate
 	ContentDelete          Permission = content.PermDelete
+	ContentRestore         Permission = content.PermRestore
+	ContentPurge           Permission = content.PermPurge
 	ContentPublish         Permission = content.PermPublish
 	RolesRead              Permission = "roles.read"
 	RolesManage            Permission = "roles.manage"
 	UsersRolesRead         Permission = "users.roles.read"
 	UsersRolesManage       Permission = "users.roles.manage"
+	CategoriesList         Permission = taxonomy.PermCategoriesList
 	CategoriesRead         Permission = taxonomy.PermCategoriesRead
+	TagsList               Permission = taxonomy.PermTagsList
 	TagsRead               Permission = taxonomy.PermTagsRead
 	CategoriesCreate       Permission = taxonomy.PermCategoriesCreate
 	CategoriesUpdate       Permission = taxonomy.PermCategoriesUpdate
@@ -37,15 +42,17 @@ const (
 	TagsCreate             Permission = taxonomy.PermTagsCreate
 	TagsUpdate             Permission = taxonomy.PermTagsUpdate
 	TagsDelete             Permission = taxonomy.PermTagsDelete
-	MediaFoldersRead       Permission = media.PermFoldersRead
+	MediaFoldersList       Permission = media.PermFoldersList
 	MediaFoldersCreate     Permission = media.PermFoldersCreate
 	MediaFoldersUpdate     Permission = media.PermFoldersUpdate
 	MediaFoldersDelete     Permission = media.PermFoldersDelete
+	MediaList              Permission = media.PermList
 	MediaRead              Permission = media.PermRead
-	MediaUpload            Permission = media.PermUpload
+	MediaCreate            Permission = media.PermCreate
 	MediaUpdate            Permission = media.PermUpdate
 	MediaDelete            Permission = media.PermDelete
 	MediaRestore           Permission = media.PermRestore
+	MediaPurge             Permission = media.PermPurge
 	MediaPublish           Permission = media.PermPublish
 )
 

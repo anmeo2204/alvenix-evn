@@ -272,8 +272,8 @@ func (r catRoute) write() bool { return r.method != http.MethodGet }
 func (r catRoute) at(id string) string { return strings.ReplaceAll(r.path, "{id}", id) }
 
 var catRoutes = []catRoute{
-	{"GET list", http.MethodGet, catBase, "", rbac.CategoriesRead, http.StatusOK},
-	{"GET tree", http.MethodGet, catBase + "/tree", "", rbac.CategoriesRead, http.StatusOK},
+	{"GET list", http.MethodGet, catBase, "", rbac.CategoriesList, http.StatusOK},
+	{"GET tree", http.MethodGet, catBase + "/tree", "", rbac.CategoriesList, http.StatusOK},
 	{"GET by id", http.MethodGet, catBase + "/{id}", "", rbac.CategoriesRead, http.StatusOK},
 	{"POST", http.MethodPost, catBase, catCreateBody, rbac.CategoriesCreate, http.StatusCreated},
 	{"PATCH", http.MethodPatch, catBase + "/{id}", catPatchBody, rbac.CategoriesUpdate, http.StatusOK},

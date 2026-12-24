@@ -308,10 +308,12 @@ def run_phase(phase, files, expected):
             run([str(binaries / 'permission-sync')], env, 'Run permission sync', BACKEND)
             # The product ships only developer; acceptance still exercises admin/editor/viewer
             # as fixture system roles (same bundles as backend rbactest).
-            editor = ("'content.read','content.create','content.update','content.publish','categories.read',"
+            editor = ("'content.list','content.read','content.create','content.update','content.publish',"
+                      "'categories.list','categories.read',"
                       "'categories.create','categories.update','categories.delete','categories.reorder',"
-                      "'tags.read','tags.create','tags.update','tags.delete','media.read','media.upload','media.update'")
-            viewer = "'content.read','categories.read','tags.read','media.read'"
+                      "'tags.list','tags.read','tags.create','tags.update','tags.delete',"
+                      "'media.list','media.read','media.create','media.update'")
+            viewer = "'content.list','content.read','categories.list','categories.read','tags.list','tags.read','media.list','media.read'"
             sql("INSERT INTO roles(name,description,is_system) VALUES ('admin','Fixture admin',true),"
                 "('editor','Fixture editor',true),('viewer','Fixture viewer',true); "
                 "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r JOIN permissions p ON "

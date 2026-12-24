@@ -3,6 +3,8 @@
 // import it without importing rbac.
 package permission
 
+import "strings"
+
 // Def is one permission a module owns: Name in resource.action form and a
 // human-readable Description.
 type Def struct {
@@ -36,12 +38,19 @@ var (
 
 // Resource returns list, read, create, update, delete, restore and purge for
 // resource, followed by any extra actions (optional ones above, or a module's
-// own such as Action{"publish", "Publish"}).
+// own such as Action{"publish", "Publish"}). Use Actions for a resource that
+// lacks some of the standard features (for example no soft delete).
 func Resource(resource string, extra ...Action) []Def {
-	actions := append([]Action{List, Read, Create, Update, Delete, Restore, Purge}, extra...)
+	return Actions(resource, append([]Action{List, Read, Create, Update, Delete, Restore, Purge}, extra...)...)
+}
+
+// Actions returns one Def per action. The description reads the resource with
+// underscores as spaces ("media_folders" gives "List media folders").
+func Actions(resource string, actions ...Action) []Def {
+	label := strings.ReplaceAll(resource, "_", " ")
 	defs := make([]Def, len(actions))
 	for i, a := range actions {
-		defs[i] = Def{Name: resource + "." + a.Name, Description: a.Verb + " " + resource}
+		defs[i] = Def{Name: resource + "." + a.Name, Description: a.Verb + " " + label}
 	}
 	return defs
 }

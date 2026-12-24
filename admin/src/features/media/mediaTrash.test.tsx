@@ -22,7 +22,7 @@ const del = (id = 'm1', name = 'old.png', retention_until: string | null = futur
 })
 const page = (items: DeletedMedia[], p = 1, pages = 1) =>
     json({items, pagination: {page: p, per_page: 20, total: items.length, total_pages: pages}})
-const admin: Permission[] = ['media.read', 'media.restore', 'media.delete']
+const admin: Permission[] = ['media.list', 'media.read', 'media.restore', 'media.purge']
 const trash = (handler: Handler, permissions: Permission[] = admin) =>
     renderApp(<MediaTrash />, {permissions, handler})
 /** Opens the card's "..." menu and returns the named item. */
@@ -38,7 +38,7 @@ describe('permission gating', () => {
             path.startsWith('/media?')
                 ? json({items: [], pagination: {page: 1, per_page: 20, total: 0, total_pages: 1}})
                 : undefined
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler})
+        renderApp(<MediaLibrary />, {permissions: ['media.list', 'media.read'], handler})
         expect(await screen.findByText('No files yet.')).toBeTruthy()
         expect(screen.queryByText('Trash')).toBeNull()
         cleanup()
@@ -46,12 +46,15 @@ describe('permission gating', () => {
         expect((await screen.findByText('Trash')).closest('a')?.getAttribute('href')).toBe('/media/trash')
     })
     it('does not load the list without media.restore', async () => {
-        const {reads} = trash(() => undefined, ['media.read'])
+        const {reads} = trash(() => undefined, ['media.list', 'media.read'])
         expect(await screen.findByText('Media trash')).toBeTruthy()
         expect(reads.some(isList)).toBe(false)
     })
-    it('shows Delete permanently only with media.delete', async () => {
-        trash((path) => (isList(path) ? page([del()]) : undefined), ['media.read', 'media.restore'])
+    it('shows Delete permanently only with media.purge', async () => {
+        trash(
+            (path) => (isList(path) ? page([del()]) : undefined),
+            ['media.list', 'media.read', 'media.restore'],
+        )
         expect(await menuItem('Restore')).toBeTruthy()
         expect(screen.queryByRole('menuitem', {name: /Delete permanently/})).toBeNull()
     })
@@ -66,12 +69,12 @@ describe('permission gating', () => {
                       pagination: {page: 1, per_page: 20, total: 3, total_pages: 1},
                   })
                 : undefined
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: list})
+        renderApp(<MediaLibrary />, {permissions: ['media.list', 'media.read'], handler: list})
         await screen.findByText('a.pdf')
         fireEvent.click(screen.getByRole('button', {name: 'Open details of old.png'}))
         expect(await screen.findByRole('region', {name: 'Variants'})).toBeTruthy()
         cleanup()
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: list})
+        renderApp(<MediaLibrary />, {permissions: ['media.list', 'media.read'], handler: list})
         fireEvent.click(await screen.findByRole('button', {name: 'Open details of a.pdf'}))
         await screen.findByRole('dialog')
         expect(screen.queryByRole('region', {name: 'Variants'})).toBeNull()
@@ -185,7 +188,7 @@ describe('MediaVariants', () => {
                   : undefined
     it('loads and lists variants in a modal', async () => {
         const {reads} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read'],
+            permissions: ['media.list', 'media.read'],
             handler: lib([{variant: 'webp-v1', mime: 'image/webp', bytes: 2048}]),
         })
         fireEvent.click(await screen.findByRole('button', {name: 'Open details of old.png'}))
@@ -196,7 +199,7 @@ describe('MediaVariants', () => {
         expect(reads).toContain('/media/m1/variants')
     })
     it('shows the empty state', async () => {
-        renderApp(<MediaLibrary />, {permissions: ['media.read'], handler: lib([])})
+        renderApp(<MediaLibrary />, {permissions: ['media.list', 'media.read'], handler: lib([])})
         fireEvent.click(await screen.findByRole('button', {name: 'Open details of old.png'}))
         expect(await screen.findByText('No variants yet.')).toBeTruthy()
     })

@@ -54,10 +54,10 @@ export function listMedia(query: MediaQuery, signal: AbortSignal) {
     for (const key of ['kind', 'status', 'folder_id'] as const) {
         if (query[key]) params.set(key, query[key])
     }
-    return apiRequest<MediaPage>(`/media?${params}`, {signal, requiredPermission: 'media.read'})
+    return apiRequest<MediaPage>(`/media?${params}`, {signal, requiredPermission: 'media.list'})
 }
 export const uploadMedia = (file: File) =>
-    apiUpload<Media>('/media', file, {expectedStatus: 201, requiredPermission: 'media.upload'})
+    apiUpload<Media>('/media', file, {expectedStatus: 201, requiredPermission: 'media.create'})
 export const moveMedia = (id: string, folder_id: string | null) =>
     apiRequest<Media>(path(id), {method: 'PATCH', body: {folder_id}, requiredPermission: 'media.update'})
 export const deleteMedia = (id: string) =>
@@ -76,7 +76,7 @@ export const purgeMedia = (id: string) =>
     apiRequest(`${path(id)}/purge`, {
         method: 'DELETE',
         expectedStatus: 204,
-        requiredPermission: 'media.delete',
+        requiredPermission: 'media.purge',
     })
 export const listVariants = (id: string, signal: AbortSignal) =>
     apiRequest<MediaVariant[]>(`${path(id)}/variants`, {signal, requiredPermission: 'media.read'})
@@ -89,7 +89,7 @@ export const setMediaVisibility = (id: string, publish: boolean) =>
     })
 
 export const listFolders = (signal: AbortSignal) =>
-    apiRequest<Folder[]>('/media/folders', {signal, requiredPermission: 'media_folders.read'})
+    apiRequest<Folder[]>('/media/folders', {signal, requiredPermission: 'media_folders.list'})
 export const createFolder = (body: {name: string; parent_id?: string | null}) =>
     apiRequest<Folder>('/media/folders', {method: 'POST', body, requiredPermission: 'media_folders.create'})
 export const renameFolder = (id: string, name: string) =>

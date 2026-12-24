@@ -52,7 +52,7 @@ func TestMediaActualSessionCSRFPermissionOrder(t *testing.T) {
 			}
 		})
 	}
-	checker.roles = []authTestRole{authzRole("uploader", rbac.MediaUpload)}
+	checker.roles = []authTestRole{authzRole("uploader", rbac.MediaCreate)}
 	req := httptest.NewRequest("POST", "/api/v1/media", strings.NewReader("malformed"))
 	req.AddCookie(cookie)
 	req.Header.Set("Origin", authTestOrigin)

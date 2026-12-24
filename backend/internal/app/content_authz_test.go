@@ -30,7 +30,7 @@ type authzRoute struct {
 func (r authzRoute) write() bool { return r.method != http.MethodGet }
 
 var authzRoutes = []authzRoute{
-	{"GET list", http.MethodGet, "/api/v1/contents", "", rbac.ContentRead, http.StatusOK},
+	{"GET list", http.MethodGet, "/api/v1/contents", "", rbac.ContentList, http.StatusOK},
 	{"GET by id", http.MethodGet, "/api/v1/contents/{id}", "", rbac.ContentRead, http.StatusOK},
 	{"POST", http.MethodPost, "/api/v1/contents", `{"title":"Second","slug":"second"}`, rbac.ContentCreate, http.StatusCreated},
 	{"PATCH", http.MethodPatch, "/api/v1/contents/{id}", authTestPatchBody, rbac.ContentUpdate, http.StatusOK},
@@ -215,10 +215,10 @@ func TestContentAdminNameIsNotABypass(t *testing.T) {
 }
 
 // TestContentSystemAdminHoldsContentPermissionsByMapping ties the admin matrix
-// to the code mapping: the four content permissions are in the system role.
+// to the code mapping: the standard content permissions are in the system role.
 func TestContentSystemAdminHoldsContentPermissionsByMapping(t *testing.T) {
 	admin := authTestSystemRole(t, rbactest.Admin)
-	for _, p := range []rbac.Permission{rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete} {
+	for _, p := range []rbac.Permission{rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentRestore, rbac.ContentPurge} {
 		if !slices.Contains(admin.Permissions, p) {
 			t.Fatalf("system admin role lacks %s", p)
 		}

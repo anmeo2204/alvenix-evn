@@ -706,7 +706,7 @@ func TestManagementReplaceRolePermissionsErrors(t *testing.T) {
 		{"number element", `{"permissions":["content.read",1]}`, []apperror.FieldError{fe("permissions", "type")}},
 		{"null element", `{"permissions":[null]}`, []apperror.FieldError{fe("permissions", "type")}},
 		{"duplicate", `{"permissions":["content.read","content.read"]}`, []apperror.FieldError{fe("permissions", "unique")}},
-		{"outside catalog", `{"permissions":["content.read","content.purge"]}`, []apperror.FieldError{fe("permissions", "oneof")}},
+		{"outside catalog", `{"permissions":["content.read","content.archive"]}`, []apperror.FieldError{fe("permissions", "oneof")}},
 		{"invalid JSON", `{"permissions":`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

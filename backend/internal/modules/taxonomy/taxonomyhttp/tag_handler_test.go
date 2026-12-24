@@ -132,7 +132,7 @@ func (r *tagMemoryRepo) DeleteTag(_ context.Context, id string) error {
 }
 
 func tagRouter(repo *tagMemoryRepo) *gin.Engine {
-	return tagRouterWith(repo, grant(rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete))
+	return tagRouterWith(repo, grant(rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete))
 }
 
 func tagRouterWith(repo *tagMemoryRepo, authz rbachttp.Authorizer) *gin.Engine {
@@ -198,7 +198,7 @@ func TestTagWritesRequireCSRFAndOrigin(t *testing.T) {
 			{"DELETE", tagBase + "/" + idN(3), ""},
 		} {
 			t.Run(name+" "+tc.method, func(t *testing.T) {
-				repo, authz := threeTags(), grant(rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete)
+				repo, authz := threeTags(), grant(rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete)
 				headers := map[string]string{}
 				for k, v := range writeHeaders {
 					headers[k] = v
@@ -224,7 +224,7 @@ func TestTagRoutesAskTheirPermission(t *testing.T) {
 		perm                     rbac.Permission
 		ok                       int
 	}{
-		{"list", "GET", tagBase, "", rbac.TagsRead, 200},
+		{"list", "GET", tagBase, "", rbac.TagsList, 200},
 		{"get", "GET", tagBase + "/" + idN(3), "", rbac.TagsRead, 200},
 		{"post", "POST", tagBase, `{"name":"n","slug":"s"}`, rbac.TagsCreate, 201},
 		{"patch", "PATCH", tagBase + "/" + idN(3), `{"name":"n"}`, rbac.TagsUpdate, 200},
@@ -233,8 +233,8 @@ func TestTagRoutesAskTheirPermission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Holding only the other permission is not enough, and the
 			// category permissions do not count.
-			others := []rbac.Permission{rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder}
-			for _, p := range []rbac.Permission{rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete} {
+			others := []rbac.Permission{rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder}
+			for _, p := range []rbac.Permission{rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete} {
 				if p != tc.perm {
 					others = append(others, p)
 				}

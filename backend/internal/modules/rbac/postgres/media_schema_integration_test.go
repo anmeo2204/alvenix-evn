@@ -115,7 +115,7 @@ func TestIntegrationMediaSchema(t *testing.T) {
 		}
 		svc := newAuthz(pool)
 		insertPermission(t, ctx, pool, "media.unknown")
-		perms := []rbac.Permission{rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPublish, rbac.MediaFoldersRead, rbac.MediaFoldersCreate, rbac.MediaFoldersUpdate, rbac.MediaFoldersDelete}
+		perms := []rbac.Permission{rbac.MediaRead, rbac.MediaCreate, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPublish, rbac.MediaFoldersList, rbac.MediaFoldersCreate, rbac.MediaFoldersUpdate, rbac.MediaFoldersDelete}
 		for _, name := range []string{"admin", "editor", "viewer", "developer"} {
 			id := insertUser(t, ctx, pool, name+"@example.com", true)
 			var roleID string

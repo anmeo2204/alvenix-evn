@@ -33,13 +33,13 @@ func (r e2eRoute) write() bool { return r.method != http.MethodGet }
 // five for tags, four for the links of a content) for the given ids.
 func e2eTaxonomyRoutes(categoryID, tagID, contentID string) []e2eRoute {
 	return []e2eRoute{
-		{"GET /categories", http.MethodGet, "/categories", nil, rbac.CategoriesRead},
-		{"GET /categories/tree", http.MethodGet, "/categories/tree", nil, rbac.CategoriesRead},
+		{"GET /categories", http.MethodGet, "/categories", nil, rbac.CategoriesList},
+		{"GET /categories/tree", http.MethodGet, "/categories/tree", nil, rbac.CategoriesList},
 		{"GET /categories/:id", http.MethodGet, "/categories/" + categoryID, nil, rbac.CategoriesRead},
 		{"POST /categories", http.MethodPost, "/categories", map[string]any{"name": "Denied", "slug": "denied-category"}, rbac.CategoriesCreate},
 		{"PATCH /categories/:id", http.MethodPatch, "/categories/" + categoryID, map[string]any{"name": "Renamed", "parent_id": nil}, rbac.CategoriesUpdate},
 		{"DELETE /categories/:id", http.MethodDelete, "/categories/" + categoryID, nil, rbac.CategoriesDelete},
-		{"GET /tags", http.MethodGet, "/tags", nil, rbac.TagsRead},
+		{"GET /tags", http.MethodGet, "/tags", nil, rbac.TagsList},
 		{"GET /tags/:id", http.MethodGet, "/tags/" + tagID, nil, rbac.TagsRead},
 		{"POST /tags", http.MethodPost, "/tags", map[string]any{"name": "Denied", "slug": "denied-tag"}, rbac.TagsCreate},
 		{"PATCH /tags/:id", http.MethodPatch, "/tags/" + tagID, map[string]any{"name": "Renamed"}, rbac.TagsUpdate},
@@ -165,7 +165,7 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 	}
 	assign(t, editorUser, systemRoles[rbactest.Editor].ID)
 	assign(t, viewerUser, systemRoles[rbactest.Viewer].ID)
-	assign(t, categoryReaderUser, customRole(t, "e2e categories reader", string(rbac.CategoriesRead)))
+	assign(t, categoryReaderUser, customRole(t, "e2e categories reader", string(rbac.CategoriesList), string(rbac.CategoriesRead)))
 	assign(t, contentReaderUser, customRole(t, "e2e content reader", string(rbac.ContentRead)))
 
 	editor := env.login(t, editorUser)
@@ -275,7 +275,7 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 	t.Run("journey5 viewer reads and cannot write", func(t *testing.T) {
 		fx := env.fixture(t, admin, "j5")
 		routes := e2eTaxonomyRoutes(fx.category.ID, fx.tag.ID, fx.content.ID)
-		e2eRequireMatrix(t, env, viewer, []rbac.Permission{rbac.CategoriesRead, rbac.TagsRead, rbac.ContentRead}, routes)
+		e2eRequireMatrix(t, env, viewer, []rbac.Permission{rbac.CategoriesList, rbac.CategoriesRead, rbac.TagsList, rbac.TagsRead, rbac.ContentRead}, routes)
 		var tree []e2eNode
 		env.do(viewer, http.MethodGet, "/categories/tree", nil).want(t, http.StatusOK).data(t, &tree)
 		if e2eFind(tree, fx.category.ID) == nil {
@@ -306,8 +306,8 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 	t.Run("journey7 custom roles", func(t *testing.T) {
 		fx := env.fixture(t, admin, "j7")
 		routes := e2eTaxonomyRoutes(fx.category.ID, fx.tag.ID, fx.content.ID)
-		t.Run("categories.read only", func(t *testing.T) {
-			e2eRequireMatrix(t, env, categoryReader, []rbac.Permission{rbac.CategoriesRead}, routes)
+		t.Run("categories.list and read only", func(t *testing.T) {
+			e2eRequireMatrix(t, env, categoryReader, []rbac.Permission{rbac.CategoriesList, rbac.CategoriesRead}, routes)
 			var tree []e2eNode
 			env.do(categoryReader, http.MethodGet, "/categories/tree", nil).want(t, http.StatusOK).data(t, &tree)
 			if e2eFind(tree, fx.category.ID) == nil {

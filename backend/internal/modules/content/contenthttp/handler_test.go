@@ -167,7 +167,7 @@ func grant(perms ...rbac.Permission) *fakeAuthz {
 
 // grantAllContent is the explicit fixture of the router helper newRouter.
 func grantAllContent() *fakeAuthz {
-	return grant(rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentPublish)
+	return grant(rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentRestore, rbac.ContentPurge, rbac.ContentPublish)
 }
 
 func (a *fakeAuthz) HasPermission(_ context.Context, userID string, p rbac.Permission) (bool, error) {
@@ -938,7 +938,7 @@ func routeCases() []struct {
 		perm               rbac.Permission
 		headers            map[string]string
 	}{
-		{"GET", "/api/v1/contents", "", rbac.ContentRead, readHeaders},
+		{"GET", "/api/v1/contents", "", rbac.ContentList, readHeaders},
 		{"GET", "/api/v1/contents/" + existingID, "", rbac.ContentRead, readHeaders},
 		{"POST", "/api/v1/contents", `{"title":"t","slug":"new"}`, rbac.ContentCreate, writeHeaders},
 		{"PATCH", "/api/v1/contents/" + existingID, `{"title":"changed"}`, rbac.ContentUpdate, writeHeaders},
@@ -950,7 +950,7 @@ func TestEachRouteAsksForItsOwnPermission(t *testing.T) {
 	for _, tc := range routeCases() {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			// Holding every content permission except the required one is 403.
-			all := []rbac.Permission{rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete}
+			all := []rbac.Permission{rbac.ContentList, rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete}
 			var others []rbac.Permission
 			for _, p := range all {
 				if p != tc.perm {

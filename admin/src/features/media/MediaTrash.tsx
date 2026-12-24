@@ -123,7 +123,7 @@ export function MediaTrash() {
                                             )
                                         }
                                         menu={
-                                            (canRestore || can('media.delete')) && (
+                                            (canRestore || can('media.purge')) && (
                                                 <MediaMenu label={t('actionsFor', {name: item.name})}>
                                                     {canRestore && (
                                                         <DropdownItem
@@ -141,7 +141,7 @@ export function MediaTrash() {
                                                             {name}
                                                         </DropdownItem>
                                                     )}
-                                                    {can('media.delete') && (
+                                                    {can('media.purge') && (
                                                         <DropdownItem
                                                             tone="danger"
                                                             disabled={busy === item.id}

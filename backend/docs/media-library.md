@@ -5,7 +5,7 @@ envelope and errors use the standard `error` envelope. Every response has
 `Cache-Control: no-store`, including authentication failures. Storage backend,
 object keys and credentials are never metadata fields.
 
-- `GET /media` requires a session and `media.read`. Query parameters: `page`
+- `GET /media` requires a session and `media.list`. Query parameters: `page`
   (default 1, maximum 10000000), `per_page` (default 20, maximum 100), optional
   `folder_id` UUID, `kind` (`image`, `pdf`, `document`) and `status` (`uploading`,
   `processing`, `ready`, `failed`). Returns `data.items` and `data.pagination`
@@ -24,7 +24,7 @@ object keys and credentials are never metadata fields.
   `retention_until`) with `deleted_at` and nullable `retention_until` (null
   tombstones cannot be restored but can be purged), sorted
   `deleted_at DESC, id`, in `data.items` and `data.pagination`.
-- `DELETE /media/:id/purge` requires `media.delete`, session and CSRF. Purges one
+- `DELETE /media/:id/purge` requires `media.purge`, session and CSRF. Purges one
   tombstone immediately, **bypassing the 30-day retention**: deletes the original
   and published variants at their recorded backend/key, verifies absence, then
   sets `purged_at` (204). Invalid id 400. Unknown, live (not soft-deleted) or
@@ -44,7 +44,7 @@ object keys and credentials are never metadata fields.
   while any live published Content references the Media. The check and update
   share a transaction and Media row lock. Cross-module Content publication and
   link-write coordination is reserved for P09.6.
-- `GET /media/folders` requires `media_folders.read` and returns an array. `POST
+- `GET /media/folders` requires `media_folders.list` and returns an array. `POST
   /media/folders`, `PATCH /media/folders/:id` and `DELETE /media/folders/:id`
   require `media_folders.create` (POST), `media_folders.update` (PATCH) or `media_folders.delete` (DELETE), session and CSRF. Create requires `name`; patch accepts
   only `name` and nullable `parent_id`. Cycles and occupied deletion return 409.

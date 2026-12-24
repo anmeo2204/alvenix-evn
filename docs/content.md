@@ -1,6 +1,6 @@
 # Content
 
-Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười bốn route (cùng hai route liên kết media ở mục "Media của content"): năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái, cùng ba route thùng rác. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Ba route thùng rác (`undelete`, `purge`, `GET /contents/deleted`, mục "Khôi phục, xóa vĩnh viễn và danh sách đã xóa") đòi `content.delete`. Hai route public và route giao media công khai có rate limit theo IP (mục Public Content Read API). Chưa có quy trình phê duyệt hay tìm kiếm. `admin/` có màn Content (danh sách, form, vòng đời, gắn nhãn, media và thùng rác), xem [Admin](../admin/README.md). Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
+Module `internal/modules/content` là module nghiệp vụ đầu tiên của CMS. API có mười bốn route (cùng hai route liên kết media ở mục "Media của content"): năm thao tác tạo, xem chi tiết, xem danh sách, sửa từng phần (PATCH) và xóa mềm (DELETE), sáu route chuyển trạng thái (`publish`, `schedule`, `cancel-schedule`, `unpublish`, `archive`, `restore`) trên vòng đời bốn trạng thái, cùng ba route thùng rác. Mỗi route đòi một permission RBAC (mục Phân quyền); sáu route chuyển trạng thái đòi `content.publish`. Danh sách lọc được theo category và tag (`category_id`, `tag_id`); category, tag và liên kết với content do module [Taxonomy](taxonomy.md) quản lý. Worker trong `cmd/api` tự đăng nội dung `scheduled` đến hạn (mục "Worker đăng theo lịch"). Hai route đọc công khai `GET /api/v1/public/contents` và `GET /api/v1/public/contents/:slug` chỉ trả nội dung `published` (mục "Public Content Read API"). Ba route thùng rác (mục "Khôi phục, xóa vĩnh viễn và danh sách đã xóa"): `undelete` và `GET /contents/deleted` đòi `content.restore`, `purge` đòi `content.purge`. Hai route public và route giao media công khai có rate limit theo IP (mục Public Content Read API). Chưa có quy trình phê duyệt hay tìm kiếm. `admin/` có màn Content (danh sách, form, vòng đời, gắn nhãn, media và thùng rác), xem [Admin](../admin/README.md). Role và phép gán role do API quản lý RBAC xử lý, xem [RBAC](rbac.md). Module theo quy ước ba lớp ở [Mở rộng core](extending.md).
 
 ## Vòng đời
 
@@ -81,10 +81,10 @@ Mọi response của route Content, kể cả 401 và 403, có header `Cache-Con
 | GET | `/api/v1/contents/:id` | `Auth()`, `content.read` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
 | PATCH | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.update` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409 |
 | DELETE | `/api/v1/contents/:id` | `Auth()`, `CSRF()`, `content.delete` | 204, không có body | 400, 401, 403, 404 |
-| POST | `/api/v1/contents/:id/undelete` | `Auth()`, `CSRF()`, `content.delete` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
-| DELETE | `/api/v1/contents/:id/purge` | `Auth()`, `CSRF()`, `content.delete` | 204, không có body | 400, 401, 403, 404, 409 |
-| GET | `/api/v1/contents/deleted` | `Auth()`, `content.delete` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
-| GET | `/api/v1/contents` | `Auth()`, `content.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
+| POST | `/api/v1/contents/:id/undelete` | `Auth()`, `CSRF()`, `content.restore` | 200 `{"data": <content>}` | 400, 401, 403, 404 |
+| DELETE | `/api/v1/contents/:id/purge` | `Auth()`, `CSRF()`, `content.purge` | 204, không có body | 400, 401, 403, 404, 409 |
+| GET | `/api/v1/contents/deleted` | `Auth()`, `content.restore` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
+| GET | `/api/v1/contents` | `Auth()`, `content.list` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | POST | `/api/v1/contents/:id/publish` | `Auth()`, `CSRF()`, `content.publish` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409, 500 |
 | POST | `/api/v1/contents/:id/schedule` | `Auth()`, `CSRF()`, `content.publish` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409, 500 |
 | POST | `/api/v1/contents/:id/cancel-schedule` | `Auth()`, `CSRF()`, `content.publish` | 200 `{"data": <content>}` | 400, 401, 403, 404, 409, 500 |
@@ -183,7 +183,7 @@ Sau khi xóa mềm:
 
 ### Khôi phục, xóa vĩnh viễn và danh sách đã xóa
 
-Ba route Admin, đều dùng permission `content.delete` (không thêm permission vào catalog nên không cần chạy lại `permission-sync`). `Auth()`, `CSRF()` cho hai route ghi; mọi response có `Cache-Control: no-store`; 403 đứng trước 400/404. Route `undelete` khác `POST /:id/restore` (archived → draft).
+Ba route Admin: `undelete` và `GET /contents/deleted` dùng `content.restore`, `purge` dùng `content.purge`. Sau migration `20261128000100` phải chạy `permission-sync`; role giữ `content.delete` trước đó được migration cấp cả hai quyền mới. `Auth()`, `CSRF()` cho hai route ghi; mọi response có `Cache-Control: no-store`; 403 đứng trước 400/404. Route `undelete` khác `POST /:id/restore` (archived → draft).
 
 | Method | Path | Thành công | Lỗi |
 | --- | --- | --- | --- |
@@ -195,7 +195,7 @@ Ba route Admin, đều dùng permission `content.delete` (không thêm permissio
 - **purge**: `DELETE` dòng vĩnh viễn, không hoàn tác, chỉ khi `deleted_at IS NOT NULL`. Bản ghi chưa xóa mềm hoặc không có trả 404 (không bao giờ xóa bản ghi đang sống). Còn media tham chiếu (`content_media.content_id ... ON DELETE RESTRICT`) trả 409 `CONFLICT` và dòng không đổi; gỡ liên kết media trước. Liên kết category và tag cascade. Sau purge slug dùng lại được.
 - **list deleted**: cùng phân trang như list (`page`, `per_page`, mặc định 1 và 20, tối đa 100), sắp theo `deleted_at DESC, id DESC`. Mỗi item là content chín field cộng `deleted_at` (RFC 3339 UTC). Chỉ route này có `deleted_at`; DTO content thường không bao giờ lộ nó.
 - Slug của dòng đã xóa mềm vẫn bị giữ tới khi purge.
-- **Màn admin**: `/contents/trash` (nút Trash trong `ContentList`), route và nút chỉ hiện với `content.delete`. Danh sách phân trang theo `deleted_at`; Restore gọi `undelete` không cần xác nhận; Delete permanently luôn mở Modal xác nhận và chỉ Confirm mới gọi `purge`. 409 hiện thông báo còn media gắn vào, 404 tải lại danh sách. Chưa có xem chi tiết, chọn nhiều hàng hay dọn sạch thùng rác.
+- **Màn admin**: `/contents/trash` (nút Trash trong `ContentList`), route và nút Trash chỉ hiện với `content.restore`, nút Delete permanently chỉ hiện với `content.purge`. Danh sách phân trang theo `deleted_at`; Restore gọi `undelete` không cần xác nhận; Delete permanently luôn mở Modal xác nhận và chỉ Confirm mới gọi `purge`. 409 hiện thông báo còn media gắn vào, 404 tải lại danh sách. Chưa có xem chi tiết, chọn nhiều hàng hay dọn sạch thùng rác.
 
 ### Chuyển trạng thái
 
@@ -280,10 +280,13 @@ Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`, nê
 
 | Route | Permission | bundle `admin` | bundle `editor` | bundle `viewer` |
 | --- | --- | --- | --- | --- |
-| GET `/contents`, GET `/contents/:id` | `content.read` | có | có | có |
+| GET `/contents` | `content.list` | có | có | có |
+| GET `/contents/:id` | `content.read` | có | có | có |
 | POST `/contents` | `content.create` | có | có | không |
 | PATCH `/contents/:id` | `content.update` | có | có | không |
-| DELETE `/contents/:id`, POST `/contents/:id/undelete`, DELETE `/contents/:id/purge`, GET `/contents/deleted` | `content.delete` | có | không | không |
+| DELETE `/contents/:id` | `content.delete` | có | không | không |
+| POST `/contents/:id/undelete`, GET `/contents/deleted` | `content.restore` | có | không | không |
+| DELETE `/contents/:id/purge` | `content.purge` | có | không | không |
 | POST `/contents/:id/publish`, `/schedule`, `/cancel-schedule`, `/unpublish`, `/archive`, `/restore` | `content.publish` | có | có | không |
 | GET `/contents/:id/media` | `content.read` | có | có | có |
 | PUT `/contents/:id/media` | `content.update` | có | có | không |
@@ -292,7 +295,7 @@ Ba cột `admin`, `editor`, `viewer` là các bundle fixture của test (`intern
 
 Thứ tự middleware, ngay sau `noStore`:
 
-- Đọc: `Auth()` → `RequirePermission(content.read)` → handler.
+- Đọc: `Auth()` → `RequirePermission(content.list` hoặc `content.read)` → handler.
 - Ghi: `Auth()` → `CSRF()` → `RequirePermission(<perm>)` → handler.
 
 Hệ quả:
