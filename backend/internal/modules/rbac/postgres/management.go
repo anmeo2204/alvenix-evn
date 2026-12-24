@@ -241,6 +241,15 @@ func (t *managementTx) HasPermission(ctx context.Context, userID string, p rbac.
 	return ok, nil
 }
 
+func (t *managementTx) IsDeveloper(ctx context.Context, userID string) (bool, error) {
+	var ok bool
+	err := t.tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1::uuid AND lower(r.name) = lower($2))`, userID, rbac.RoleDeveloper).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("query developer role: %w", err)
+	}
+	return ok, nil
+}
+
 func (t *managementTx) ReplaceUserRoles(ctx context.Context, userID string, roleIDs []string) error {
 	if roleIDs == nil {
 		roleIDs = []string{}

@@ -10,6 +10,7 @@ interface AuthState {
     csrfToken: string | null
     error: ApiError | null
     permissions: Permission[]
+    isDeveloper: boolean
     permissionsVerified: boolean
     transitioning: boolean
 }
@@ -19,6 +20,7 @@ const GUEST: AuthState = {
     csrfToken: null,
     error: null,
     permissions: [],
+    isDeveloper: false,
     permissionsVerified: false,
     transitioning: false,
 }
@@ -95,6 +97,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
                     user: session.user,
                     csrfToken: session.csrf_token,
                     permissions: session.permissions!,
+                    isDeveloper: session.is_developer === true,
                     permissionsVerified: true,
                 })
             })

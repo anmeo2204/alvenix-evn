@@ -290,3 +290,13 @@ func (db *mgmtDB) InMutationTx(ctx context.Context, target string, permissions [
 func (f mgmtFailingRepo) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
 	return f.err
 }
+
+func (db *mgmtDB) IsDeveloper(_ context.Context, userID string) (bool, error) {
+	db.record("IsDeveloper")
+	for roleID := range db.userRoles[userID] {
+		if strings.EqualFold(db.roles[roleID].Name, rbac.RoleDeveloper) {
+			return true, nil
+		}
+	}
+	return false, nil
+}

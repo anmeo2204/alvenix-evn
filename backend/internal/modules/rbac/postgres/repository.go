@@ -121,6 +121,16 @@ const userHasPermissionSQL = `SELECT EXISTS (
 		   JOIN permissions p ON p.id = rp.permission_id
 		   WHERE ur.user_id = $1::uuid AND p.name = $2)`
 
+// IsDeveloper reports whether the user holds the developer role (any case).
+func (r *Repository) IsDeveloper(ctx context.Context, userID string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1::uuid AND lower(r.name) = lower($2))`, userID, rbac.RoleDeveloper).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("query developer role: %w", err)
+	}
+	return ok, nil
+}
+
 // UserHasPermission runs one query over the live tables on every call. A
 // malformed user id is a database error (22P02) and is returned, not hidden.
 func (r *Repository) UserHasPermission(ctx context.Context, userID string, name rbac.Permission) (bool, error) {

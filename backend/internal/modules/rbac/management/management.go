@@ -87,6 +87,8 @@ type Tx interface {
 	// HasPermission reports whether the user holds the permission through any
 	// role, reading the live tables inside this transaction.
 	HasPermission(ctx context.Context, userID string, p rbac.Permission) (bool, error)
+	// IsDeveloper reports whether the user holds the developer role.
+	IsDeveloper(ctx context.Context, userID string) (bool, error)
 	// ReplaceUserRoles makes the user's roles equal to exactly roleIDs.
 	ReplaceUserRoles(ctx context.Context, userID string, roleIDs []string) error
 }

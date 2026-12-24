@@ -13,7 +13,7 @@ import {
     type Role,
     type CatalogPermission,
 } from './api'
-import {PermissionMatrix} from './PermissionMatrix'
+import {PermissionCards} from './PermissionCards'
 import {RoleError} from './shared'
 import {useOwned} from './useRoleLoad'
 
@@ -47,7 +47,14 @@ export function RoleEditor({
     const busy = useRef(false)
     const [error, setError] = useState<unknown>()
     const [message, setMessage] = useState<'' | 'verifying' | 'permissionsRechecked' | 'saved'>('')
-    const allowed = can('roles.read') && can('roles.manage') && (!role || !readonlyRole(role))
+    const catalogNames = catalog?.map((c) => c.name)
+    // Mirrors the server scope: developer grants anything; others only catalog permissions they hold, never protected ones.
+    const inScope = (p: string) =>
+        auth.isDeveloper ||
+        (catalogNames !== undefined && !catalogNames.includes(p)) ||
+        (auth.permissions.some((h) => h === p) && !protectedPermissions.includes(p))
+    const roleInScope = !role || role.permissions.every(inScope)
+    const allowed = can('roles.read') && can('roles.manage') && (!role || !readonlyRole(role)) && roleInScope
     const [authority, setAuthority] = useState(auth.permissions)
     if (authority !== auth.permissions) {
         setAuthority(auth.permissions)
@@ -173,6 +180,9 @@ export function RoleEditor({
                     {role && readonlyRole(role) && (
                         <p className="text-sm text-muted-foreground">{t('readOnlyRole')}</p>
                     )}
+                    {role && !readonlyRole(role) && !roleInScope && (
+                        <p className="text-sm text-muted-foreground">{t('outOfScopeRole')}</p>
+                    )}
                     <form onSubmit={submit} className="space-y-4">
                         <label className={fieldLabel}>
                             {t('name')}
@@ -212,16 +222,20 @@ export function RoleEditor({
                         {!can('users.roles.read') && allowed && (
                             <p className="text-sm text-muted-foreground">{t('heldUnknown')}</p>
                         )}
-                        <PermissionMatrix
+                        <PermissionCards
                             names={names}
                             selected={selection}
                             onChange={setSelection}
+                            isProtected={(p) => protectedPermissions.includes(p)}
                             labelFor={(p) => `${p}${!catalog?.some((c) => c.name === p) ? t('absent') : ''}`}
-                            isDisabled={(p) =>
-                                !permissionEditable ||
-                                pending ||
-                                !!confirm ||
-                                (protectedPermissions.includes(p) && !selection.includes(p))
+                            disabledReason={(p) =>
+                                !permissionEditable || pending || confirm
+                                    ? 'locked'
+                                    : inScope(p)
+                                      ? ''
+                                      : protectedPermissions.includes(p)
+                                        ? t('protectedHint')
+                                        : t('notHeldHint')
                             }
                         />
                         {allowed && (

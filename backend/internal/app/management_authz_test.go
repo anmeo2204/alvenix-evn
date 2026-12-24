@@ -24,6 +24,7 @@ import (
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"golang-core/backend/internal/shared/apperror"
 
 	"github.com/gin-gonic/gin"
@@ -305,7 +306,15 @@ func TestManagementEachRouteRequiresItsPermission(t *testing.T) {
 			}
 			requireNoChange(t, denied, before)
 
-			allowed := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("only", string(r.perm))} })
+			// The required permission plus the viewer bundle, so the actor's scope
+			// covers the fixture role and the viewer role the routes touch.
+			allowed := newMgmtFixture(t, func(db *mgmtDB) []string {
+				perms := []string{string(r.perm)}
+				for _, p := range rbactest.ByName(rbactest.Viewer).Permissions {
+					perms = append(perms, string(p))
+				}
+				return []string{db.addRole("only", perms...)}
+			})
 			response := allowed.call(r.method, allowed.path(r), r.body)
 			requireAuthTestStatus(t, response, r.ok)
 			requireAuthTestNoStore(t, response)
@@ -699,8 +708,6 @@ func TestManagementReplaceRolePermissionsErrors(t *testing.T) {
 		{"null element", `{"permissions":[null]}`, []apperror.FieldError{fe("permissions", "type")}},
 		{"duplicate", `{"permissions":["content.read","content.read"]}`, []apperror.FieldError{fe("permissions", "unique")}},
 		{"outside catalog", `{"permissions":["content.read","content.purge"]}`, []apperror.FieldError{fe("permissions", "oneof")}},
-		{"roles.manage", `{"permissions":["roles.manage"]}`, []apperror.FieldError{fe("permissions", "oneof")}},
-		{"users.roles.manage", `{"permissions":["users.roles.manage","content.read"]}`, []apperror.FieldError{fe("permissions", "oneof")}},
 		{"invalid JSON", `{"permissions":`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -729,7 +736,7 @@ func TestManagementReplaceRolePermissionsErrors(t *testing.T) {
 			return []string{held}
 		})
 		before := f.db.snapshot()
-		requireError(t, f.call(http.MethodPut, mgmtRolePath(held)+"/permissions", `{"permissions":["roles.read","roles.manage"]}`), http.StatusBadRequest, "VALIDATION_ERROR", fe("permissions", "oneof"))
+		requireError(t, f.call(http.MethodPut, mgmtRolePath(held)+"/permissions", `{"permissions":["roles.read","roles.manage"]}`), http.StatusForbidden, "FORBIDDEN")
 		requireError(t, f.call(http.MethodPut, mgmtRolePath(held)+"/permissions", `{"permissions":["roles.read"]}`), http.StatusForbidden, "FORBIDDEN")
 		requireError(t, f.call(http.MethodPut, mgmtRolePath(held)+"/permissions", `{"permissions":[]}`), http.StatusForbidden, "FORBIDDEN")
 		requireNoChange(t, f, before)

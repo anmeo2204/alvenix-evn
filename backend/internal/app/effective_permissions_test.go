@@ -17,7 +17,7 @@ func TestMeEffectivePermissionsRouterContract(t *testing.T) {
 		response := f.do(http.MethodGet, "/api/v1/auth/me", "", cookie, nil)
 		requireAuthTestStatus(t, response, 200)
 		var envelope struct{ Data map[string]json.RawMessage }
-		if json.Unmarshal(response.Body.Bytes(), &envelope) != nil || len(envelope.Data) != 3 {
+		if json.Unmarshal(response.Body.Bytes(), &envelope) != nil || len(envelope.Data) != 4 || string(envelope.Data["is_developer"]) != "false" {
 			t.Fatal("me envelope changed")
 		}
 		var got []string

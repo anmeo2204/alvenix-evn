@@ -61,7 +61,7 @@ func TestMeEffectivePermissionsLiveParity(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if len(body.Data) != 3 || body.Data["user"] == nil || string(body.Data["csrf_token"]) != `"`+csrf+`"` {
+		if len(body.Data) != 4 || body.Data["is_developer"] == nil || body.Data["user"] == nil || string(body.Data["csrf_token"]) != `"`+csrf+`"` {
 			t.Fatal("me shape changed")
 		}
 		var got []string

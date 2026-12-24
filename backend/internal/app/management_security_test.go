@@ -476,7 +476,7 @@ func TestManagementEscalationHeldRolePermissionsInAnyCase(t *testing.T) {
 	requireNoChange(t, f, before)
 	// Control: a role the actor does not hold stays editable, in any case.
 	free := f.db.addRoleWithID(mgmtHexID(22), "Free", "content.read")
-	requireAuthTestStatus(t, f.call(http.MethodPut, mgmtRolePath(strings.ToUpper(free))+"/permissions", `{"permissions":["content.update"]}`), http.StatusOK)
+	requireAuthTestStatus(t, f.call(http.MethodPut, mgmtRolePath(strings.ToUpper(free))+"/permissions", `{"permissions":[]}`), http.StatusOK)
 }
 
 // TestManagementIDsAreCaseInsensitive: an upper or mixed case UUID in a path or
@@ -509,23 +509,26 @@ func TestManagementIDsAreCaseInsensitive(t *testing.T) {
 	requireAuthTestStatus(t, f.call(http.MethodDelete, mgmtRolePath(strings.ToUpper(role)), ""), http.StatusNoContent)
 }
 
-// TestManagementEscalationManagePermissionsNeverReachACustomRole: neither
-// roles.manage nor users.roles.manage can be put into a custom role, in any
-// spelling, alone or among valid names; no other route carries permissions.
+// TestManagementEscalationManagePermissionsNeverReachACustomRole: only
+// developer puts roles.manage or users.roles.manage into a custom role. A
+// non-developer holding them gets 403; other spellings are not catalog names
+// (400); no other route carries permissions.
 func TestManagementEscalationManagePermissionsNeverReachACustomRole(t *testing.T) {
 	f := newMgmtAdminFixture(t)
 	before := f.db.snapshot()
+	for _, p := range []string{"roles.manage", "users.roles.manage"} {
+		for _, body := range []string{
+			`{"permissions":["` + p + `"]}`,
+			`{"permissions":["content.read","` + p + `","roles.read"]}`,
+		} {
+			requireError(t, f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions", body), http.StatusForbidden, "FORBIDDEN")
+		}
+	}
 	for _, p := range []string{
-		"roles.manage", "users.roles.manage", "ROLES.MANAGE", "Users.Roles.Manage", " roles.manage", "roles.manage ",
-		"roles.manage\u0000", "roles.manage\n",
+		"ROLES.MANAGE", "Users.Roles.Manage", " roles.manage", "roles.manage ", "roles.manage\u0000", "roles.manage\n",
 	} {
 		quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\x00", `\u0000`, "\n", `\n`).Replace(p)
-		for _, body := range []string{
-			`{"permissions":["` + quoted + `"]}`,
-			`{"permissions":["content.read","` + quoted + `","roles.read"]}`,
-		} {
-			requireError(t, f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions", body), http.StatusBadRequest, "VALIDATION_ERROR", fe("permissions", "oneof"))
-		}
+		requireError(t, f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions", `{"permissions":["`+quoted+`"]}`), http.StatusBadRequest, "VALIDATION_ERROR", fe("permissions", "oneof"))
 	}
 	requireNoChange(t, f, before)
 	// POST and PATCH ignore a permissions field.
@@ -545,6 +548,18 @@ func TestManagementEscalationManagePermissionsNeverReachACustomRole(t *testing.T
 		if slices.Contains(r.Permissions, "roles.manage") || slices.Contains(r.Permissions, "users.roles.manage") {
 			t.Fatalf("custom role %q holds a management permission: %v", r.Name, r.Permissions)
 		}
+	}
+}
+
+// TestManagementDeveloperGrantsAdministrationPermissions: developer is the one
+// actor that may put the protected permissions into a custom role.
+func TestManagementDeveloperGrantsAdministrationPermissions(t *testing.T) {
+	f := newMgmtFixture(t, func(db *mgmtDB) []string {
+		return []string{db.addRole("developer"), mgmtAdminRole} // admin bundle passes the route checks
+	})
+	got := decodeRole(t, f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions", `{"permissions":["roles.manage","users.roles.manage"]}`))
+	if !slices.Equal(got.Permissions, []string{"roles.manage", "users.roles.manage"}) {
+		t.Fatalf("permissions = %v", got.Permissions)
 	}
 }
 

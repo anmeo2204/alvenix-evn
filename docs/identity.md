@@ -67,7 +67,7 @@ Ví dụ fetch và script Python thử local nằm ở README gốc, mục Ident
 
 ## Effective permissions trên `/me`
 
-`GET /api/v1/auth/me` trả `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"...","permissions":["content.read"]}}`.
+`GET /api/v1/auth/me` trả `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"...","permissions":["content.read"],"is_developer":false}}`. `is_developer` chỉ là gợi ý cho UI ([RBAC](rbac.md#phạm-vi-cấp-quyền)).
 `permissions` là mảng string không trùng, theo thứ tự khai báo của `rbac.Catalog()` (không sắp xếp alphabet); không có quyền trả `[]`, không phải `null`.
 Mỗi lần gọi đọc quyền hiện hành bằng `AuthorizationService.HasPermission` cho toàn catalog, không cache theo session hay thời điểm login. Thay đổi user-role hoặc role-permission có hiệu lực ở lần `/me` và request authorization kế tiếp.
 Role có tên `developer` không phân biệt hoa/thường được mọi quyền trong catalog kể cả khi không có mapping; không có role-name bypass khác và không trả quyền ngoài catalog.

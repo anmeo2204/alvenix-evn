@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/shared/apperror"
 )
@@ -292,8 +293,6 @@ func TestReplaceRolePermissionsStatelessValidation(t *testing.T) {
 		{"outside catalog", []string{"content.purge"}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"empty name", []string{""}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"case differs", []string{"Content.Read"}, []apperror.FieldError{field("permissions", "oneof")}},
-		{"roles.manage", []string{"content.read", "roles.manage"}, []apperror.FieldError{field("permissions", "oneof")}},
-		{"users.roles.manage", []string{"users.roles.manage"}, []apperror.FieldError{field("permissions", "oneof")}},
 		{"duplicate and unknown", []string{"x", "x"}, []apperror.FieldError{field("permissions", "oneof"), field("permissions", "unique")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -462,7 +461,7 @@ func TestReplaceUserRolesCheckOrderAndLockOrder(t *testing.T) {
 	if _, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{viewerRole}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"LockUser", "LockRoles", "ListRoles", "UserRoles", "ReplaceUserRoles", "UserRoles"}
+	want := []string{"LockUser", "LockRoles", "ListRoles", "UserRoles", "IsDeveloper", "ReplaceUserRoles", "UserRoles"}
 	if !slices.Equal(db.calls, want) {
 		t.Fatalf("calls = %v, want %v", db.calls, want)
 	}
@@ -534,13 +533,78 @@ func TestDeveloperProtectionAndNewProtectedPermissions(t *testing.T) {
 			_, err = svc.ReplaceRolePermissions(ctx, actor, dev, []string{})
 			requireKind(t, err, apperror.Forbidden)
 			role := db.addRole("support")
-			for _, p := range []string{"users.manage", "users.credentials.manage"} {
-				_, err = svc.ReplaceRolePermissions(ctx, actor, role, []string{p})
-				requireKind(t, err, apperror.Validation)
-			}
 			if _, err = svc.ReplaceRolePermissions(ctx, actor, role, []string{"users.read"}); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
+}
+
+// Scope rules: a non-developer grants or removes only what they hold and never
+// the protected administration permissions; developer grants anything.
+func TestActorScope(t *testing.T) {
+	setup := func() (*fakeDB, *Service, string, string) {
+		db := newFakeDB()
+		db.scoped = true
+		manager := db.addRole("Manager", "roles.manage", "users.roles.manage", "content.read", "content.update")
+		actor := db.addUser(1, true, manager)
+		return db, NewService(db), actor, manager
+	}
+	t.Run("grant only held, never protected", func(t *testing.T) {
+		db, svc, actor, _ := setup()
+		role := db.addRole("Support", "content.read")
+		if _, err := svc.ReplaceRolePermissions(ctx, actor, role, []string{"content.read", "content.update"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, perms := range [][]string{{"content.delete"}, {"content.read", "roles.manage"}, {"users.manage"}} {
+			_, err := svc.ReplaceRolePermissions(ctx, actor, role, perms)
+			requireKind(t, err, apperror.Forbidden)
+		}
+	})
+	t.Run("cannot remove what is not held", func(t *testing.T) {
+		db, svc, actor, _ := setup()
+		role := db.addRole("Support", "content.read", "content.delete")
+		_, err := svc.ReplaceRolePermissions(ctx, actor, role, []string{"content.read"})
+		requireKind(t, err, apperror.Forbidden)
+	})
+	t.Run("orphan permissions can be removed", func(t *testing.T) {
+		db, svc, actor, _ := setup()
+		role := db.addRole("Support", "content.read", "legacy.read")
+		if _, err := svc.ReplaceRolePermissions(ctx, actor, role, []string{"content.read"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("cannot rename or delete a peer admin role", func(t *testing.T) {
+		db, svc, _, _ := setup()
+		peer := db.addRole("Peer", "roles.manage")
+		_, err := svc.UpdateRole(principalCtx(uid(1001)), peer, RoleInput{Description: str("x")})
+		requireKind(t, err, apperror.Forbidden)
+		requireKind(t, svc.DeleteRole(principalCtx(uid(1001)), peer), apperror.Forbidden)
+	})
+	t.Run("assign only roles within scope", func(t *testing.T) {
+		db, svc, actor, manager := setup()
+		target := db.addUser(2, true)
+		reader := db.addRole("Reader", "content.read")
+		if _, err := svc.ReplaceUserRoles(ctx, actor, target, []string{reader}); err != nil {
+			t.Fatal(err)
+		}
+		for _, ids := range [][]string{{reader, manager}, {viewerRole}} {
+			_, err := svc.ReplaceUserRoles(ctx, actor, target, ids)
+			requireKind(t, err, apperror.Forbidden)
+		}
+	})
+	t.Run("developer grants protected permissions", func(t *testing.T) {
+		db := newFakeDB()
+		db.scoped = true
+		dev := db.addRole("developer")
+		actor := db.addUser(1, true, dev)
+		role := db.addRole("Admins")
+		if _, err := NewService(db).ReplaceRolePermissions(ctx, actor, role, []string{"roles.manage", "users.manage"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func principalCtx(userID string) context.Context {
+	return identity.WithPrincipal(context.Background(), identity.Principal{User: identity.User{ID: userID}})
 }

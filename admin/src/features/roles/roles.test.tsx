@@ -53,11 +53,18 @@ function Probe() {
     return null
 }
 function setup({
-    permissions = ['roles.read', 'roles.manage'],
+    permissions = ['roles.read', 'roles.manage', 'content.read'],
     roles = [role()],
     held = false,
     catalogPage = false,
-}: {permissions?: Permission[]; roles?: Role[]; held?: boolean; catalogPage?: boolean} = {}) {
+    developer = false,
+}: {
+    permissions?: Permission[]
+    roles?: Role[]
+    held?: boolean
+    catalogPage?: boolean
+    developer?: boolean
+} = {}) {
     const state = {
         permissions,
         status: 0,
@@ -75,6 +82,7 @@ function setup({
                       user: {id: state.identity, email: 'actor@example.test'},
                       csrf_token: 'csrf',
                       permissions: state.permissions,
+                      is_developer: developer,
                   })
         const method = options?.method ?? 'GET'
         if (method !== 'GET') {
@@ -113,6 +121,9 @@ function setup({
     return {state, fetch}
 }
 const editor = () => within(screen.getByRole('region', {name: 'Support'}))
+/** Buttons other than the card collapse toggles. */
+const controls = (scope: ReturnType<typeof within>) =>
+    scope.queryAllByRole('button').filter((b) => !b.hasAttribute('aria-expanded'))
 async function confirm() {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', {name: 'Confirm'}))
 }
@@ -176,7 +187,7 @@ it('renders catalog read-only and preserves Backend role order/system flags', as
 it('read-only permission matrix and independently verified own assignments', async () => {
     const {fetch} = setup({permissions: ['roles.read']})
     await ready()
-    expect(editor().queryByRole('button')).toBeNull()
+    expect(controls(editor())).toHaveLength(0)
     expect(fetch.mock.calls.some(([u]) => u.includes('/users/'))).toBe(false)
 })
 it.each([role('system'), role('DeVeLoPeR')])(
@@ -185,7 +196,7 @@ it.each([role('system'), role('DeVeLoPeR')])(
         r.is_system = r.name === 'system'
         setup({roles: [r]})
         const region = within(await screen.findByRole('region', {name: r.name}))
-        expect(region.queryByRole('button')).toBeNull()
+        expect(controls(region)).toHaveLength(0)
         expect((region.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true)
     },
 )
@@ -259,20 +270,30 @@ it('shows the server reason of a 409 conflict', async () => {
         'Conflict: Role is still assigned to users',
     )
 })
-it('lays permissions out as a resource-by-action matrix with row and column select-all', async () => {
-    setup()
+it('groups permissions in resource cards and locks what the actor cannot grant', async () => {
+    setup({permissions: ['roles.read', 'roles.manage', 'content.read']})
     await ready()
     const e = editor()
-    expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(false)
-    fireEvent.click(e.getByLabelText('Select all Content'))
+    fireEvent.click(e.getByRole('button', {name: 'Select all Content'}))
     expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(true)
-    // Column select-all reflects the cells it controls.
-    expect((e.getByLabelText('Select all Read') as HTMLInputElement).checked).toBe(true)
-    fireEvent.click(e.getByLabelText('Select all Read'))
+    fireEvent.click(e.getByRole('button', {name: 'Select all Content'}))
     expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(false)
-    // Protected permissions the role does not hold cannot be bulk-selected.
-    expect((e.getByLabelText('Select all Roles') as HTMLInputElement).disabled).toBe(true)
+    // Protected permissions: locked for a non-developer, and no bulk control for a card with nothing editable.
     expect((e.getByLabelText('roles.manage') as HTMLInputElement).disabled).toBe(true)
+    expect(e.getByLabelText('roles.manage').closest('[title]')?.getAttribute('title')).toBe(
+        'Only developer can grant this',
+    )
+    expect(e.queryByRole('button', {name: 'Select all Roles'})).toBeNull()
+    // Collapsing a card hides its actions.
+    fireEvent.click(e.getByRole('button', {name: /Content/, expanded: true}))
+    expect(e.queryByLabelText('content.read')).toBeNull()
+})
+it('lets developer grant the protected administration permissions', async () => {
+    setup({developer: true})
+    await ready()
+    const e = editor()
+    expect((e.getByLabelText('roles.manage') as HTMLInputElement).disabled).toBe(false)
+    expect((e.getByLabelText('users.manage') as HTMLInputElement).disabled).toBe(false)
 })
 it('fences identity/navigation and permission transitions, removes portals and stale content', async () => {
     const {state} = setup()

@@ -7,6 +7,8 @@ export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'erro
 
 export interface AuthContextValue {
     permissions: Permission[]
+    /** UI hint only; the server enforces who may grant what. */
+    isDeveloper: boolean
     permissionsVerified: boolean
     transitioning: boolean
     refresh: () => Promise<void>

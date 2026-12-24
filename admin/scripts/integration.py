@@ -365,7 +365,7 @@ def run_phase(phase, files, expected):
                 checkpoint = 'roles-manager-mapping'
                 sql("INSERT INTO roles(name) VALUES ('roles-acceptance-manager'); "
                     "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r CROSS JOIN permissions p "
-                    "WHERE r.name='roles-acceptance-manager' AND p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage'); "
+                    "WHERE r.name='roles-acceptance-manager' AND p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage','categories.read'); "
                     "INSERT INTO user_roles SELECT u.id,r.id FROM users u CROSS JOIN roles r "
                     "WHERE u.email='" + env['ADMIN_ROLES_MANAGER_EMAIL'] + "' AND r.name='roles-acceptance-manager'")
                 checkpoint = 'roles-invariant-readbacks'
@@ -377,7 +377,7 @@ def run_phase(phase, files, expected):
                             "WHERE u.active AND r.name='admin' AND r.is_system") == '2', 'Initial system-admin holders changed')
                 require(sql("SELECT string_agg(p.name,',' ORDER BY p.name) FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id "
                             "JOIN roles r ON r.id=rp.role_id WHERE r.name='roles-acceptance-manager'") ==
-                        'roles.manage,roles.read,users.roles.manage,users.roles.read', 'Roles manager mapping mismatch')
+                        'categories.read,roles.manage,roles.read,users.roles.manage,users.roles.read', 'Roles manager mapping mismatch')
                 require(sql("SELECT count(*) FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE u.email='" +
                             env['ADMIN_ROLES_TARGET_EMAIL'] + "'") == '0', 'Roles target must initially have no assignments')
                 require(sql("SELECT count(*) FROM user_roles ur JOIN users u ON u.id=ur.user_id JOIN roles r ON r.id=ur.role_id WHERE u.email='" +

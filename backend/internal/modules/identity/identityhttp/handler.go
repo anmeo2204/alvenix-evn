@@ -115,7 +115,17 @@ func (h *Handler) me(c *gin.Context) {
 		httpapi.Fail(c, apperror.New(apperror.Internal, "", err))
 		return
 	}
-	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken, "permissions": permissions})
+	developer := false
+	// Optional: lets the admin unlock the protected permissions only for developer.
+	if d, ok := h.permissions.(interface {
+		IsDeveloper(context.Context, string) (bool, error)
+	}); ok {
+		if developer, err = d.IsDeveloper(c.Request.Context(), p.User.ID); err != nil {
+			httpapi.Fail(c, apperror.New(apperror.Internal, "", err))
+			return
+		}
+	}
+	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken, "permissions": permissions, "is_developer": developer})
 }
 func (h *Handler) logout(c *gin.Context) {
 	p, _ := identity.PrincipalFromContext(c.Request.Context())

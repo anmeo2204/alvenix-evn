@@ -62,7 +62,9 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
         const managerMe = await me(context.request)
         managerRoleId = (await roles(context.request)).find((r) => r.name === 'roles-acceptance-manager')!.id
         headers = {Origin: origin, 'X-CSRF-Token': managerMe.csrf_token}
+        // categories.read: the manager grants it below, and may only grant what it holds.
         expect([...managerMe.permissions].sort()).toEqual([
+            'categories.read',
             'roles.manage',
             'roles.read',
             'users.roles.manage',
@@ -187,7 +189,7 @@ test('a03-3 C1-C5 real lifecycle, same-session effective permissions, live denia
                             data: {permissions: [...before.permissions, p]},
                         })
                     ).status(),
-                ).toBe(400)
+                ).toBe(403) // only developer grants the protected permissions
                 expect((await roles(request)).find((r) => r.id === id)).toEqual(before)
             }
         }

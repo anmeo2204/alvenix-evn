@@ -683,8 +683,8 @@ cho field chuỗi là `required`, kiểu khác chuỗi là `type`, rỗng sau tr
 ký tự NUL là `format`. Body tối đa 1 MiB. `PUT /roles/:id/permissions` đọc `permissions` và
 `PUT /users/:id/roles` đọc `roles`: thiếu field hoặc `null` là `required`, không phải mảng hoặc
 phần tử không phải chuỗi là `type`; mảng rỗng hợp lệ. Permission phải duy nhất (`unique`), nằm trong
-catalog (`oneof`) và không được là `roles.manage` hay `users.roles.manage` (cũng `oneof`, role tùy
-chỉnh không nhận hai quyền này). Role id phải đúng định dạng UUID (`uuid`), duy nhất không phân
+catalog (`oneof`). Bốn quyền quản trị chỉ developer cấp được; người khác nhận 403 (phạm vi cấp
+quyền). Role id phải đúng định dạng UUID (`uuid`), duy nhất không phân
 biệt hoa thường (`unique`) và tồn tại (`exists`). Field lỗi luôn là `permissions` hoặc `roles`; response
 không lặp lại giá trị client gửi.
 
@@ -703,7 +703,9 @@ hoặc là `developer` trả 409 `CONFLICT`. PATCH/DELETE/PUT permissions lấy 
 WHERE id = $1 FOR UPDATE` trước; PATCH chỉ đổi `updated_at` khi giá trị được áp dụng. DELETE role còn
 user được gán trả 409, kiểm tra ngay trong transaction xóa; `role_permissions` của role bị xóa
 cascade. PUT permissions thay thế atomic (thêm thiếu, bỏ thừa trong một transaction) và trả role object
-đầy đủ; actor đang được gán chính role đó nhận 403, nên không tự nâng quyền. Permission trong catalog
+đầy đủ; actor đang được gán chính role đó nhận 403, nên không tự nâng quyền. Người không phải developer chỉ
+cấp hoặc gỡ permission mình đang giữ và không bao giờ cấp bốn quyền quản trị
+([docs/rbac.md](docs/rbac.md#phạm-vi-cấp-quyền)). Permission trong catalog
 mà database chưa có dòng (chưa chạy permission-sync) làm transaction thất bại với 500, management không tạo
 permission.
 
@@ -713,13 +715,15 @@ và không cần dòng seed nào; (2) hàng user actor và user đích `FOR UPDA
 session và quyền của actor (user đích không có thì 404); (3) các role được yêu cầu khóa `FOR UPDATE` theo UUID
 (thiếu thì 400 `exists`, đồng thời chặn DELETE role đó chạy song song). Sau đó thay `user_roles` (xóa phần
 thừa, thêm phần thiếu). Không còn quy tắc "admin cuối cùng" hay quy tắc riêng khi gán `admin`: chỉ `developer`
-giữ được quyền quản lý và tài khoản developer không đổi được qua API, nên hệ thống không tự khóa mình. Không có
+cấp được quyền quản lý và tài khoản developer không đổi được qua API, nên hệ thống không tự khóa mình. Người không
+phải developer chỉ gán hoặc gỡ role nằm trong phạm vi permission của mình, và không quản lý được user giữ permission
+mà họ không có. Không có
 mutex hay trạng thái trong Go: chỉ khóa PostgreSQL, nên chạy đúng khi hai request song song hoặc nhiều instance.
 `:id` trùng actor trả 403 trước khi truy cập database, kể cả khi danh sách không đổi gì; thay vào đó nhờ
 người khác thực hiện. Khi cả 403 và `exists` cùng áp dụng thì 403 đứng trước.
 
 **409 `CONFLICT`:** tên role trùng hoặc là `developer`, xóa role còn user. **403 `FORBIDDEN`:** thiếu
-quyền, system role, tự đổi role, role actor đang giữ. **404:** role/user
+quyền, system role, tự đổi role, role actor đang giữ, vượt phạm vi cấp quyền. **404:** role/user
 không tồn tại (id hợp lệ).
 
 Test: unit và HTTP test (`internal/modules/rbac/management`, `internal/app/management_*_test.go`) chạy

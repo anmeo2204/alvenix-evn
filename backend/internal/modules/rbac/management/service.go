@@ -127,6 +127,9 @@ func (s *Service) UpdateRole(ctx context.Context, id string, in RoleInput) (Role
 		if err := lockCustomRole(ctx, tx, id, "System roles cannot be modified"); err != nil {
 			return err
 		}
+		if err := requireRoleInScope(ctx, tx, id); err != nil {
+			return err
+		}
 		if name != nil && reservedName(*name) {
 			return nameConflict(nil)
 		}
@@ -150,6 +153,9 @@ func (s *Service) DeleteRole(ctx context.Context, id string) error {
 	}
 	err = s.repo.InMutationTx(ctx, "", []rbac.Permission{rbac.RolesManage}, func(tx Tx) error {
 		if err := lockCustomRole(ctx, tx, id, "System roles cannot be deleted"); err != nil {
+			return err
+		}
+		if err := requireRoleInScope(ctx, tx, id); err != nil {
 			return err
 		}
 		assigned, err := tx.RoleAssigned(ctx, id)
@@ -191,6 +197,18 @@ func (s *Service) ReplaceRolePermissions(ctx context.Context, actorID, id string
 		}
 		if held {
 			return apperror.New(apperror.Forbidden, "You cannot change the permissions of a role you hold", nil)
+		}
+		scope, err := actorScope(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
+		current, err := tx.RoleByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		// Both what is added and what is removed must be within the actor's scope.
+		if !scope.covers(symmetricDiff(current.Permissions, permissions)) {
+			return outOfScope()
 		}
 		if err := tx.ReplaceRolePermissions(ctx, id, nonNilStrings(permissions)); err != nil {
 			return err
@@ -275,6 +293,19 @@ func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, 
 				return apperror.New(apperror.Forbidden, "Developer accounts and roles cannot be managed", nil)
 			}
 		}
+		scope, err := actorScope(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
+		if !scope.developer {
+			// Every role added or removed must lie within the actor's scope.
+			changed := symmetricDiff(roleIDsOf(current), ids)
+			for _, role := range roles {
+				if slices.Contains(changed, role.ID) && !scope.covers(role.Permissions) {
+					return outOfScope()
+				}
+			}
+		}
 		if err := tx.ReplaceUserRoles(ctx, userID, ids); err != nil {
 			return err
 		}
@@ -332,8 +363,8 @@ func checkDescription(description string) string {
 func reservedName(name string) bool { return strings.EqualFold(name, rbac.RoleDeveloper) }
 
 // checkPermissions applies the stateless rules to a permission list: no
-// duplicates, every name in the catalog, and neither management permission
-// (a custom role never gets them). One entry per distinct code.
+// duplicates and every name in the catalog. Who may grant what is the actor
+// scope's job. One entry per distinct code.
 func checkPermissions(permissions []string) []apperror.FieldError {
 	var fields []apperror.FieldError
 	add := func(code string) {
@@ -349,7 +380,7 @@ func checkPermissions(permissions []string) []apperror.FieldError {
 		}
 		seen[name] = true
 		p := rbac.Permission(name)
-		if !rbac.IsCataloged(p) || p == rbac.RolesManage || p == rbac.UsersRolesManage || p == rbac.UsersManage || p == rbac.UsersCredentialsManage {
+		if !rbac.IsCataloged(p) {
 			add("oneof")
 		}
 	}
@@ -431,4 +462,96 @@ func translate(operation string, err error) error {
 	default:
 		return apperror.New(apperror.Internal, "", fmt.Errorf("%s: %w", operation, err))
 	}
+}
+
+// protectedPermissions grant administration itself. Only developer grants them.
+var protectedPermissions = []rbac.Permission{rbac.RolesManage, rbac.UsersRolesManage, rbac.UsersManage, rbac.UsersCredentialsManage}
+
+// scope is what the acting user may grant or take away: everything for
+// developer; otherwise exactly the permissions they hold, minus the protected ones.
+type scope struct {
+	developer bool
+	held      map[string]bool
+}
+
+func (s scope) covers(permissions []string) bool {
+	if s.developer {
+		return true
+	}
+	for _, p := range permissions {
+		if !rbac.IsCataloged(rbac.Permission(p)) {
+			continue // grants nothing; adding one is already refused by checkPermissions
+		}
+		if !s.held[p] || slices.Contains(protectedPermissions, rbac.Permission(p)) {
+			return false
+		}
+	}
+	return true
+}
+
+// actorScope reads the live scope of the actor inside the transaction. The
+// repository has already locked and revalidated the actor's session.
+func actorScope(ctx context.Context, tx Tx, actorID string) (scope, error) {
+	dev, err := tx.IsDeveloper(ctx, actorID)
+	if err != nil || dev {
+		return scope{developer: dev}, err
+	}
+	held := map[string]bool{}
+	for _, d := range rbac.Catalog() {
+		ok, err := tx.HasPermission(ctx, actorID, d.Name)
+		if err != nil {
+			return scope{}, err
+		}
+		held[string(d.Name)] = ok
+	}
+	return scope{held: held}, nil
+}
+
+// requireRoleInScope refuses to rename or delete a role that grants more than
+// the actor may grant (for example a peer administrator role).
+func requireRoleInScope(ctx context.Context, tx Tx, id string) error {
+	var actorID string // no principal: an empty actor has no scope (fail closed)
+	if p, ok := identity.PrincipalFromContext(ctx); ok {
+		actorID = p.User.ID
+	}
+	sc, err := actorScope(ctx, tx, actorID)
+	if err != nil {
+		return err
+	}
+	role, err := tx.RoleByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !sc.covers(role.Permissions) {
+		return outOfScope()
+	}
+	return nil
+}
+
+func outOfScope() *apperror.Error {
+	return apperror.New(apperror.Forbidden, "Only developer can grant permissions you do not hold or administration permissions", nil)
+}
+
+// symmetricDiff returns the values in exactly one of a and b.
+func symmetricDiff(a, b []string) []string {
+	var out []string
+	for _, v := range a {
+		if !slices.Contains(b, v) {
+			out = append(out, v)
+		}
+	}
+	for _, v := range b {
+		if !slices.Contains(a, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func roleIDsOf(roles []Role) []string {
+	ids := make([]string, len(roles))
+	for i, r := range roles {
+		ids[i] = r.ID
+	}
+	return ids
 }

@@ -81,7 +81,7 @@ class ReportingTests(unittest.TestCase):
             if 'count(DISTINCT u.id)' in input:
                 return '2'
             if 'string_agg(p.name' in input:
-                return 'roles.manage,roles.read,users.roles.manage,users.roles.read'
+                return 'categories.read,roles.manage,roles.read,users.roles.manage,users.roles.read'
             if input.startswith('SELECT count(*) FROM user_roles'):
                 return '0' if ('-roles-target@' in input or 'LIKE' in input) else '1'
             if 'json_build_object' in input:
@@ -178,7 +178,7 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(len(snapshots), 2)
         self.assertEqual(snapshots[0], snapshots[1])
         mapping = next(s for s in statements if "INSERT INTO roles(name) VALUES ('roles-acceptance-manager')" in s)
-        self.assertIn("p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage')", mapping)
+        self.assertIn("p.name IN ('roles.read','roles.manage','users.roles.read','users.roles.manage','categories.read')", mapping)
         self.assertNotIn("r.name='admin'", mapping)
         self.assertTrue(any('count(DISTINCT u.id)' in s for s in statements))
         self.assertTrue(any('bool_or(is_system)' in s for s in statements))

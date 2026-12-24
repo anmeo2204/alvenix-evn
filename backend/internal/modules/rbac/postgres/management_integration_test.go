@@ -59,6 +59,15 @@ func mgmtAdminUser(t *testing.T, ctx context.Context, pool *pgxpool.Pool, email 
 	return user
 }
 
+// mgmtDeveloper creates an active user holding the developer system role.
+func mgmtDeveloper(t *testing.T, ctx context.Context, pool *pgxpool.Pool, email string) string {
+	t.Helper()
+	user := insertUser(t, ctx, pool, email, true)
+	exec(t, ctx, pool, `INSERT INTO roles (name, is_system) VALUES ('developer', true) ON CONFLICT ((lower(name))) DO NOTHING`)
+	grantRole(t, ctx, pool, user, mgmtRoleID(t, ctx, pool, "developer"))
+	return user
+}
+
 func mgmtKind(t *testing.T, err error, kind apperror.Kind) *apperror.Error {
 	t.Helper()
 	var appErr *apperror.Error
@@ -208,7 +217,8 @@ func TestIntegrationManagementSystemRoleImmutable(t *testing.T) {
 
 func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 	ctx, pool, svc := newManagement(t)
-	actor := mgmtManager(t, ctx, pool, "manager@example.com", "roles.manage")
+	// The actor holds what it grants (scope rule).
+	actor := mgmtManager(t, ctx, pool, "manager@example.com", "roles.manage", "roles.read", "content.read", "content.update", "content.create")
 	role, err := svc.CreateRole(ctx, management.RoleInput{Name: mgmtStr("Support")})
 	if err != nil {
 		t.Fatal(err)
@@ -230,12 +240,14 @@ func TestIntegrationManagementReplacePermissionsAtomic(t *testing.T) {
 		t.Fatalf("role_permissions rows = %d, want 2", n)
 	}
 
-	// A catalog permission without a row means bootstrap has not run for it:
-	// the whole replacement fails, nothing is created and nothing changes.
+	// A catalog permission without a row means permission-sync has not run for
+	// it: the whole replacement fails, nothing is created and nothing changes.
+	// Developer acts here: no one can hold a permission that has no row.
+	dev := mgmtDeveloper(t, ctx, pool, "dev@example.com")
 	exec(t, ctx, pool, `DELETE FROM permissions WHERE name = 'content.delete'`)
 	permissionRows := count(t, ctx, pool, "permissions")
 	before := snapshot(t, ctx, pool)
-	_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, actor), actor, role.ID, []string{"roles.read", "content.delete"})
+	_, err = svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, dev), dev, role.ID, []string{"roles.read", "content.delete"})
 	appErr := mgmtKind(t, err, apperror.Internal)
 	if !errors.Is(appErr, management.ErrPermissionMissing) {
 		t.Fatalf("cause = %v", appErr.Cause)
@@ -268,7 +280,7 @@ func TestIntegrationManagementReplacePermissionsActorHeldRole(t *testing.T) {
 	mgmtKind(t, err, apperror.Forbidden)
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
 	// Another user may change it.
-	other := mgmtManager(t, ctx, pool, "other@example.com", "roles.manage")
+	other := mgmtDeveloper(t, ctx, pool, "other@example.com")
 	if _, err := svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, other), other, held, []string{"content.read"}); err != nil {
 		t.Fatal(err)
 	}
@@ -438,4 +450,35 @@ func mgmtPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id str
 	h := sha256.Sum256([]byte("management-test:" + id))
 	exec(t, ctx, pool, `INSERT INTO sessions(token_hash,user_id,created_at,expires_at,csrf_token) VALUES($1,$2::uuid,clock_timestamp(),clock_timestamp()+interval '1 hour',$3) ON CONFLICT(token_hash) DO NOTHING`, h[:], id, strings.Repeat("s", 43))
 	return identity.WithPrincipal(ctx, identity.Principal{User: identity.User{ID: id}, SessionHash: h})
+}
+
+// TestIntegrationManagementScope: a non-developer cannot grant beyond what they
+// hold, cannot manage a more privileged user, and developer can grant the
+// protected permissions.
+func TestIntegrationManagementScope(t *testing.T) {
+	ctx, pool, svc := newManagement(t)
+	manager := mgmtManager(t, ctx, pool, "manager@example.com", "roles.manage", "users.roles.manage", "content.read")
+	mctx := mgmtPrincipal(t, ctx, pool, manager)
+	role, err := svc.CreateRole(ctx, management.RoleInput{Name: mgmtStr("Support")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A user holding the fixture admin bundle outranks the manager.
+	stronger := mgmtAdminUser(t, ctx, pool, "strong@example.com", true)
+	before := snapshot(t, ctx, pool)
+	for _, perms := range [][]string{{"content.delete"}, {"users.manage"}, {"content.read", "roles.manage"}} {
+		_, err = svc.ReplaceRolePermissions(mctx, manager, role.ID, perms)
+		mgmtKind(t, err, apperror.Forbidden)
+	}
+	_, err = svc.ReplaceUserRoles(mctx, manager, stronger, []string{})
+	mgmtKind(t, err, apperror.Forbidden)
+	requireSnapshot(t, snapshot(t, ctx, pool), before)
+	if _, err = svc.ReplaceRolePermissions(mctx, manager, role.ID, []string{"content.read"}); err != nil {
+		t.Fatal(err)
+	}
+	dev := mgmtDeveloper(t, ctx, pool, "dev@example.com")
+	got, err := svc.ReplaceRolePermissions(mgmtPrincipal(t, ctx, pool, dev), dev, role.ID, []string{"roles.manage", "users.manage"})
+	if err != nil || !slices.Equal(got.Permissions, []string{"roles.manage", "users.manage"}) {
+		t.Fatalf("developer grant = %v, %v", got.Permissions, err)
+	}
 }

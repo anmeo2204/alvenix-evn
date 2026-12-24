@@ -55,17 +55,31 @@ Permission ngoài catalog không bao giờ được cấp: `HasPermission` trả
 
 Role built-in duy nhất là `developer` (`is_system = true`), không có dòng `role_permissions` và giữ mọi permission trong catalog theo tên role. Không còn system role `admin`, `editor`, `viewer`; mọi role khác là custom role. `RoleSeeder` (`go run ./cmd/db-seed`) tạo `developer` và từ chối role cùng tên sai contract. `UserSeeder` gán role cho `admin@alvenix.vn` chỉ khi chính lượt đó tạo tài khoản. Trên production, `go run ./cmd/permission-sync -grant-developer <email>` tạo `developer` nếu chưa có và gán cho user active đó, xem mục Đăng ký permission. Kiểm tra quyền (`UserHasPermission`) trả true khi user có role tên `developer`, trước khi xét mapping. Seeder không chạy trong `goose up`.
 
-Chỉ `developer` giữ được bốn protected management permissions: `roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`. Developer có toàn catalog nhưng không bypass business restrictions. Custom role có thể nhận `users.read`, không nhận bốn quyền ghi này. Tài khoản và role developer không quản lý được qua API, nên hệ thống không tự khóa mình ra ngoài.
+Chỉ `developer` cấp được bốn protected management permissions (`roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`) cho custom role; xem mục Phạm vi cấp quyền. Developer có toàn catalog nhưng không bypass business restrictions. Tài khoản và role developer không quản lý được qua API, nên hệ thống không tự khóa mình ra ngoài.
 
 System role bất biến qua API: PATCH (kể cả chỉ đổi `description`), DELETE và PUT permissions trả 403. Không tạo hay đổi tên role thành `developer` (không phân biệt hoa thường, sau khi trim): 409.
 
 Custom role (`is_system = false`) do `roles.manage` tạo, đổi tên, đổi mô tả, xóa và gán permission. Quy tắc:
 
-- Custom role không nhận được `roles.manage`, `users.roles.manage`, `users.manage` hoặc `users.credentials.manage`. PUT permissions chứa một trong bốn trả 400 `VALIDATION_ERROR` với `{"field":"permissions","code":"oneof"}`. POST và PATCH bỏ qua field `permissions`.
+- Chỉ developer đưa được `roles.manage`, `users.roles.manage`, `users.manage` hoặc `users.credentials.manage` vào custom role; người khác nhận 403. Tên ngoài catalog trả 400 `VALIDATION_ERROR` với `{"field":"permissions","code":"oneof"}`. POST và PATCH bỏ qua field `permissions`.
+- Người không phải developer chỉ cấp hoặc gỡ permission mình đang giữ (mục Phạm vi cấp quyền).
 - Actor không sửa được permission của role mình đang giữ: 403.
 - Role còn user được gán không xóa được: 409.
-- Gán role (không phải protected `developer`) chỉ đòi `users.roles.manage`. Code không so quyền của role được gán với quyền của actor.
+- Gán role (không phải protected `developer`) đòi `users.roles.manage`; với người không phải developer, role thêm hoặc gỡ phải nằm trong phạm vi của họ.
 - Actor không đổi role của chính mình (kể cả yêu cầu không đổi gì): 403.
+
+## Phạm vi cấp quyền
+
+Bốn protected management permissions: `roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`. Chỉ `developer` cấp chúng cho custom role, nên chỉ developer tạo được người có đặc quyền phân quyền (ví dụ một role "Quản trị viên"). Người không phải developer chỉ thao tác trong phạm vi của mình, tức đúng các permission họ đang giữ, trừ bốn quyền trên (`scope` trong `rbac/management/service.go`):
+
+| Thao tác | Luật với người không phải developer | Vi phạm |
+| --- | --- | --- |
+| PUT `/roles/:id/permissions` | Mọi permission thêm vào **và** bỏ ra phải nằm trong phạm vi. Permission mồ côi (ngoài catalog) bỏ ra tự do vì không cấp gì | 403 |
+| PATCH, DELETE `/roles/:id` | Role phải không cấp gì ngoài phạm vi (không sửa hay xóa được role quản trị ngang hàng) | 403 |
+| PUT `/users/:id/roles` | Mọi role thêm vào hoặc gỡ ra phải có tập permission nằm trong phạm vi | 403 |
+| Mọi thao tác có user đích (quản lý user, gán role) | User đích không được giữ permission nào mà actor không có (`managementpg.Lock`), nên không chiếm được tài khoản mạnh hơn | 403 |
+
+Developer không bị giới hạn phạm vi, nhưng vẫn không quản lý được tài khoản hay role developer và không đổi role của chính mình. `GET /auth/me` trả thêm `is_developer` để Admin khóa đúng ô; server vẫn là nơi quyết định.
 
 ## Đăng ký permission và cấp developer đầu tiên
 
@@ -230,14 +244,14 @@ Mô tả CI và smoke nằm ở [README](../README.md), mục CI và smoke test 
 - Các ràng buộc RBAC chỉ được thực thi qua API quản lý và CLI. Database không có trigger hay constraint cho: system role bất biến, custom role không giữ bốn protected management permissions, không tự đổi role. Ghi trực tiếp vào database bằng SQL (hoặc công cụ khác ngoài API và CLI) có thể vượt qua tất cả.
 - Không cache. Mỗi request đọc bảng thật, nên quyền thu hồi có hiệu lực ngay, nhưng mỗi route có một query kiểm quyền.
 - Không có permission gán thẳng cho user, không deny, không phân cấp role, không tenant. Quyền là hợp của mọi role.
-- Gán role chỉ đòi `users.roles.manage`; không so quyền của role đó với quyền của actor. Giữ `users.roles.manage` đồng nghĩa với cấp được custom role đã tồn tại, ngoại trừ protected `developer`.
+- Phạm vi so theo permission, không theo role: người giữ đủ mọi permission của một role (trừ quyền bảo vệ) thì gán được role đó.
 - Rate limit login nằm trong memory của một instance, reset khi restart, và qua proxy hiện tại mọi client chung quota IP của proxy ([Identity](identity.md)). Không phải cơ chế chống brute force cho nhiều instance.
-- Không còn quy tắc "admin cuối cùng": chỉ `developer` giữ được quyền quản lý và tài khoản developer không đổi được qua API. Raw SQL ngoài protocol và seed/permission-sync không quiesce có thể phá invariant; đây là maintenance/operator responsibility.
+- Không còn quy tắc "admin cuối cùng": chỉ developer cấp được quyền quản lý, tài khoản developer không đổi được qua API, và không ai quản lý được user mạnh hơn mình. Raw SQL ngoài protocol và seed/permission-sync không quiesce có thể phá invariant; đây là maintenance/operator responsibility.
 - HTTP test dùng repository giả, còn test database của RBAC gọi service quản lý trực tiếp, không qua HTTP. Đi qua HTTP trên database thật có hai chỗ: smoke (`scripts/smoke.py`: GET `/roles`, GET `/permissions` và hành trình Taxonomy) và E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go`, nơi test gán role fixture editor, viewer và hai role tùy chỉnh qua `PUT /users/:id/roles` và `/roles` thật rồi kiểm tra quyền trên các route Taxonomy.
 
 ## Effective permissions trên `/me`
 
-`GET /api/v1/auth/me` trả `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"...","permissions":["content.read"]}}`.
+`GET /api/v1/auth/me` trả `{"data":{"user":{"id":"...","email":"..."},"csrf_token":"...","permissions":["content.read"],"is_developer":false}}`.
 `permissions` là mảng string không trùng, theo thứ tự khai báo của `rbac.Catalog()` (không sắp xếp alphabet); không có quyền trả `[]`, không phải `null`.
 Mỗi lần gọi đọc quyền hiện hành bằng `AuthorizationService.HasPermission` cho toàn catalog, không cache theo session hay thời điểm login. Thay đổi user-role hoặc role-permission có hiệu lực ở lần `/me` và request authorization kế tiếp.
 Role có tên `developer` không phân biệt hoa/thường được mọi quyền trong catalog kể cả khi không có mapping; không có role-name bypass khác và không trả quyền ngoài catalog.

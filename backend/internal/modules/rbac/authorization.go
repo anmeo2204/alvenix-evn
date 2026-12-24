@@ -38,6 +38,18 @@ func (s *AuthorizationService) HasPermission(ctx context.Context, userID string,
 	return ok, nil
 }
 
+// IsDeveloper reports whether the user holds the developer role. Checkers that
+// cannot tell (test fakes) answer false.
+func (s *AuthorizationService) IsDeveloper(ctx context.Context, userID string) (bool, error) {
+	d, ok := s.checker.(interface {
+		IsDeveloper(context.Context, string) (bool, error)
+	})
+	if !ok || userID == "" {
+		return false, nil
+	}
+	return d.IsDeveloper(ctx, userID)
+}
+
 // EffectivePermissions reads live authorization in catalog declaration order.
 // A failed check discards the entire snapshot; no grants returns a non-nil slice.
 func (s *AuthorizationService) EffectivePermissions(ctx context.Context, userID string) ([]string, error) {

@@ -176,3 +176,23 @@ func TestEffectivePermissionsOrderEmptyAndFailure(t *testing.T) {
 		t.Fatal("failure must discard snapshot and preserve cause")
 	}
 }
+
+type devChecker struct{ dev string }
+
+func (devChecker) UserHasPermission(context.Context, string, Permission) (bool, error) {
+	return false, nil
+}
+func (c devChecker) IsDeveloper(_ context.Context, id string) (bool, error) { return id == c.dev, nil }
+
+func TestIsDeveloperUsesTheCheckerWhenItCanTell(t *testing.T) {
+	svc := NewAuthorizationService(devChecker{dev: "u1"})
+	if ok, _ := svc.IsDeveloper(context.Background(), "u1"); !ok {
+		t.Fatal("developer not recognized")
+	}
+	if ok, _ := svc.IsDeveloper(context.Background(), "u2"); ok {
+		t.Fatal("non-developer recognized")
+	}
+	if ok, _ := NewAuthorizationService(devChecker{}).IsDeveloper(context.Background(), ""); ok {
+		t.Fatal("empty user is developer")
+	}
+}

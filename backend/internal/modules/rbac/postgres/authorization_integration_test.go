@@ -217,3 +217,17 @@ func TestIntegrationHasPermissionDatabaseErrorFailsClosed(t *testing.T) {
 		t.Fatalf("closed pool: allowed=%v err=%v, want false and an error", allowed, err)
 	}
 }
+
+func TestIntegrationIsDeveloper(t *testing.T) {
+	ctx, pool := newDB(t)
+	repo := New(pool)
+	dev := insertUser(t, ctx, pool, "dev@example.com", true)
+	other := insertUser(t, ctx, pool, "other@example.com", true)
+	grantRole(t, ctx, pool, dev, insertRole(t, ctx, pool, "DeVeLoPeR", true))
+	if ok, err := repo.IsDeveloper(ctx, dev); err != nil || !ok {
+		t.Fatalf("developer = %v, %v", ok, err)
+	}
+	if ok, err := repo.IsDeveloper(ctx, other); err != nil || ok {
+		t.Fatalf("other = %v, %v", ok, err)
+	}
+}

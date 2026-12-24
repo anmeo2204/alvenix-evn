@@ -10,6 +10,8 @@ export interface IdentityUser {
 export interface Session {
     user: IdentityUser
     permissions?: Permission[]
+    /** From `/auth/me`: only developer may grant the protected administration permissions. */
+    is_developer?: boolean
     csrf_token: string
 }
 

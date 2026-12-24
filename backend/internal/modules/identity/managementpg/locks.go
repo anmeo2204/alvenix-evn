@@ -63,7 +63,26 @@ func Lock(ctx context.Context, tx pgx.Tx, target string, permissions ...string) 
 		}
 	}
 	if target != "" {
-		return protectTarget(ctx, tx, target)
+		if err := protectTarget(ctx, tx, target); err != nil {
+			return err
+		}
+		return requireTargetInScope(ctx, tx, p.User.ID, target)
+	}
+	return nil
+}
+
+// requireTargetInScope stops a non-developer from managing a user who holds a
+// permission the actor lacks (no takeover of a more privileged account).
+func requireTargetInScope(ctx context.Context, tx pgx.Tx, actor, target string) error {
+	var outranks bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND lower(r.name)='developer')
+		AND EXISTS(SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=$2::uuid
+			AND rp.permission_id NOT IN (SELECT rp2.permission_id FROM user_roles ur2 JOIN role_permissions rp2 ON rp2.role_id=ur2.role_id WHERE ur2.user_id=$1::uuid))`, actor, target).Scan(&outranks)
+	if err != nil {
+		return err
+	}
+	if outranks {
+		return apperror.New(apperror.Forbidden, "You cannot manage a user with permissions you do not hold", nil)
 	}
 	return nil
 }

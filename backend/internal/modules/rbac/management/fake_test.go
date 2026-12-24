@@ -17,6 +17,7 @@ import (
 // records the transaction operations in calls (the record survives rollback).
 type fakeDB struct {
 	roles     map[string]Role
+	scoped    bool            // IsDeveloper answers from roles instead of always true
 	users     map[string]bool // user id -> active
 	userRoles map[string]map[string]bool
 	nextID    int
@@ -286,4 +287,19 @@ func (db *fakeDB) InMutationTx(ctx context.Context, target string, permissions [
 
 func (f failingRepo) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(Tx) error) error {
 	return f.err
+}
+
+// IsDeveloper treats every actor as developer unless scoped is set, so tests of
+// other rules run unrestricted; scope tests set scoped and grant real roles.
+func (db *fakeDB) IsDeveloper(_ context.Context, userID string) (bool, error) {
+	db.record("IsDeveloper")
+	if !db.scoped {
+		return true, nil
+	}
+	for roleID := range db.userRoles[userID] {
+		if strings.EqualFold(db.roles[roleID].Name, rbac.RoleDeveloper) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

@@ -814,7 +814,7 @@ func TestIntegrationAdministrationBootstrapNextMeAndProtection(t *testing.T) {
 	custom := insertRole(t, ctx, pool, "support", false)
 	for _, permission := range []string{"users.manage", "users.credentials.manage", "users.read"} {
 		w := call("PUT", "/roles/"+custom+"/permissions", `{"permissions":["`+permission+`"]}`, raw, principal.CSRFToken)
-		want := 400
+		want := 403 // the fixture admin is not developer: protected permissions stay out of reach
 		if permission == "users.read" {
 			want = 200
 		}
