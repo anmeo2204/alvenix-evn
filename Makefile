@@ -56,7 +56,7 @@ ifneq ($(FORCE),1)
 endif
 	cd backend && go run ./cmd/db-seed -wipe
 	cd backend && GOOSE_DRIVER=postgres GOOSE_DBSTRING="$$DATABASE_URL" GOOSE_MIGRATION_DIR=./migrations goose -env=none up
-	# make's include keeps quotes literally; the shell strips them (a quoted SEED_ADMIN_PASSWORD).
-	cd backend && { [ ! -f .env ] || { set -a; . ./.env; set +a; }; } && go run ./cmd/db-seed
+	# make's include keeps surrounding quotes literally; strip one pair. The value is never shell-parsed.
+	cd backend && v="$$SEED_ADMIN_PASSWORD" && case "$$v" in \'*\') v="$${v#?}"; v="$${v%?}";; \"*\") v="$${v#?}"; v="$${v%?}";; esac && SEED_ADMIN_PASSWORD="$$v" go run ./cmd/db-seed
 	cd backend && go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts
 	@echo "fresh: done. Restart the API (make dev) and sign in as admin@alvenix.vn."
