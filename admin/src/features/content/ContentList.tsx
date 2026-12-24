@@ -2,7 +2,19 @@ import {useCallback, useState} from 'react'
 import {Plus, Trash2} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
 import {Badge, Card, Pagination, Select} from '@/components/ui'
-import {ActionLink, EmptyState, RowLink, Table, Td, Th, THead, Toolbar, Tr} from '@/components/DataTable'
+import {
+    ActionLink,
+    ActionsTh,
+    EmptyState,
+    RowLink,
+    THead,
+    Table,
+    Td,
+    Th,
+    Toolbar,
+    Tr,
+    ViewAction,
+} from '@/components/DataTable'
 import {LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -92,10 +104,11 @@ export function ContentList() {
                                 <Th>{t('titleField')}</Th>
                                 <Th>{t('status')}</Th>
                                 <Th>{t('updated')}</Th>
+                                <ActionsTh />
                             </THead>
                             <tbody>
                                 {data.items.map((item) => (
-                                    <Tr key={item.id}>
+                                    <Tr key={item.id} to={`/contents/${item.id}`}>
                                         <Td>
                                             <RowLink to={`/contents/${item.id}`}>{item.title}</RowLink>
                                         </Td>
@@ -106,6 +119,9 @@ export function ContentList() {
                                         </Td>
                                         <Td className="text-muted-foreground">
                                             {new Date(item.updated_at).toLocaleString(i18n.language)}
+                                        </Td>
+                                        <Td className="text-right">
+                                            <ViewAction to={`/contents/${item.id}`} />
                                         </Td>
                                     </Tr>
                                 ))}

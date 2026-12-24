@@ -2,7 +2,19 @@ import {useCallback, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import {Plus} from 'lucide-react'
 import {Badge, Card, Input, Pagination, Select} from '@/components/ui'
-import {ActionLink, EmptyState, RowLink, Table, Td, Th, THead, Toolbar, Tr} from '@/components/DataTable'
+import {
+    ActionLink,
+    ActionsTh,
+    EmptyState,
+    RowLink,
+    THead,
+    Table,
+    Td,
+    Th,
+    Toolbar,
+    Tr,
+    ViewAction,
+} from '@/components/DataTable'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {listUsers, type UserQuery} from './api'
@@ -59,10 +71,11 @@ export function UsersList() {
                                 <Th>{t('email')}</Th>
                                 <Th>{t('status')}</Th>
                                 <Th>{t('created')}</Th>
+                                <ActionsTh />
                             </THead>
                             <tbody>
                                 {data.items.map((user) => (
-                                    <Tr key={user.id}>
+                                    <Tr key={user.id} to={`/users/${user.id}`}>
                                         <Td>
                                             <RowLink to={`/users/${user.id}`}>{user.email}</RowLink>
                                         </Td>
@@ -73,6 +86,9 @@ export function UsersList() {
                                         </Td>
                                         <Td className="text-muted-foreground">
                                             {new Date(user.created_at).toLocaleString(i18n.language)}
+                                        </Td>
+                                        <Td className="text-right">
+                                            <ViewAction to={`/users/${user.id}`} />
                                         </Td>
                                     </Tr>
                                 ))}

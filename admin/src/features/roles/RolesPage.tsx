@@ -1,7 +1,7 @@
-import {Link, useNavigate} from 'react-router-dom'
+import {useNavigate} from 'react-router-dom'
 import {useTranslation} from 'react-i18next'
 import {Badge, Button, Card} from '@/components/ui'
-import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
+import {ActionsTh, EmptyState, RowLink, Table, Td, Th, THead, Tr, ViewAction} from '@/components/DataTable'
 import {PageHeader} from '@/layout/PageHeader'
 import {RequirePermission, usePermission} from '@/features/identity/PermissionGate'
 import {useAuth} from '@/features/identity/useAuth'
@@ -43,17 +43,13 @@ function Roles() {
                             <Th>{t('description')}</Th>
                             <Th>{t('permissionCount')}</Th>
                             <Th>{t('type')}</Th>
+                            <ActionsTh />
                         </THead>
                         <tbody>
                             {roles.map((role) => (
-                                <Tr key={role.id}>
+                                <Tr key={role.id} to={rolePath(role.id)}>
                                     <Td>
-                                        <Link
-                                            to={rolePath(role.id)}
-                                            className="font-medium hover:text-primary"
-                                        >
-                                            {role.name}
-                                        </Link>
+                                        <RowLink to={rolePath(role.id)}>{role.name}</RowLink>
                                     </Td>
                                     <Td className="text-muted-foreground">{role.description || '–'}</Td>
                                     <Td>
@@ -65,6 +61,9 @@ function Roles() {
                                         <Badge tone={role.is_system ? 'primary' : 'neutral'}>
                                             {role.is_system ? t('system') : t('custom')}
                                         </Badge>
+                                    </Td>
+                                    <Td className="text-right">
+                                        <ViewAction to={rolePath(role.id)} />
                                     </Td>
                                 </Tr>
                             ))}

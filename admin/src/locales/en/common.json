@@ -45,5 +45,7 @@
     "wrapLines": "Toggle line wrap",
     "copyCode": "Copy code",
     "requestFailed": "Request failed.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "actions": "Actions",
+    "view": "View"
 }

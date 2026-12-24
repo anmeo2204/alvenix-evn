@@ -407,10 +407,14 @@ it('lists roles in Backend order with counts and links, without a detail GET', a
             .map((a) => [a.textContent, a.getAttribute('href')]),
     ).toEqual([
         ['Zulu', '/roles/Zulu'],
+        ['', '/roles/Zulu'],
         ['Alpha', '/roles/Alpha'],
+        ['', '/roles/Alpha'],
     ])
+    // Each row has a View action, and a click anywhere on the row opens the role.
+    expect(screen.getAllByRole('link', {name: 'View'})).toHaveLength(2)
     expect(screen.getByText('System')).toBeTruthy()
-    fireEvent.click(screen.getByRole('link', {name: 'Alpha'}))
+    fireEvent.click(screen.getByText('System'))
     await screen.findByText('System role · Alpha')
     // The detail reads the list again (the API has no single-role GET).
     expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/v1/roles')).map(([url]) => url)).toEqual([

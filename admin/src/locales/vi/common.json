@@ -45,5 +45,7 @@
     "wrapLines": "Bật/tắt xuống dòng",
     "copyCode": "Sao chép mã",
     "requestFailed": "Yêu cầu thất bại.",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "actions": "Thao tác",
+    "view": "Xem chi tiết"
 }
