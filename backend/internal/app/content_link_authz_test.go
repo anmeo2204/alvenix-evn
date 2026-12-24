@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/content"
 	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/identity"
@@ -23,6 +23,8 @@ import (
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/taxonomy"
 	"golang-core/backend/internal/modules/taxonomy/taxonomyhttp"
+
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -193,7 +195,7 @@ func newLinkFixture(t *testing.T, roles ...authTestRole) linkFixture {
 
 func newLinkAdminFixture(t *testing.T) linkFixture {
 	t.Helper()
-	return newLinkFixture(t, authTestSystemRole(t, rbac.RoleAdmin))
+	return newLinkFixture(t, authTestSystemRole(t, rbactest.Admin))
 }
 
 func (f linkFixture) send(method, path, body string, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
@@ -348,9 +350,9 @@ func TestContentLinkSystemRoleMatrix(t *testing.T) {
 		role string
 		want [4]int
 	}{
-		{rbac.RoleAdmin, [4]int{200, 200, 200, 200}},
-		{rbac.RoleEditor, [4]int{200, 200, 200, 200}},
-		{rbac.RoleViewer, [4]int{200, f, 200, f}},
+		{rbactest.Admin, [4]int{200, 200, 200, 200}},
+		{rbactest.Editor, [4]int{200, 200, 200, 200}},
+		{rbactest.Viewer, [4]int{200, f, 200, f}},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			for i, r := range linkRoutes {
@@ -370,7 +372,7 @@ func TestContentLinkSystemRoleMatrix(t *testing.T) {
 // TestContentLinkViewerCannotChangeLinks: every PUT of a viewer is 403 and the
 // links read back as before.
 func TestContentLinkViewerCannotChangeLinks(t *testing.T) {
-	s := newLinkFixture(t, authTestSystemRole(t, rbac.RoleViewer))
+	s := newLinkFixture(t, authTestSystemRole(t, rbactest.Viewer))
 	for _, r := range linkRoutes {
 		if r.write() {
 			requireLinkRouteError(t, s.call(r, linkContentID), http.StatusForbidden, "FORBIDDEN")
@@ -384,7 +386,7 @@ func TestContentLinkViewerCannotChangeLinks(t *testing.T) {
 // TestContentLinkEditorAndAdminReplaceAndRead: PUT replaces the set and GET
 // reads it back; [] clears it.
 func TestContentLinkEditorAndAdminReplaceAndRead(t *testing.T) {
-	for _, role := range []string{rbac.RoleEditor, rbac.RoleAdmin} {
+	for _, role := range []string{rbactest.Editor, rbactest.Admin} {
 		t.Run(role, func(t *testing.T) {
 			s := newLinkFixture(t, authTestSystemRole(t, role))
 			requireLinkIDs(t, s.call(linkRoutes[1], linkContentID), linkCategoryB)

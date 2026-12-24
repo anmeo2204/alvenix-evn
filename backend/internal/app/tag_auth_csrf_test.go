@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,12 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/taxonomy"
 	"golang-core/backend/internal/modules/taxonomy/taxonomyhttp"
+
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -174,7 +176,7 @@ func newTagFixture(t *testing.T, roles ...authTestRole) tagFixture {
 
 func newTagAdminFixture(t *testing.T) tagFixture {
 	t.Helper()
-	return newTagFixture(t, authTestSystemRole(t, rbac.RoleAdmin))
+	return newTagFixture(t, authTestSystemRole(t, rbactest.Admin))
 }
 
 // send sends a request with the given cookie and headers; empty header values

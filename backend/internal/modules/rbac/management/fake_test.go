@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"slices"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ func newFakeDB() *fakeDB {
 		roles: map[string]Role{}, users: map[string]bool{}, userRoles: map[string]map[string]bool{},
 		nextID: 100, clock: time.Date(2026, 11, 17, 8, 0, 0, 0, time.UTC),
 	}
-	for i, r := range rbac.SystemRoles() {
+	for i, r := range rbactest.Roles() {
 		names := make([]string, len(r.Permissions))
 		for j, p := range r.Permissions {
 			names[j] = string(p)
@@ -232,16 +233,6 @@ func (db *fakeDB) ReplaceRolePermissions(_ context.Context, roleID string, names
 	return nil
 }
 
-func (db *fakeDB) LockAdminRole(context.Context) (string, error) {
-	db.record("LockAdminRole")
-	for id, r := range db.roles {
-		if r.IsSystem && strings.EqualFold(r.Name, "admin") {
-			return id, nil
-		}
-	}
-	return "", nil
-}
-
 func (db *fakeDB) LockUser(_ context.Context, id string) error {
 	db.record("LockUser")
 	if _, ok := db.users[id]; !ok {
@@ -280,17 +271,6 @@ func (db *fakeDB) ReplaceUserRoles(_ context.Context, userID string, roleIDs []s
 	}
 	db.userRoles[userID] = m
 	return nil
-}
-
-func (db *fakeDB) ActiveAdminCount(context.Context) (int, error) {
-	db.record("ActiveAdminCount")
-	n := 0
-	for user, roles := range db.userRoles {
-		if db.users[user] && roles[adminRole] {
-			n++
-		}
-	}
-	return n, nil
 }
 
 // failingRepo returns err from every transaction.

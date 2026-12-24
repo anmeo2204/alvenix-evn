@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -371,7 +372,7 @@ func TestIntegrationContentLifecycleAcceptance(t *testing.T) {
 	env.bootstrapAdmin(t, adminUser.email)
 	admin := env.login(t, adminUser)
 	roles := env.lcRolesOf(t, admin)
-	for _, name := range []string{rbac.RoleAdmin, rbac.RoleEditor, rbac.RoleViewer} {
+	for _, name := range []string{rbactest.Admin, rbactest.Editor, rbactest.Viewer} {
 		if !roles[name].IsSystem {
 			t.Fatalf("system role %s missing", name)
 		}
@@ -386,8 +387,8 @@ func TestIntegrationContentLifecycleAcceptance(t *testing.T) {
 	if !slices.Equal(updaterRole.Permissions, []string{string(rbac.ContentUpdate)}) {
 		t.Fatal("the custom role must hold content.update and nothing else")
 	}
-	assign(editorUser, roles[rbac.RoleEditor].ID)
-	assign(viewerUser, roles[rbac.RoleViewer].ID)
+	assign(editorUser, roles[rbactest.Editor].ID)
+	assign(viewerUser, roles[rbactest.Viewer].ID)
 	assign(updaterUser, updaterRole.ID)
 	editor := env.login(t, editorUser)
 	viewer := env.login(t, viewerUser)

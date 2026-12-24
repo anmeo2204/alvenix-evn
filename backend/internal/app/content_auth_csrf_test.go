@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,12 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/content"
 	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	"golang-core/backend/internal/modules/rbac"
+
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -155,7 +157,7 @@ type authTestRole struct {
 // rbac.SystemRoles defines, so the matrix under test comes from the code mapping.
 func authTestSystemRole(t *testing.T, name string) authTestRole {
 	t.Helper()
-	for _, r := range rbac.SystemRoles() {
+	for _, r := range rbactest.Roles() {
 		if r.Name == name {
 			return authTestRole{Name: r.Name, Permissions: r.Permissions}
 		}
@@ -225,7 +227,7 @@ func newAuthTestFixture(t *testing.T, roles ...authTestRole) authTestFixture {
 // the system admin role, whose four content permissions come from the mapping.
 func newAdminAuthTestFixture(t *testing.T) authTestFixture {
 	t.Helper()
-	return newAuthTestFixture(t, authTestSystemRole(t, rbac.RoleAdmin))
+	return newAuthTestFixture(t, authTestSystemRole(t, rbactest.Admin))
 }
 
 // do sends a request. Empty header values are omitted.

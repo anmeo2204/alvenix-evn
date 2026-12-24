@@ -252,30 +252,12 @@ func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, 
 	}
 	var out []Role
 	err = s.repo.InMutationTx(ctx, userID, []rbac.Permission{rbac.UsersRolesManage}, func(tx Tx) error {
-		adminID, err := tx.LockAdminRole(ctx)
-		if err != nil {
-			return err
-		}
-		if adminID == "" {
-			return apperror.New(apperror.Conflict, "Administration is not initialized", nil)
-		}
 		if err := tx.LockUser(ctx, userID); err != nil {
 			return err
 		}
 		found, err := tx.LockRoles(ctx, ids)
 		if err != nil {
 			return err
-		}
-		if adminID != "" && slices.Contains(ids, adminID) {
-			for _, p := range []rbac.Permission{rbac.RolesManage, rbac.UsersRolesManage} {
-				ok, err := tx.HasPermission(ctx, actorID, p)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return apperror.New(apperror.Forbidden, "Assigning the admin role needs roles.manage and users.roles.manage", nil)
-				}
-			}
 		}
 		if found < len(ids) {
 			return invalid([]apperror.FieldError{{Field: "roles", Code: "exists"}})
@@ -295,13 +277,6 @@ func (s *Service) ReplaceUserRoles(ctx context.Context, actorID, userID string, 
 		}
 		if err := tx.ReplaceUserRoles(ctx, userID, ids); err != nil {
 			return err
-		}
-		admins, err := tx.ActiveAdminCount(ctx)
-		if err != nil {
-			return err
-		}
-		if admins < 1 {
-			return apperror.New(apperror.Conflict, "At least one active admin must remain", nil)
 		}
 		out, err = tx.UserRoles(ctx, userID)
 		return err
@@ -351,20 +326,10 @@ func checkDescription(description string) string {
 	return ""
 }
 
-// reservedName reports whether the name is a system role name, or the
-// developer role, in any letter case. The API cannot create or rename a role
-// to that name; RoleSeeder inserts developer directly.
-func reservedName(name string) bool {
-	if strings.EqualFold(name, rbac.RoleDeveloper) {
-		return true
-	}
-	for _, r := range rbac.SystemRoles() {
-		if strings.EqualFold(name, r.Name) {
-			return true
-		}
-	}
-	return false
-}
+// reservedName reports whether the name is developer in any letter case. The
+// API cannot create or rename a role to it; RoleSeeder or permission-sync
+// -grant-developer inserts it directly.
+func reservedName(name string) bool { return strings.EqualFold(name, rbac.RoleDeveloper) }
 
 // checkPermissions applies the stateless rules to a permission list: no
 // duplicates, every name in the catalog, and neither management permission

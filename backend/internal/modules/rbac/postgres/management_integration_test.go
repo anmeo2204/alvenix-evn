@@ -5,17 +5,18 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang-core/backend/internal/modules/identity"
-	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
 	"golang-core/backend/internal/shared/apperror"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // These tests skip without IDENTITY_TEST_DATABASE_URL (see newSchemaPool) and
@@ -26,7 +27,7 @@ import (
 func newManagement(t *testing.T) (context.Context, *pgxpool.Pool, *management.Service) {
 	t.Helper()
 	ctx, pool := newDB(t)
-	if err := rbac.NewService(New(pool)).Sync(ctx); err != nil {
+	if _, err := rbactest.Sync(ctx, pool); err != nil {
 		t.Fatalf("bootstrap failed: %v", err)
 	}
 	actor := mgmtAdminUser(t, ctx, pool, "fixture-actor@example.test", true)
@@ -87,7 +88,7 @@ func mgmtUserRoleIDs(t *testing.T, ctx context.Context, pool *pgxpool.Pool, user
 func requireSystemMatrix(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
 	got := rolePermissions(t, ctx, pool)
-	for _, role := range rbac.SystemRoles() {
+	for _, role := range rbactest.Roles() {
 		var want []string
 		for _, p := range role.Permissions {
 			want = append(want, string(p))
@@ -374,122 +375,6 @@ func TestIntegrationManagementUserRolesSelfIsForbidden(t *testing.T) {
 		mgmtKind(t, err, apperror.Forbidden)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), before)
-}
-
-func TestIntegrationManagementUserRolesAssigningAdminNeedsBothPermissions(t *testing.T) {
-	ctx, pool, svc := newManagement(t)
-	mgmtAdminUser(t, ctx, pool, "admin@example.com", true)
-	admin := mgmtRoleID(t, ctx, pool, "admin")
-	for _, tc := range []struct {
-		email string
-		perms []string
-		ok    bool
-	}{
-		{"both@example.com", []string{"roles.manage", "users.roles.manage"}, true},
-		{"users-only@example.com", []string{"users.roles.manage"}, false},
-		{"roles-only@example.com", []string{"roles.manage"}, false},
-	} {
-		t.Run(tc.email, func(t *testing.T) {
-			actor := mgmtManager(t, ctx, pool, tc.email, tc.perms...)
-			target := insertUser(t, ctx, pool, "target-"+tc.email, true)
-			_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{admin})
-			if tc.ok {
-				if err != nil || !slices.Equal(mgmtUserRoleIDs(t, ctx, pool, target), []string{admin}) {
-					t.Fatalf("err = %v, roles = %v", err, mgmtUserRoleIDs(t, ctx, pool, target))
-				}
-				return
-			}
-			mgmtKind(t, err, apperror.Forbidden)
-			if got := mgmtUserRoleIDs(t, ctx, pool, target); len(got) != 0 {
-				t.Fatalf("roles = %v", got)
-			}
-		})
-	}
-	// Without the admin role in the requested set only users.roles.manage is needed.
-	actor := mgmtManager(t, ctx, pool, "plain@example.com", "users.roles.manage")
-	target := insertUser(t, ctx, pool, "plain-target@example.com", true)
-	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, target, []string{mgmtRoleID(t, ctx, pool, "viewer")}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestIntegrationManagementLastAdminSequential(t *testing.T) {
-	ctx, pool, svc := newManagement(t)
-	exec(t, ctx, pool, `DELETE FROM user_roles WHERE user_id=(SELECT id FROM users WHERE email='fixture-actor@example.test')`)
-	actor := mgmtManager(t, ctx, pool, "manager@example.com", "users.roles.manage")
-	only := mgmtAdminUser(t, ctx, pool, "admin@example.com", true)
-	inactive := mgmtAdminUser(t, ctx, pool, "inactive@example.com", false)
-	viewer := mgmtRoleID(t, ctx, pool, "viewer")
-	before := snapshot(t, ctx, pool)
-
-	// The inactive admin does not count, so the only active admin is protected.
-	for _, roles := range [][]string{{}, {viewer}} {
-		_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, only, roles)
-		mgmtKind(t, err, apperror.Conflict)
-	}
-	requireSnapshot(t, snapshot(t, ctx, pool), before)
-
-	// A second active admin releases the protection; the inactive one never did.
-	second := mgmtAdminUser(t, ctx, pool, "second@example.com", true)
-	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, only, []string{}); err != nil {
-		t.Fatal(err)
-	}
-	_, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, second, []string{viewer})
-	mgmtKind(t, err, apperror.Conflict)
-	if got := mgmtUserRoleIDs(t, ctx, pool, second); !slices.Equal(got, []string{mgmtRoleID(t, ctx, pool, "admin")}) {
-		t.Fatalf("second admin roles = %v", got)
-	}
-	// Removing the role from the inactive admin is fine while an active one remains.
-	if _, err := svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, actor), actor, inactive, []string{}); err != nil {
-		t.Fatal(err)
-	}
-	requireSystemMatrix(t, ctx, pool)
-}
-
-// TestIntegrationManagementLastAdminConcurrent: two active admins each remove
-// the other's admin role at the same time. The admin-role row lock serializes
-// the transactions, so exactly one succeeds and an active admin remains.
-func TestIntegrationManagementLastAdminConcurrent(t *testing.T) {
-	ctx, pool, svc := newManagement(t)
-	exec(t, ctx, pool, `DELETE FROM user_roles WHERE user_id=(SELECT id FROM users WHERE email='fixture-actor@example.test')`)
-	a := mgmtAdminUser(t, ctx, pool, "a@example.com", true)
-	b := mgmtAdminUser(t, ctx, pool, "b@example.com", true)
-	admin := mgmtRoleID(t, ctx, pool, "admin")
-	const rounds = 20
-	for round := 0; round < rounds; round++ {
-		exec(t, ctx, pool, `DELETE FROM user_roles WHERE role_id = $1::uuid`, admin)
-		grantRole(t, ctx, pool, a, admin)
-		grantRole(t, ctx, pool, b, admin)
-
-		start := make(chan struct{})
-		errs := make([]error, 2)
-		var wg sync.WaitGroup
-		for i, pair := range [][2]string{{a, b}, {b, a}} {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				_, errs[i] = svc.ReplaceUserRoles(mgmtPrincipal(t, ctx, pool, pair[0]), pair[0], pair[1], []string{})
-			}()
-		}
-		close(start)
-		wg.Wait()
-
-		succeeded := 0
-		for _, err := range errs {
-			switch {
-			case err == nil:
-				succeeded++
-			default:
-				mgmtKind(t, err, apperror.Forbidden)
-			}
-		}
-		active := count(t, ctx, pool, `user_roles ur JOIN users u ON u.id = ur.user_id WHERE ur.role_id = '`+admin+`' AND u.active`)
-		if succeeded != 1 || active != 1 {
-			t.Fatalf("round %d: %d request(s) succeeded (errors %v), %d active admin(s) remain; want 1 and 1", round, succeeded, errs, active)
-		}
-	}
-	requireSystemMatrix(t, ctx, pool)
 }
 
 // TestIntegrationManagementAssignVersusDeleteConcurrent: assigning a custom

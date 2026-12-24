@@ -12,13 +12,13 @@ API Go tại `backend/`, shell Vite/React tại `admin/` (cookie session qua pro
 | [Hợp đồng HTTP](http.md) | Envelope, mã lỗi, request ID, health |
 | [Identity](identity.md) | Session, CSRF, mật khẩu, cookie, rate limit |
 | [User administration](user-administration.md) | API quản lý user (Admin) |
-| [RBAC](rbac.md) | Permission, system role, bootstrap, middleware, route quản lý |
+| [RBAC](rbac.md) | Permission, role developer, permission-sync, middleware, route quản lý |
 | [Content](content.md) | Vòng đời content, route Admin/public, worker đăng lịch |
 | [Taxonomy](taxonomy.md) | Category, tag, liên kết content, ngoại lệ X1 |
 | [Media library](../backend/docs/media-library.md) | API thư viện media (kèm [media worker](../backend/docs/media-worker.md)) |
 | [Mở rộng core](extending.md) | Ba lớp module, checklist, migration, test |
 | [Kiểm thử](testing.md) | Tier fast / engine / integration |
-| [Checklist deploy](../README.md#checklist-deploy) | `goose up` → `rbac-bootstrap` → API → `recover-media`, env production, cron |
+| [Checklist deploy](../README.md#checklist-deploy) | `goose up` → `permission-sync` → API → `recover-media`, env production, cron |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP: `admin/src/lib/api/`.
 

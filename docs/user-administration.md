@@ -48,14 +48,14 @@ Developer all-catalog authorization still applies to ordinary targets. Custom ro
 granted roles.manage, users.roles.manage, users.manage or users.credentials.manage; users.read
 is grantable. Existing system/self/held-role and assigned-role restrictions remain enforced.
 
-Writers use READ COMMITTED: system-admin role FOR UPDATE first; distinct actor/target users
-FOR UPDATE in UUID order; remaining roles in UUID order; sessions last. Shared persistence
+Writers use READ COMMITTED: one fixed-key pg_advisory_xact_lock first (managementpg.Lock, no
+seeded row needed); distinct actor/target users FOR UPDATE in UUID order; remaining roles in UUID order; sessions last. Shared persistence
 helpers revalidate actor active status, exact principal session ownership/expiry using current
 time after waits, live permissions and developer target membership. Ordinary logout linearizes
 against that session check. No pool-based authorization runs inside a writer transaction.
-Status and assignment changes share a post-write active-system-admin invariant and rollback
-when none remain; developer never counts. Missing serialization row returns sanitized 409 and
-writes nothing, without implicit bootstrap. Password hashing stays outside transaction locks.
+There is no last-admin rule: only the developer role can hold the management permissions and
+developer accounts/roles cannot be managed through the API, so the system cannot lock itself
+out. Password hashing stays outside transaction locks.
 
 Login captures generation with the credential before Argon2. Session insertion holds the user
 FOR SHARE and requires active plus matching generation before insert/previous-token deletion;
@@ -66,19 +66,19 @@ Generation overflow fails closed and rolls back.
 
 Errors: 400 VALIDATION_ERROR with field details; 401 invalid session/credential; 403 missing
 permission/self/protected target; 404 authorized missing resource; 409 normalized-email conflict,
-last-admin/assigned-role/configuration conflict; 500 sanitized persistence failure. Failures roll
+assigned-role/configuration conflict; 500 sanitized persistence failure. Failures roll
 back field, generation, assignment and session changes together.
 
 ## Deployment and verification
 
 Apply forward migration `20261125000100_auth_generation.sql` using the existing explicit
 migration procedure before starting the new application. API startup neither migrates nor
-bootstraps. Coordinate bootstrap/seed as maintenance with **all management writers quiesced**;
-retain admin-first system-role ordering. Explicitly run the existing `rbac-bootstrap` CLI per
-[RBAC deployment instructions](rbac.md) to synchronize the new permissions into the admin
-matrix. Existing logged-in admins see them on their next `/auth/me` after bootstrap. Editor,
-viewer and custom-role grants remain unchanged. Never infer deployment bootstrap from this
-feature's tests; no dev/prod bootstrap was run.
+registers permissions. Coordinate permission-sync/seed as maintenance with **all management
+writers quiesced**. Explicitly run `go run ./cmd/permission-sync` per
+[RBAC deployment instructions](rbac.md) to register the new permissions in the database; it
+never edits role mappings. Existing logged-in developers see them on their next `/auth/me`.
+Custom-role grants remain unchanged. Never infer deployment permission-sync from this
+feature's tests; no dev/prod permission-sync was run.
 
 Feature checks follow [testing](testing.md) with IDENTITY_TEST_DATABASE_URL unset. Required PostgreSQL
 suite authorship is in `rbac/postgres/administration_integration_test.go`: verified-login barriers,

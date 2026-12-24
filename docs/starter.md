@@ -22,8 +22,8 @@ Làm lần lượt. Mỗi bước có một kỳ vọng để biết đã xong.
 | 3 | Env: `cp .env.example .env` (gốc) và `cp backend/.env.example backend/.env`; điền `DATABASE_URL` (bắt buộc, không commit). `TAILSCALE_IP` để trống cho localhost. API không tự đọc `.env`, `make dev` đọc giúp | `DATABASE_URL` có trong `backend/.env`; `.env` không nằm trong `git status` | [README gốc: Cấu hình](../README.md#cấu-hình), [Chạy dev](../README.md#chạy-dev) |
 | 4 | PostgreSQL local: role và database riêng (`golang_core_app`, `golang_core_dev`), không dùng account quản trị | `psql "$DATABASE_URL" -c 'select 1'` trả một dòng | [README gốc: PostgreSQL local](../README.md#postgresql-local) |
 | 5 | Migration: cài Goose v3.29.0, từ `backend/` chạy `goose -env=none up` rồi `goose -env=none status`. Không chạy Down trên DB có dữ liệu | `status` liệt kê mọi migration trong `backend/migrations/` là Applied | [README gốc: Goose](../README.md#goose-cli-và-sql-migrations) |
-| 6 | Bootstrap RBAC: từ `backend/`, `go run ./cmd/rbac-bootstrap`. Bắt buộc sau migrate | Exit 0; role `admin`, `editor`, `viewer` tồn tại | [README gốc: RBAC bootstrap](../README.md#rbac-bootstrap-cmdrbac-bootstrap), [rbac](rbac.md) |
-| 7 | Seed local: `APP_ENV=development`, nhập `SEED_ADMIN_PASSWORD` (từ 8 ký tự) bằng prompt ẩn `IFS= read -r -s SEED_ADMIN_PASSWORD; export SEED_ADMIN_PASSWORD`, rồi `go run ./cmd/db-seed`. Tạo `admin@alvenix.vn` với role `developer`. Muốn email khác thì dùng `create-user` rồi `rbac-bootstrap -admin-email`, không sửa seed | Exit 0; chạy lại không đổi gì | [identity](identity.md), [README gốc](../README.md#identity-opaque-session-cookie), [rbac](rbac.md) |
+| 6 | Đăng ký permission: từ `backend/`, `go run ./cmd/permission-sync`. Bắt buộc sau migrate | Exit 0; bảng `permissions` có đủ catalog | [README gốc: Đăng ký permission](../README.md#đăng-ký-permission-cmdpermission-sync), [rbac](rbac.md) |
+| 7 | Seed local: `APP_ENV=development`, nhập `SEED_ADMIN_PASSWORD` (từ 8 ký tự) bằng prompt ẩn `IFS= read -r -s SEED_ADMIN_PASSWORD; export SEED_ADMIN_PASSWORD`, rồi `go run ./cmd/db-seed`. Tạo `admin@alvenix.vn` với role `developer`. Muốn email khác thì dùng `create-user` rồi `permission-sync -grant-developer <email>`, không sửa seed | Exit 0; chạy lại không đổi gì | [identity](identity.md), [README gốc](../README.md#identity-opaque-session-cookie), [rbac](rbac.md) |
 | 8 | Chạy: từ gốc repo `make dev` (cần `npm ci` trong `admin/` lần đầu) | API `http://127.0.0.1:8080`, admin `http://localhost:5173`. Mở bằng `localhost`, không `127.0.0.1` hay `:8080` | [README gốc: Chạy dev](../README.md#chạy-dev) |
 | 9 | Trước khi commit: tier fast | Mọi lệnh fast pass | [testing](testing.md) |
 | 10 | Vòng đầu **không** làm: bật CORS, JWT, migrate lúc startup, token ở `localStorage`, multi-tenant, marketplace module, redesign shell | | [baseline](baseline.md), [extending](extending.md#việc-không-làm-trong-core-này) |
@@ -47,7 +47,7 @@ printf 'Admin password (hidden): '; IFS= read -r -s PW; printf '\n'
 | S2 | Admin: mở `http://localhost:5173` | Chuyển tới `/auth/login` |
 | S3 | Admin: đăng nhập `admin@alvenix.vn` với `SEED_ADMIN_PASSWORD` | Vào trang chủ; menu tài khoản có Sign out |
 | S4 | Admin: `/users` | Danh sách có `admin@alvenix.vn` |
-| S5 | Admin: `/roles` và `/permissions` | Thấy role `developer`, và `admin`, `editor`, `viewer` sau bước 6 |
+| S5 | Admin: `/roles` và `/permissions` | Chỉ thấy role `developer` |
 | S6 | Đăng nhập API rồi tạo draft (body theo [content](content.md#post)):<br>`CSRF=$(jq -n --arg e admin@alvenix.vn --arg p "$PW" '{email:$e,password:$p}' \| curl -sS -c "$JAR" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' -d @- $API/auth/login \| jq -r .data.csrf_token)`<br>`ID=$(curl -sS -b "$JAR" -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{"title":"Smoke","slug":"smoke-starter","body":"hello"}' $API/contents \| jq -r .data.id)` | 201, `data.status` là `draft` |
 | S7 | `curl -sS -b "$JAR" -X POST -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" $API/contents/$ID/publish`, rồi `curl -sS -w '\n%{http_code}\n' $API/public/contents/smoke-starter` (không cookie) | publish `200`; public `200` |
 | S8 | `.../contents/$ID/unpublish` như S7, rồi lặp GET public | unpublish `200`; public `404` |
@@ -94,7 +94,7 @@ git tag -n20 v0.2.0        # đọc ghi chú phát hành
 git merge v0.2.0
 ```
 
-Sau merge: chạy tier fast ([testing](testing.md)); nếu có migration mới thì `goose -env=none up` rồi `go run ./cmd/rbac-bootstrap` trên DB của dự án.
+Sau merge: chạy tier fast ([testing](testing.md)); nếu có migration mới thì `goose -env=none up` rồi `go run ./cmd/permission-sync` trên DB của dự án.
 
 Giữ merge ít conflict:
 

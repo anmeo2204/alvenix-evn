@@ -302,10 +302,20 @@ def run_phase(phase, files, expected):
         with tempfile.TemporaryDirectory(prefix='admin-acceptance-') as temp:
             checkpoint = 'build-and-bootstrap'
             binaries = Path(temp)
-            for name in ('api', 'create-user', 'rbac-bootstrap'):
+            for name in ('api', 'create-user', 'permission-sync'):
                 run(['go', 'build', '-o', str(binaries / name), './cmd/' + name], env, 'Build ' + name, BACKEND)
             # Sync only the verified run schema, before starting any API/writer.
-            run([str(binaries / 'rbac-bootstrap')], env, 'Run RBAC bootstrap', BACKEND)
+            run([str(binaries / 'permission-sync')], env, 'Run permission sync', BACKEND)
+            # The product ships only developer; acceptance still exercises admin/editor/viewer
+            # as fixture system roles (same bundles as backend rbactest).
+            editor = ("'content.read','content.create','content.update','content.publish','categories.read',"
+                      "'categories.manage','tags.read','tags.manage','media.read','media.upload','media.update'")
+            viewer = "'content.read','categories.read','tags.read','media.read'"
+            sql("INSERT INTO roles(name,description,is_system) VALUES ('admin','Fixture admin',true),"
+                "('editor','Fixture editor',true),('viewer','Fixture viewer',true); "
+                "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r JOIN permissions p ON "
+                "r.name='admin' OR (r.name='editor' AND p.name IN (" + editor + ")) OR "
+                "(r.name='viewer' AND p.name IN (" + viewer + "))")
             email = schema + '@example.test'
             checkpoint = 'shared-actors'
             secret = secrets.token_urlsafe(24)

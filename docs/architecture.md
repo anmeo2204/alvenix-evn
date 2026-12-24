@@ -17,7 +17,7 @@ backend/
     api/                      composition root: config, pool, nối module, HTTP server, shutdown
     create-user/              CLI tạo user qua terminal tương tác
     cleanup-sessions/         CLI xóa session hết hạn (chạy tay hoặc cron; API đã có worker)
-    rbac-bootstrap/           CLI đồng bộ permission catalog và system roles, tùy chọn cấp admin; chạy tay, API không gọi
+    permission-sync/          CLI đăng ký permission catalog, tùy chọn sinh permissions.ts và cấp developer; chạy tay, API không gọi
     db-seed/                  CLI đổ dữ liệu local (UserSeeder, RoleSeeder); không chạy trong goose up
     recover-media/            CLI đối soát và dọn rác media (intent quá hạn, purge thùng rác, variant mồ côi, audit); chạy tay hoặc cron
   internal/
@@ -35,9 +35,9 @@ backend/
         managementpg/        shared PostgreSQL management writer lock/live-authority protocol, reused by RBAC persistence
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 23 permission, ma trận system role, service bootstrap, AuthorizationService (HasPermission). Không import Gin/pgx
-        management/           quy tắc quản lý role và phép gán role (last-admin, leo thang quyền). Không import Gin/pgx
-        postgres/             adapter PostgreSQL: bootstrap, kiểm tra quyền và transaction quản lý (khóa hàng)
+      rbac/                   catalog 23 permission, role built-in `developer`, service đăng ký permission, AuthorizationService (HasPermission). Không import Gin/pgx
+        management/           quy tắc quản lý role và phép gán role (leo thang quyền). Không import Gin/pgx
+        postgres/             adapter PostgreSQL: đăng ký permission, kiểm tra quyền và transaction quản lý (advisory lock và khóa hàng user)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc
       media/                  thư viện media: upload, folder, publish, biến thể ảnh; hợp đồng ở backend/docs/media-*.md. Không import Gin ở gói gốc
         mediahttp/            adapter HTTP /media

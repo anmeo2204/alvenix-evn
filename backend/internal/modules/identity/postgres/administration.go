@@ -115,10 +115,5 @@ func (t *administrationTx) Update(ctx context.Context, id string, in identity.Us
 			return old, err
 		}
 	}
-	if in.Active != nil {
-		if err = managementpg.RequireAdmin(ctx, t.tx); err != nil {
-			return old, err
-		}
-	}
 	return t.User(ctx, id)
 }

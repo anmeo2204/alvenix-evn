@@ -455,127 +455,17 @@ func TestReplaceUserRolesSelfIsForbiddenBeforeAnyDatabaseAccess(t *testing.T) {
 	requireKind(t, err, apperror.Validation)
 }
 
-func TestReplaceUserRolesAssigningAdminNeedsBothPermissions(t *testing.T) {
-	both := []string{"roles.manage", "users.roles.manage"}
-	for _, tc := range []struct {
-		name  string
-		perms []string
-		ok    bool
-	}{
-		{"both", both, true},
-		{"only users.roles.manage", []string{"users.roles.manage"}, false},
-		{"only roles.manage", []string{"roles.manage"}, false},
-		{"neither", []string{"users.roles.read"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := newFakeDB()
-			actor := db.addUser(1, true, db.addRole("Manager", tc.perms...))
-			target := db.addUser(2, true, viewerRole)
-			_, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{adminRole})
-			if tc.ok {
-				if err != nil || !db.userRoles[target][adminRole] {
-					t.Fatalf("err = %v, roles = %v", err, db.userRoles[target])
-				}
-				return
-			}
-			requireKind(t, err, apperror.Forbidden)
-			if db.writes != 0 || !db.userRoles[target][viewerRole] || db.userRoles[target][adminRole] {
-				t.Fatalf("roles changed: %v", db.userRoles[target])
-			}
-		})
-	}
-	// The permissions may come from different roles of the actor.
-	db := newFakeDB()
-	actor := db.addUser(1, true, db.addRole("A", "roles.manage"), db.addRole("B", "users.roles.manage"))
-	target := db.addUser(2, true)
-	if _, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{adminRole}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestReplaceUserRolesCheckOrderAndLockOrder(t *testing.T) {
 	db := newFakeDB()
 	actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
 	target := db.addUser(2, true)
-	// The admin rule (403) is evaluated before the unknown-role rule (400).
-	_, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{adminRole, uid(999)})
-	requireKind(t, err, apperror.Forbidden)
-
-	db = newFakeDB()
-	actor = db.addUser(1, true, adminRole, db.addRole("Manager", "roles.manage", "users.roles.manage"))
-	target = db.addUser(2, true)
-	if _, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{adminRole}); err != nil {
+	if _, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{viewerRole}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"LockAdminRole", "LockUser", "LockRoles", "HasPermission", "HasPermission",
-		"ListRoles", "UserRoles", "ReplaceUserRoles", "ActiveAdminCount", "UserRoles"}
+	want := []string{"LockUser", "LockRoles", "ListRoles", "UserRoles", "ReplaceUserRoles", "UserRoles"}
 	if !slices.Equal(db.calls, want) {
 		t.Fatalf("calls = %v, want %v", db.calls, want)
 	}
-}
-
-func TestLastAdminProtection(t *testing.T) {
-	t.Run("removing the last active admin conflicts and rolls back", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
-		admin := db.addUser(2, true, adminRole)
-		_, err := NewService(db).ReplaceUserRoles(ctx, actor, admin, []string{viewerRole})
-		requireKind(t, err, apperror.Conflict)
-		if !db.userRoles[admin][adminRole] || len(db.userRoles[admin]) != 1 {
-			t.Fatalf("admin role not restored: %v", db.userRoles[admin])
-		}
-	})
-	t.Run("replacing with an empty list conflicts too", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
-		admin := db.addUser(2, true, adminRole)
-		_, err := NewService(db).ReplaceUserRoles(ctx, actor, admin, []string{})
-		requireKind(t, err, apperror.Conflict)
-	})
-	t.Run("an inactive admin does not count", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
-		active := db.addUser(2, true, adminRole)
-		db.addUser(3, false, adminRole)
-		_, err := NewService(db).ReplaceUserRoles(ctx, actor, active, []string{})
-		requireKind(t, err, apperror.Conflict)
-		if !db.userRoles[active][adminRole] {
-			t.Fatal("active admin lost the role")
-		}
-	})
-	t.Run("another active admin makes the removal succeed", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
-		first := db.addUser(2, true, adminRole)
-		db.addUser(3, true, adminRole)
-		if _, err := NewService(db).ReplaceUserRoles(ctx, actor, first, []string{}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("keeping the admin role is fine", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "roles.manage", "users.roles.manage"))
-		admin := db.addUser(2, true, adminRole)
-		roles, err := NewService(db).ReplaceUserRoles(ctx, actor, admin, []string{adminRole, viewerRole})
-		if err != nil || len(roles) != 2 {
-			t.Fatalf("roles = %v, err = %v", names(roles), err)
-		}
-	})
-	t.Run("making an inactive user the only admin conflicts", func(t *testing.T) {
-		db := newFakeDB()
-		actor := db.addUser(1, true, db.addRole("Manager", "roles.manage", "users.roles.manage"))
-		inactive := db.addUser(2, false)
-		_, err := NewService(db).ReplaceUserRoles(ctx, actor, inactive, []string{adminRole})
-		requireKind(t, err, apperror.Conflict)
-	})
-	t.Run("no admin role at all conflicts", func(t *testing.T) {
-		db := newFakeDB()
-		delete(db.roles, adminRole)
-		actor := db.addUser(1, true, db.addRole("Manager", "users.roles.manage"))
-		target := db.addUser(2, true)
-		_, err := NewService(db).ReplaceUserRoles(ctx, actor, target, []string{viewerRole})
-		requireKind(t, err, apperror.Conflict)
-	})
 }
 
 func TestAdminMappingNeverChanges(t *testing.T) {

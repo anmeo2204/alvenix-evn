@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -28,5 +29,16 @@ func TestAdminPermissionsFileMatchesCatalog(t *testing.T) {
 func TestRenderTSNeedsMarkers(t *testing.T) {
 	if _, err := renderTS("export const x = 1", rbac.Catalog()); err == nil || !strings.Contains(err.Error(), "markers") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestParseArgs(t *testing.T) {
+	if o, ok := parseArgs([]string{"-grant-developer", "a@b.c", "-ts", "x.ts"}, io.Discard); !ok || o.developerEmail != "a@b.c" || o.tsPath != "x.ts" {
+		t.Fatalf("got %+v %v", o, ok)
+	}
+	for _, args := range [][]string{{"-grant-developer", " "}, {"extra"}, {"-unknown"}} {
+		if _, ok := parseArgs(args, io.Discard); ok {
+			t.Errorf("%v accepted", args)
+		}
 	}
 }

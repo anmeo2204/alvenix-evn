@@ -259,7 +259,7 @@ out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
-go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
+go build -o "$out_dir/permission-sync" ./cmd/permission-sync
 go build -o "$out_dir/db-seed" ./cmd/db-seed
 rm -rf "$out_dir"
 ```
@@ -317,7 +317,7 @@ Module: <tên>
    - Route ghi từ chối thiếu CSRF/Origin; route đọc trả 401 khi chưa đăng nhập
    - Package gốc không import Gin, pgx, net/http; không import postgres/ hay <tên>http của module khác
    - Không log body, token, cookie, URL database, lỗi driver thô
-   - Từ backend/: gofmt -l . rỗng; go vet ./... ; go test ./... (đã unset IDENTITY_TEST_DATABASE_URL); build ./cmd/api, ./cmd/create-user, ./cmd/cleanup-sessions, ./cmd/rbac-bootstrap, ./cmd/db-seed ra thư mục mktemp
+   - Từ backend/: gofmt -l . rỗng; go vet ./... ; go test ./... (đã unset IDENTITY_TEST_DATABASE_URL); build ./cmd/api, ./cmd/create-user, ./cmd/cleanup-sessions, ./cmd/permission-sync, ./cmd/db-seed ra thư mục mktemp
    - Login/me/logout, session/CSRF, health/readiness và schema users/sessions không đổi
    - Docs trong docs/ cập nhật nếu hợp đồng chung đổi
 ```

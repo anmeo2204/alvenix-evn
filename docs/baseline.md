@@ -6,11 +6,11 @@ Mốc này gồm identity, RBAC, content, taxonomy, media và admin (Users/Roles
 
 | Phần | Trạng thái |
 | --- | --- |
-| `backend/` | API: health/ready; identity (login, me, logout); user administration; RBAC (catalog, bootstrap, quản lý role); content (CRUD, soft delete, undelete/purge/list deleted, vòng đời draft/scheduled/published/archived, worker đăng lịch, `/public/contents`); taxonomy; media (upload/library/worker, local và tùy chọn S3, thùng rác: list deleted, restore, purge ngay, liệt kê variants); CLI `create-user`, `cleanup-sessions`, `rbac-bootstrap`, `db-seed` |
+| `backend/` | API: health/ready; identity (login, me, logout); user administration; RBAC (catalog, permission-sync, quản lý role); content (CRUD, soft delete, undelete/purge/list deleted, vòng đời draft/scheduled/published/archived, worker đăng lịch, `/public/contents`); taxonomy; media (upload/library/worker, local và tùy chọn S3, thùng rác: list deleted, restore, purge ngay, liệt kê variants); CLI `create-user`, `cleanup-sessions`, `permission-sync`, `db-seed`, `recover-media` |
 | `admin/` | Shell Vite + React: đăng nhập, Sign out, trang Users và Roles/Permissions, cùng admin tham chiếu Content (danh sách, form, vòng đời, gắn nhãn và media), Categories/Tags và Media (upload, folder, picker, thùng rác `/media/trash` với restore và xóa vĩnh viễn, xem variants), mỗi trang theo permission |
 | `docs/` | Hợp đồng sống (mục lục ở [README](README.md)). Lệnh vận hành ở README gốc |
 
-`admin/` không phải lớp phân quyền. User tạo bằng `create-user` chưa có role cho tới khi `rbac-bootstrap -admin-email` hoặc admin gán role. Seed local `admin@alvenix.vn` nhận `developer` từ `go run ./cmd/db-seed` (cần `SEED_ADMIN_PASSWORD`, chỉ môi trường local).
+`admin/` không phải lớp phân quyền. User tạo bằng `create-user` chưa có role cho tới khi `permission-sync -grant-developer <email>` hoặc developer gán role. Seed local `admin@alvenix.vn` nhận `developer` từ `go run ./cmd/db-seed` (cần `SEED_ADMIN_PASSWORD`, chỉ môi trường local).
 
 ## Hướng starter (starter B)
 
@@ -36,7 +36,7 @@ Tên phase lấy từ roadmap "golang-core starter (B → ops → admin ref)". C
 | Khu vực | Gồm | Nguồn |
 | --- | --- | --- |
 | Identity | Cookie `golang_core_session`, login/me/logout, schema `users`/`sessions`, mật khẩu, rate limit | [identity](identity.md) |
-| RBAC | Catalog permission, system role, bootstrap, middleware, route quản lý role | [rbac](rbac.md) |
+| RBAC | Catalog permission, role developer, permission-sync, middleware, route quản lý role | [rbac](rbac.md) |
 | HTTP envelope | Prefix `/api/v1`, `{"data"}`, `{"error":{code,message,details?},"request_id"}`, mã lỗi, request ID | [http](http.md) |
 | Session/CSRF | `X-CSRF-Token` + `Origin` khớp `APP_ORIGIN` cho mutation đã đăng nhập | [identity](identity.md) |
 

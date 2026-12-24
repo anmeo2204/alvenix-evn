@@ -82,7 +82,7 @@ Danh sách phân trang theo cùng quy tắc với Content: `page` từ 1 đến 
 
 Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`; permission ngoài catalog `panic` khi dựng route. Code taxonomy không so tên role. Quyền là hợp của mọi role của user.
 
-| Route | Permission | `admin` | `editor` | `viewer` |
+| Route | Permission | bundle `admin` | bundle `editor` | bundle `viewer` |
 | --- | --- | --- | --- | --- |
 | GET `/categories`, `/categories/tree`, `/categories/:id` | `categories.read` | có | có | có |
 | POST, PATCH, DELETE `/categories` | `categories.manage` | có | có | không |
@@ -91,12 +91,12 @@ Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`; per
 | GET `/contents/:id/categories`, GET `/contents/:id/tags` | `content.read` | có | có | có |
 | PUT `/contents/:id/categories`, PUT `/contents/:id/tags` | `content.update` | có | có | không |
 
-Cột role theo `rbac.SystemRoles()` ở `internal/modules/rbac/permissions.go`.
+Ba cột là các bundle fixture của test (`internal/modules/rbac/rbactest`), không phải role của sản phẩm. Role built-in duy nhất là `developer`, có mọi permission theo tên role.
 
 Hai điểm cần nhớ:
 
 - **GET liên kết chỉ đòi `content.read`**, không đòi `categories.read` hay `tags.read`. Lý do: liên kết là metadata của Content, và ai đọc được content thì thấy được nhãn của nó. Một role chỉ có `content.read` đọc được `GET /contents/:id/categories` (200) nhưng nhận 403 ở `GET /categories`. Ngược lại role chỉ có `categories.read` đọc được category nhưng nhận 403 ở `GET /tags` và ở mọi route liên kết.
-- **PUT liên kết đòi `content.update`**, không đòi `categories.manage` hay `tags.manage`. Gắn nhãn cho một content là sửa content đó; quản lý bản thân category hoặc tag là việc khác. Editor có cả hai; viewer không có `content.update` nên PUT trả 403.
+- **PUT liên kết đòi `content.update`**, không đòi `categories.manage` hay `tags.manage`. Gắn nhãn cho một content là sửa content đó; quản lý bản thân category hoặc tag là việc khác. Bundle editor có cả hai; bundle viewer không có `content.update` nên PUT trả 403.
 
 Thứ tự middleware, ngay sau `noStore`:
 
@@ -207,19 +207,19 @@ Ngoài hai điểm này, mọi truy cập chéo bảng vẫn bị cấm.
 Thứ tự bắt buộc khi nâng cấp một môi trường lên bản có Taxonomy:
 
 1. `goose up`: áp migration `20261118000100_taxonomy.sql` (cùng bốn migration trước đó nếu chưa có).
-2. `go run ./cmd/rbac-bootstrap` từ `backend/`: tạo bốn dòng permission mới (`categories.read`, `categories.manage`, `tags.read`, `tags.manage`) và đưa mapping `admin`, `editor`, `viewer` về ma trận mới.
+2. `go run ./cmd/permission-sync` từ `backend/`: tạo bốn dòng permission mới (`categories.read`, `categories.manage`, `tags.read`, `tags.manage`). Lệnh không sửa mapping role nào.
 
-Bước 2 là **bắt buộc**, không tùy chọn. Chưa chạy thì mapping của system role (kể cả `admin`) chưa có bốn quyền mới, nên mọi user nhận 403 trên các route category và tag, và `PUT /roles/:id/permissions` với permission mới trả 500. Route liên kết chỉ dùng `content.read` và `content.update` nên không bị ảnh hưởng. API không tự chạy migration hay bootstrap.
+Bước 2 là **bắt buộc**, không tùy chọn. Chưa chạy thì không role tùy chỉnh nào nhận được bốn quyền mới, nên mọi user trừ `developer` nhận 403 trên các route category và tag, và `PUT /roles/:id/permissions` với permission mới trả 500. Route liên kết chỉ dùng `content.read` và `content.update` nên không bị ảnh hưởng. API không tự chạy migration hay permission-sync.
 
 Chạy hai lệnh trên **production cần được phê duyệt trước**. Đội làm card này không chạy chúng trên dev hay production; chỉ test chạy trong schema ngẫu nhiên của `golang_core_test`. Xem thêm [RBAC](rbac.md) và README gốc.
 
 ## Test
 
 - `go test ./internal/modules/taxonomy/...` không cần database: service (repository giả, các luật và code lỗi), `taxonomyhttp` (`httptest`, `Auth()`/`CSRF()` và authorizer giả). Phủ body, code lỗi, thứ tự kiểm tra, `no-store`, PATCH từng phần và `null`.
-- `internal/app/category_*_test.go`, `tag_*_test.go`, `content_link_authz_test.go`: router thật với `Auth()`/`CSRF()` thật, `AuthorizationService` thật trên checker giả theo `rbac.SystemRoles()`. Phủ 401, CSRF/Origin, ma trận role, user không role, role tùy chỉnh. Không cần database.
+- `internal/app/category_*_test.go`, `tag_*_test.go`, `content_link_authz_test.go`: router thật với `Auth()`/`CSRF()` thật, `AuthorizationService` thật trên checker giả theo bundle fixture `rbactest`. Phủ 401, CSRF/Origin, ma trận role, user không role, role tùy chỉnh. Không cần database.
 - `taxonomy/postgres/*_integration_test.go`: chạy khi export `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mỗi test một schema ngẫu nhiên rồi drop đúng schema đó. Phủ schema và constraint, CRUD, thứ tự, luật cây, liên kết, xóa category và tag đang gắn content, và các test đồng thời (reparent, tạo con song song xóa cha, thay liên kết song song xóa category/tag, thay liên kết song song xóa mềm content). `TestIntegrationMigrationDownUp` chạy Down rồi Up, chỉ trong schema ngẫu nhiên đó.
 - `content/postgres/list_filter_integration_test.go`: bộ lọc `category_id`/`tag_id` của Content trên PostgreSQL thật.
-- **E2E nghiệm thu** `internal/app/taxonomy_e2e_integration_test.go` (`TestIntegrationTaxonomyAcceptance`, `TestIntegrationTaxonomyConcurrentReparent`): dựng router như `cmd/api/main.go` với repository PostgreSQL thật, `Auth()`/`CSRF()` thật, `AuthorizationService` thật, và gọi bằng `httptest` sau khi đăng nhập thật qua `/api/v1/auth/login`. Test chỉ chạy Up của năm migration, không chạy Down. User tạo bằng identity service, catalog 13 permission và system role do chính service của `rbac-bootstrap` ghi, role còn lại qua API quản lý. Tám hành trình: (1) chưa đăng nhập, 401 trên mọi route; (2) admin: cây ba cấp, liên kết, bộ lọc AND chỉ liên kết trực tiếp, tham số lặp lại lấy giá trị đầu, 409 (slug, cycle, còn con), xóa category và tag đang gắn content, 400 `exists` không đổi gì, content xóa mềm trả 404 trước `exists` và rời bộ lọc; (3) CSRF/Origin sai trả 403 và dữ liệu không đổi; (4) editor; (5) viewer; (6) user không role, kể cả `:id` sai dạng hoặc không tồn tại; (7) hai role tùy chỉnh (`categories.read`, `content.read`); (8) hai PATCH reparent đồng thời qua HTTP, đúng một 200 và một 409, cây không có cycle.
+- **E2E nghiệm thu** `internal/app/taxonomy_e2e_integration_test.go` (`TestIntegrationTaxonomyAcceptance`, `TestIntegrationTaxonomyConcurrentReparent`): dựng router như `cmd/api/main.go` với repository PostgreSQL thật, `Auth()`/`CSRF()` thật, `AuthorizationService` thật, và gọi bằng `httptest` sau khi đăng nhập thật qua `/api/v1/auth/login`. Test chỉ chạy Up của năm migration, không chạy Down. User tạo bằng identity service, catalog permission do `permission-sync` ghi và các bundle fixture `rbactest` (admin, editor, viewer) ghi bằng helper test, role còn lại qua API quản lý. Tám hành trình: (1) chưa đăng nhập, 401 trên mọi route; (2) admin: cây ba cấp, liên kết, bộ lọc AND chỉ liên kết trực tiếp, tham số lặp lại lấy giá trị đầu, 409 (slug, cycle, còn con), xóa category và tag đang gắn content, 400 `exists` không đổi gì, content xóa mềm trả 404 trước `exists` và rời bộ lọc; (3) CSRF/Origin sai trả 403 và dữ liệu không đổi; (4) editor; (5) viewer; (6) user không role, kể cả `:id` sai dạng hoặc không tồn tại; (7) hai role tùy chỉnh (`categories.read`, `content.read`); (8) hai PATCH reparent đồng thời qua HTTP, đúng một 200 và một 409, cây không có cycle.
 
 Chạy từ `backend/` (không đặt biến thì các test PostgreSQL tự skip):
 

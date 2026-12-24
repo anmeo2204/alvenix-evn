@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
+
+	"github.com/gin-gonic/gin"
 )
 
 // Mutable handwritten repository; developer semantics mirror the live checker.
@@ -40,7 +42,7 @@ func TestMeEffectivePermissionsLiveParity(t *testing.T) {
 		"custom":  {rbac.RolesRead, rbac.ContentRead, "outside.catalog"},
 		"overlap": {rbac.ContentRead, rbac.MediaRead},
 	}}
-	for _, role := range rbac.SystemRoles() {
+	for _, role := range rbactest.Roles() {
 		repo.mappings[role.Name] = role.Permissions
 	}
 	authz := rbac.NewAuthorizationService(repo)

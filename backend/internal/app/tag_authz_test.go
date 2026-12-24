@@ -2,11 +2,10 @@ package app
 
 import (
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"strings"
 	"testing"
-
-	"golang-core/backend/internal/modules/rbac"
 )
 
 // TestTagSystemRoleMatrix uses the real rbac.SystemRoles mapping through the
@@ -17,9 +16,9 @@ func TestTagSystemRoleMatrix(t *testing.T) {
 		role string
 		want [5]int
 	}{
-		{rbac.RoleAdmin, [5]int{200, 200, 201, 200, 204}},
-		{rbac.RoleEditor, [5]int{200, 200, 201, 200, 204}},
-		{rbac.RoleViewer, [5]int{200, 200, f, f, f}},
+		{rbactest.Admin, [5]int{200, 200, 201, 200, 204}},
+		{rbactest.Editor, [5]int{200, 200, 201, 200, 204}},
+		{rbactest.Viewer, [5]int{200, 200, f, f, f}},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			for i, r := range tagRoutes {
@@ -40,7 +39,7 @@ func TestTagSystemRoleMatrix(t *testing.T) {
 // TestTagViewerWritesLeaveDataAlone checks every write of a viewer against a
 // repository snapshot.
 func TestTagViewerWritesLeaveDataAlone(t *testing.T) {
-	s := newTagFixture(t, authTestSystemRole(t, rbac.RoleViewer))
+	s := newTagFixture(t, authTestSystemRole(t, rbactest.Viewer))
 	for _, r := range tagRoutes {
 		if r.write() {
 			requireTagError(t, s.call(r, tagRustID), http.StatusForbidden, "FORBIDDEN")

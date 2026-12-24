@@ -79,10 +79,6 @@ type Tx interface {
 	// A name without a permissions row yields ErrPermissionMissing.
 	ReplaceRolePermissions(ctx context.Context, roleID string, names []string) error
 
-	// LockAdminRole locks the system admin role FOR UPDATE and returns its id,
-	// or a configuration conflict when it does not exist. Every mutation takes this lock
-	// first, which serializes the last-admin check.
-	LockAdminRole(ctx context.Context) (adminID string, err error)
 	// LockUser locks the user FOR UPDATE, or returns ErrUserNotFound.
 	LockUser(ctx context.Context, id string) error
 	// LockRoles locks the existing roles among ids FOR UPDATE and returns how
@@ -93,6 +89,4 @@ type Tx interface {
 	HasPermission(ctx context.Context, userID string, p rbac.Permission) (bool, error)
 	// ReplaceUserRoles makes the user's roles equal to exactly roleIDs.
 	ReplaceUserRoles(ctx context.Context, userID string, roleIDs []string) error
-	// ActiveAdminCount counts active users holding the system admin role.
-	ActiveAdminCount(ctx context.Context) (int, error)
 }

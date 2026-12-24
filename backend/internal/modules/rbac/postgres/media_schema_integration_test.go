@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang-core/backend/internal/modules/rbac"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // newSchemaPool enforces local golang_core_test (including fallback hosts),
@@ -108,7 +110,7 @@ func TestIntegrationMediaSchema(t *testing.T) {
 	fail("23001", `DELETE FROM contents WHERE id=$1`, content)
 
 	t.Run("bootstrap Media matrix", func(t *testing.T) {
-		if err := rbac.NewService(New(pool)).Sync(ctx); err != nil {
+		if _, err := rbactest.Sync(ctx, pool); err != nil {
 			t.Fatal(err)
 		}
 		svc := newAuthz(pool)

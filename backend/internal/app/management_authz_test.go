@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/content"
 	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/identity"
@@ -26,6 +25,8 @@ import (
 	"golang-core/backend/internal/modules/rbac/management"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
 	"golang-core/backend/internal/shared/apperror"
+
+	"github.com/gin-gonic/gin"
 )
 
 // mgmtActorID is the logged-in user of every management fixture.
@@ -823,60 +824,6 @@ func TestManagementCannotChangeOwnRoles(t *testing.T) {
 	}
 	requireNoChange(t, f, before)
 	requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(mgmtActorID), `{"roles":["nope"]}`), http.StatusBadRequest, "VALIDATION_ERROR", fe("roles", "uuid"))
-}
-
-func TestManagementAssigningAdminNeedsBothPermissions(t *testing.T) {
-	adminBody := `{"roles":["` + mgmtAdminRole + `"]}`
-	for _, tc := range []struct {
-		name  string
-		perms []string
-		want  int
-	}{
-		{"both", []string{"roles.manage", "users.roles.manage"}, http.StatusOK},
-		{"only users.roles.manage", []string{"users.roles.manage"}, http.StatusForbidden},
-		{"only roles.manage", []string{"roles.manage", "users.roles.read"}, http.StatusForbidden},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", tc.perms...)} })
-			before := f.db.snapshot()
-			response := f.call(http.MethodPut, mgmtUserRolesPath(f.user), adminBody)
-			requireAuthTestStatus(t, response, tc.want)
-			if tc.want == http.StatusForbidden {
-				requireError(t, response, http.StatusForbidden, "FORBIDDEN")
-				requireNoChange(t, f, before)
-			} else if !f.db.userRoles[f.user][mgmtAdminRole] {
-				t.Fatal("admin role not assigned")
-			}
-		})
-	}
-	t.Run("other roles need only users.roles.manage", func(t *testing.T) {
-		f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", "users.roles.manage")} })
-		requireAuthTestStatus(t, f.call(http.MethodPut, mgmtUserRolesPath(f.user), `{"roles":["`+mgmtEditorRole+`"]}`), http.StatusOK)
-	})
-}
-
-func TestManagementLastAdminProtection(t *testing.T) {
-	t.Run("removing the last active admin is 409 and nothing changes", func(t *testing.T) {
-		f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", "users.roles.manage")} })
-		delete(f.db.userRoles[f.otherID], mgmtAdminRole)
-		sole := f.db.addUser(8, true, mgmtAdminRole)
-		before := f.db.snapshot()
-		requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(sole), `{"roles":[]}`), http.StatusConflict, "CONFLICT")
-		requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(sole), `{"roles":["`+mgmtViewerRole+`"]}`), http.StatusConflict, "CONFLICT")
-		requireNoChange(t, f, before)
-	})
-	t.Run("an inactive admin does not count", func(t *testing.T) {
-		f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", "users.roles.manage")} })
-		delete(f.db.userRoles[f.otherID], mgmtAdminRole)
-		f.db.addUser(8, false, mgmtAdminRole)
-		active := f.db.addUser(9, true, mgmtAdminRole)
-		requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(active), `{"roles":[]}`), http.StatusConflict, "CONFLICT")
-	})
-	t.Run("another active admin allows the removal", func(t *testing.T) {
-		f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", "users.roles.manage")} })
-		extra := f.db.addUser(8, true, mgmtAdminRole)
-		requireAuthTestStatus(t, f.call(http.MethodPut, mgmtUserRolesPath(extra), `{"roles":[]}`), http.StatusOK)
-	})
 }
 
 func TestManagementAdminMappingNeverChanges(t *testing.T) {

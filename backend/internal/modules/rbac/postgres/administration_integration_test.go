@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,9 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang-core/backend/internal/modules/identity"
 	"golang-core/backend/internal/modules/identity/administrationhttp"
 	"golang-core/backend/internal/modules/identity/identityhttp"
@@ -29,6 +26,10 @@ import (
 	"golang-core/backend/internal/modules/rbac/rbachttp"
 	"golang-core/backend/internal/platform/httpapi"
 	"golang-core/backend/internal/shared/apperror"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const accountPassword = "An administration test password 🔐"
@@ -50,7 +51,7 @@ func newAdministration(t *testing.T) administrationFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = rbac.NewService(New(pool)).SyncAndGrantAdmin(ctx, actor.Email); err != nil {
+	if err = rbactest.SyncAndGrantAdmin(ctx, pool, actor.Email); err != nil {
 		t.Fatal(err)
 	}
 	_, raw, err := login.Login(ctx, actor.Email, accountPassword, "")
@@ -172,7 +173,7 @@ func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, trace *qu
 	return p
 }
 func adminLockSQL(sql string) bool {
-	return strings.Contains(sql, "SELECT id::text FROM roles WHERE is_system AND lower(name)='admin' FOR UPDATE")
+	return strings.Contains(sql, "SELECT pg_advisory_xact_lock(")
 }
 func waitBlocked(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pid uint32) {
 	t.Helper()
@@ -401,95 +402,6 @@ func (g *gatedManagement) InMutationTx(ctx context.Context, target string, p []r
 		return nil
 	})
 }
-func TestIntegrationAdministrationSharedLastAdmin(t *testing.T) {
-	for _, pair := range [][2]string{{"status", "status"}, {"status", "roles"}, {"roles", "roles"}} {
-		for _, reverse := range []bool{false, true} {
-			for _, rollback := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%v/reverse=%v/rollback=%v", pair, reverse, rollback), func(t *testing.T) {
-					f := newAdministration(t)
-					a := mgmtAdminUser(t, f.ctx, f.pool, "a@example.test", true)
-					b := mgmtAdminUser(t, f.ctx, f.pool, "b@example.test", true)
-					// Independent manager retains authority while exactly two other users hold admin.
-					role := insertRole(t, f.ctx, f.pool, "manager", false)
-					for _, p := range []string{"users.manage", "users.roles.manage", "roles.manage"} {
-						mapRole(t, f.ctx, f.pool, role, p)
-					}
-					grantRole(t, f.ctx, f.pool, f.actor.ID, role)
-					exec(t, f.ctx, f.pool, `DELETE FROM user_roles WHERE user_id=$1::uuid AND role_id=$2::uuid`, f.actor.ID, mgmtRoleID(t, f.ctx, f.pool, "admin"))
-					targets := []string{a, b}
-					kinds := []string{pair[0], pair[1]}
-					if reverse {
-						targets[0], targets[1] = targets[1], targets[0]
-						kinds[0], kinds[1] = kinds[1], kinds[0]
-					}
-					// Seed sessions to verify a losing/rolled-back status write preserves them.
-					for _, id := range targets {
-						mgmtPrincipal(t, f.ctx, f.pool, id)
-					}
-					firstTrace := &queryTrace{match: adminLockSQL, locked: make(chan struct{}), release: make(chan struct{})}
-					firstPool := tracedPool(t, f.ctx, f.pool, firstTrace)
-					secondTrace := &queryTrace{match: adminLockSQL, started: make(chan uint32, 1)}
-					secondPool := tracedPool(t, f.ctx, f.pool, secondTrace)
-					action := func(pool *pgxpool.Pool, id, kind string, first bool) error {
-						if kind == "status" {
-							var repo identity.AdministrationRepository = identitypg.New(pool)
-							if first && rollback {
-								g := &rollbackAdministration{AdministrationRepository: repo, written: make(chan struct{}), resume: make(chan struct{})}
-								close(g.resume)
-								repo = g
-							}
-							active := false
-							_, err := identity.NewAdministrationService(repo).Patch(f.actorCtx, id, identity.UserPatch{Active: &active})
-							return err
-						}
-						var repo management.Repository = New(pool)
-						if first && rollback {
-							g := &gatedManagement{Repository: New(pool), written: make(chan struct{}), resume: make(chan struct{}), rollback: true}
-							close(g.resume)
-							repo = g
-						}
-						_, err := management.NewService(repo).ReplaceUserRoles(f.actorCtx, f.actor.ID, id, []string{})
-						return err
-					}
-					done1 := make(chan error, 1)
-					go func() { done1 <- action(firstPool, targets[0], kinds[0], true) }()
-					mustAwait(t, f.ctx, firstTrace.locked)
-					done2 := make(chan error, 1)
-					go func() { done2 <- action(secondPool, targets[1], kinds[1], false) }()
-					pid := mustAwait(t, f.ctx, secondTrace.started)
-					waitBlocked(t, f.ctx, f.pool, pid)
-					close(firstTrace.release)
-					err1, err2 := mustAwait(t, f.ctx, done1), mustAwait(t, f.ctx, done2)
-					if rollback {
-						if err1 == nil || err2 != nil {
-							t.Fatalf("rollback results=%v/%v", err1, err2)
-						}
-					} else {
-						if err1 != nil {
-							t.Fatal(err1)
-						}
-						mgmtKind(t, err2, apperror.Conflict)
-					}
-					if n := count(t, f.ctx, f.pool, `users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.active AND r.is_system AND lower(r.name)='admin'`); n != 1 {
-						t.Fatalf("active admins=%d", n)
-					}
-					preserved := targets[1]
-					if rollback {
-						preserved = targets[0]
-					}
-					var active bool
-					var gen int64
-					if err := f.pool.QueryRow(f.ctx, `SELECT active,auth_generation FROM users WHERE id=$1::uuid`, preserved).Scan(&active, &gen); err != nil || !active || gen != 0 {
-						t.Fatal("loser/rollback state changed")
-					}
-					if count(t, f.ctx, f.pool, "sessions WHERE user_id='"+preserved+"'") != 1 {
-						t.Fatal("loser/rollback sessions changed")
-					}
-				})
-			}
-		}
-	}
-}
 
 func TestIntegrationAdministrationLiveAuthorizationRaces(t *testing.T) {
 	for _, change := range []string{"actor-role-loss", "actor-permission-loss", "actor-inactive", "actor-session-revoked", "actor-session-expired", "target-developer"} {
@@ -690,13 +602,8 @@ func TestIntegrationAdministrationReadAndAtomicLifecycle(t *testing.T) {
 	if _, err = identitypg.New(f.pool).SessionByHash(f.ctx, p.SessionHash); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("self revoke preserved current session")
 	}
-	// A missing serialization row fails closed without attempting bootstrap.
-	exec(t, f.ctx, f.pool, `DELETE FROM roles WHERE is_system AND lower(name)='admin'`)
-	_, err = f.users.Create(f.actorCtx, "denied@example.test", accountPassword)
-	mgmtKind(t, err, apperror.Conflict)
-	if count(t, f.ctx, f.pool, "users WHERE email='denied@example.test'") != 0 {
-		t.Fatal("missing admin row allowed writes")
-	}
+	// The writer lock needs no seeded row: deleting the fixture admin role does
+	// not block writes by an actor who still holds the permission elsewhere.
 }
 
 func TestIntegrationAdministrationHeldAndAssignedRaces(t *testing.T) {
@@ -789,11 +696,10 @@ func TestIntegrationAdministrationBootstrapNextMeAndProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bootstrap := rbac.NewService(New(pool))
-	if err = bootstrap.SyncAndGrantAdmin(ctx, admin.Email); err != nil {
+	if err = rbactest.SyncAndGrantAdmin(ctx, pool, admin.Email); err != nil {
 		t.Fatal(err)
 	}
-	// Model the deployed old catalog before the explicit upgrade bootstrap.
+	// Model the deployed old catalog before the explicit upgrade permission-sync.
 	exec(t, ctx, pool, `DELETE FROM permissions WHERE name IN ('users.read','users.manage','users.credentials.manage')`)
 	_, raw, err := login.Login(ctx, admin.Email, accountPassword, "")
 	if err != nil {
@@ -841,7 +747,7 @@ func TestIntegrationAdministrationBootstrapNextMeAndProtection(t *testing.T) {
 			t.Fatal("new permission available before bootstrap")
 		}
 	}
-	if err = bootstrap.Sync(ctx); err != nil {
+	if _, err = rbactest.Sync(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	after := permissions(call("GET", "/auth/me", "", raw, ""))
@@ -954,21 +860,6 @@ func TestIntegrationAdministrationSessionReplacementRollbackAndOwnership(t *test
 	}
 }
 
-func TestIntegrationAdministrationDeveloperIsNotAnAdminSubstitute(t *testing.T) {
-	f := newAdministration(t)
-	developer := insertRole(t, f.ctx, f.pool, "DeVeLoPeR", false)
-	grantRole(t, f.ctx, f.pool, f.target.ID, developer)
-	devCtx := mgmtPrincipal(t, f.ctx, f.pool, f.target.ID)
-	inactive := false
-	_, err := f.users.Patch(devCtx, f.actor.ID, identity.UserPatch{Active: &inactive})
-	mgmtKind(t, err, apperror.Conflict)
-	_, err = management.NewService(New(f.pool)).ReplaceUserRoles(devCtx, f.target.ID, f.actor.ID, []string{})
-	mgmtKind(t, err, apperror.Conflict)
-	after, err := f.users.Detail(f.ctx, f.actor.ID)
-	if err != nil || !after.Active {
-		t.Fatal("developer substituted for system admin")
-	}
-}
 func TestIntegrationAdministrationGenerationOverflowRollsBack(t *testing.T) {
 	f := newAdministration(t)
 	_, raw, err := f.login.Login(f.ctx, f.target.Email, accountPassword, "")

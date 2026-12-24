@@ -1,5 +1,5 @@
-// Package rbac holds the RBAC permission catalog, the system-role matrix and
-// the idempotent bootstrap service. It does not import Gin or any HTTP code.
+// Package rbac holds the RBAC permission catalog and the idempotent
+// permission-sync service. It does not import Gin or any HTTP code.
 package rbac
 
 import (
@@ -41,14 +41,8 @@ const (
 	MediaManage            Permission = media.PermManage
 )
 
-// System role names. Bootstrap owns these roles and their mappings.
-const (
-	RoleAdmin  = "admin"
-	RoleEditor = "editor"
-	RoleViewer = "viewer"
-)
-
-// RoleDeveloper is seeded and is not part of the system-role matrix.
+// RoleDeveloper is the only built-in role (a system role, seeded or granted by
+// permission-sync).
 // A user who holds this role is allowed every catalog permission without a
 // row in role_permissions. The check is case-insensitive and lives in the
 // PostgreSQL permission query.
@@ -58,13 +52,6 @@ const RoleDeveloper = "developer"
 type PermissionDef struct {
 	Name        Permission
 	Description string
-}
-
-// SystemRole is a role whose permission set is fixed by code.
-type SystemRole struct {
-	Name        string
-	Description string
-	Permissions []Permission
 }
 
 // catalog is assembled from what each module declares (its own permissions.go),
@@ -93,32 +80,8 @@ func join(groups ...[]permission.Def) []PermissionDef {
 	return out
 }
 
-var systemRoles = []SystemRole{
-	{RoleAdmin, "Full access to content, roles and user roles", []Permission{
-		ContentRead, ContentCreate, ContentUpdate, ContentDelete, ContentPublish,
-		RolesRead, RolesManage, UsersRolesRead, UsersRolesManage, UsersRead, UsersManage, UsersCredentialsManage,
-		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
-		MediaRead, MediaUpload, MediaUpdate, MediaDelete, MediaRestore, MediaPublish, MediaManage,
-	}},
-	{RoleEditor, "Read, create and update content", []Permission{
-		ContentRead, ContentCreate, ContentUpdate, ContentPublish,
-		CategoriesRead, CategoriesManage, TagsRead, TagsManage,
-		MediaRead, MediaUpload, MediaUpdate,
-	}},
-	{RoleViewer, "Read content", []Permission{ContentRead, CategoriesRead, TagsRead, MediaRead}},
-}
-
 // Catalog returns the v1 permission catalog in a stable order.
 func Catalog() []PermissionDef { return slices.Clone(catalog) }
-
-// SystemRoles returns the system roles with their exact permission sets.
-func SystemRoles() []SystemRole {
-	out := slices.Clone(systemRoles)
-	for i := range out {
-		out[i].Permissions = slices.Clone(out[i].Permissions)
-	}
-	return out
-}
 
 // IsCataloged reports whether p is in the v1 permission catalog.
 func IsCataloged(p Permission) bool {

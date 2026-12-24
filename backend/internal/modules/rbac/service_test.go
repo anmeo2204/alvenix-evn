@@ -108,18 +108,6 @@ func (t *fakeTx) EnsureSystemRole(_ context.Context, name, _ string) (string, er
 	return role.id, nil
 }
 
-func (t *fakeTx) SetRolePermissions(_ context.Context, roleID string, names []Permission) error {
-	set := map[string]bool{}
-	for _, n := range names {
-		if !t.state.permissions[string(n)] {
-			return errors.New("unknown permission")
-		}
-		set[string(n)] = true
-	}
-	t.state.rolePerms[roleID] = set
-	return nil
-}
-
 func (t *fakeTx) ActiveUserID(_ context.Context, email string) (string, error) {
 	t.repo.userQueries++
 	t.repo.lookedUp = append(t.repo.lookedUp, email)
@@ -139,161 +127,65 @@ func (t *fakeTx) GrantRole(_ context.Context, userID, roleID string) error {
 	return nil
 }
 
-func permissionsOf(t *testing.T, s fakeState, roleName string) []string {
-	t.Helper()
-	role, ok := s.roles[roleName]
-	if !ok {
-		t.Fatalf("role %q missing", roleName)
-	}
-	return slices.Sorted(maps.Keys(s.rolePerms[role.id]))
-}
-
-func TestSyncCreatesCatalogAndSystemRolesWithoutTouchingUsers(t *testing.T) {
-	repo := newFakeRepo()
-	repo.users["you@example.com"] = fakeUser{"u1", true}
-	if err := NewService(repo).Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(repo.state.permissions) != 23 || len(repo.state.roles) != 3 {
-		t.Fatalf("permissions=%d roles=%d", len(repo.state.permissions), len(repo.state.roles))
-	}
-	for _, role := range SystemRoles() {
-		var want []string
-		for _, p := range role.Permissions {
-			want = append(want, string(p))
-		}
-		slices.Sort(want)
-		if got := permissionsOf(t, repo.state, role.Name); !slices.Equal(got, want) {
-			t.Errorf("%s: %v, want %v", role.Name, got, want)
-		}
-	}
-	if repo.userQueries != 0 || repo.grants != 0 || len(repo.state.userRoles) != 0 {
-		t.Fatalf("Sync touched users: queries=%d grants=%d user_roles=%d", repo.userQueries, repo.grants, len(repo.state.userRoles))
-	}
-}
-
-func TestSyncIsIdempotentAndHealsDrift(t *testing.T) {
-	repo := newFakeRepo()
-	service := NewService(repo)
-	if err := service.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	before := repo.state.clone()
-	if err := service.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(repo.state.roles) != 3 || len(repo.state.permissions) != 23 || repo.state.roles["admin"] != before.roles["admin"] {
-		t.Fatal("second Sync changed the catalog or created duplicates")
-	}
-	admin, editor := repo.state.roles["admin"].id, repo.state.roles["editor"].id
-	delete(repo.state.rolePerms[admin], "content.delete")
-	repo.state.rolePerms[editor]["roles.manage"] = true
-	if err := service.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(repo.state.rolePerms[admin]) != 23 || len(repo.state.rolePerms[editor]) != 11 || repo.state.rolePerms[editor]["roles.manage"] {
-		t.Fatalf("drift not healed: admin=%v editor=%v", repo.state.rolePerms[admin], repo.state.rolePerms[editor])
-	}
-}
-
-func TestSyncAndGrantAdminNormalizesEmailAndGrantsOnlyThatUser(t *testing.T) {
+func TestGrantDeveloperNormalizesEmailCreatesRoleOnceAndGrantsOnlyThatUser(t *testing.T) {
 	repo := newFakeRepo()
 	repo.users["you@example.com"] = fakeUser{"u1", true}
 	repo.users["other@example.com"] = fakeUser{"u2", true}
 	service := NewService(repo)
 	for range 2 {
-		if err := service.SyncAndGrantAdmin(t.Context(), "  You@Example.COM "); err != nil {
+		if err := service.GrantDeveloper(t.Context(), "  You@Example.COM "); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if want := []string{"you@example.com", "you@example.com"}; !slices.Equal(repo.lookedUp, want) {
 		t.Fatalf("repository saw emails %q, want %q", repo.lookedUp, want)
 	}
-	adminID := repo.state.roles["admin"].id
-	if len(repo.state.userRoles) != 1 || !repo.state.userRoles[[2]string{"u1", adminID}] {
+	dev := repo.state.roles[RoleDeveloper]
+	if len(repo.state.roles) != 1 || !dev.isSystem {
+		t.Fatalf("roles = %+v", repo.state.roles)
+	}
+	if len(repo.state.userRoles) != 1 || !repo.state.userRoles[[2]string{"u1", dev.id}] {
 		t.Fatalf("user_roles = %v", repo.state.userRoles)
+	}
+	if len(repo.state.permissions) != 0 {
+		t.Fatal("GrantDeveloper must not touch permissions")
 	}
 }
 
-func TestSyncAndGrantAdminFailuresRollBackTheSync(t *testing.T) {
+func TestGrantDeveloperFailuresRollBack(t *testing.T) {
 	for name, tc := range map[string]struct {
 		email string
 		want  error
 	}{
-		"unknown":    {"nobody@example.com", ErrUserNotFound},
-		"inactive":   {"Gone@Example.com", ErrUserInactive},
-		"blank":      {"   ", ErrUserNotFound},
-		"whitespace": {" \t ", ErrUserNotFound},
+		"unknown":  {"nobody@example.com", ErrUserNotFound},
+		"inactive": {"Gone@Example.com", ErrUserInactive},
+		"blank":    {"   ", ErrUserNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := newFakeRepo()
 			repo.users["gone@example.com"] = fakeUser{"u1", false}
-			err := NewService(repo).SyncAndGrantAdmin(t.Context(), tc.email)
+			err := NewService(repo).GrantDeveloper(t.Context(), tc.email)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
-			s := repo.state
-			if repo.commitCalled != 0 || len(s.permissions) != 0 || len(s.roles) != 0 || len(s.rolePerms) != 0 || len(s.userRoles) != 0 || repo.grants != 0 {
-				t.Fatalf("state leaked after failure: %+v", s)
+			if repo.commitCalled != 0 || len(repo.state.roles) != 0 || len(repo.state.userRoles) != 0 || repo.grants != 0 {
+				t.Fatalf("state leaked after failure: %+v", repo.state)
 			}
 		})
 	}
 }
 
-func TestReservedRoleNameFailsAndLeavesRoleUntouched(t *testing.T) {
+func TestGrantDeveloperRefusesACustomRoleNamedDeveloper(t *testing.T) {
 	repo := newFakeRepo()
-	custom := fakeRole{id: "custom-1", name: "ADMIN", isSystem: false}
-	repo.state.roles["admin"] = custom
-	repo.state.rolePerms[custom.id] = map[string]bool{"x.custom": true}
-	err := NewService(repo).Sync(t.Context())
-	if !errors.Is(err, ErrReservedRoleName) || !strings.Contains(err.Error(), "admin") {
+	repo.users["you@example.com"] = fakeUser{"u1", true}
+	custom := fakeRole{id: "custom-1", name: "Developer", isSystem: false}
+	repo.state.roles["developer"] = custom
+	err := NewService(repo).GrantDeveloper(t.Context(), "you@example.com")
+	if !errors.Is(err, ErrReservedRoleName) {
 		t.Fatalf("error = %v", err)
 	}
-	if repo.state.roles["admin"] != custom || len(repo.state.rolePerms[custom.id]) != 1 || len(repo.state.permissions) != 0 || len(repo.state.roles) != 1 {
+	if repo.state.roles["developer"] != custom || len(repo.state.userRoles) != 0 {
 		t.Fatalf("state changed: %+v", repo.state)
-	}
-}
-
-// TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone: bootstrap keeps a
-// custom role, its mappings, its assignments and a permission outside the
-// catalog, with and without -admin-email.
-func TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone(t *testing.T) {
-	for name, run := range map[string]func(*Service) error{
-		"Sync":              func(s *Service) error { return s.Sync(t.Context()) },
-		"SyncAndGrantAdmin": func(s *Service) error { return s.SyncAndGrantAdmin(t.Context(), "you@example.com") },
-	} {
-		t.Run(name, func(t *testing.T) {
-			repo := newFakeRepo()
-			repo.users["you@example.com"] = fakeUser{"u1", true}
-			repo.state.permissions["x.custom"] = true
-			custom := fakeRole{id: "custom-1", name: "Support", isSystem: false}
-			repo.state.roles["support"] = custom
-			repo.state.rolePerms[custom.id] = map[string]bool{"x.custom": true, "content.read": true}
-			repo.state.userRoles[[2]string{"u2", custom.id}] = true
-
-			if err := run(NewService(repo)); err != nil {
-				t.Fatal(err)
-			}
-			if !repo.state.permissions["x.custom"] || len(repo.state.permissions) != 24 {
-				t.Fatalf("permissions = %v, want the 23 catalog names and x.custom", repo.state.permissions)
-			}
-			if repo.state.roles["support"] != custom || len(repo.state.roles) != 4 {
-				t.Fatalf("roles = %+v", repo.state.roles)
-			}
-			if got := slices.Sorted(maps.Keys(repo.state.rolePerms[custom.id])); !slices.Equal(got, []string{"content.read", "x.custom"}) {
-				t.Fatalf("custom role mappings = %v", got)
-			}
-			if !repo.state.userRoles[[2]string{"u2", custom.id}] {
-				t.Fatal("custom role assignment was removed")
-			}
-			wantAssignments := 1
-			if name == "SyncAndGrantAdmin" {
-				wantAssignments = 2 // the custom assignment and u1 -> admin
-			}
-			if len(repo.state.userRoles) != wantAssignments {
-				t.Fatalf("user_roles = %v", repo.state.userRoles)
-			}
-		})
 	}
 }
 

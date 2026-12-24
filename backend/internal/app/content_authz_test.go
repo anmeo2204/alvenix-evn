@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -181,9 +182,9 @@ func TestContentSystemRoleMatrix(t *testing.T) {
 		role string
 		want [5]int
 	}{
-		{rbac.RoleAdmin, [5]int{200, 200, 201, 200, 204}},
-		{rbac.RoleEditor, [5]int{200, 200, 201, 200, f}},
-		{rbac.RoleViewer, [5]int{200, 200, f, f, f}},
+		{rbactest.Admin, [5]int{200, 200, 201, 200, 204}},
+		{rbactest.Editor, [5]int{200, 200, 201, 200, f}},
+		{rbactest.Viewer, [5]int{200, 200, f, f, f}},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			for i, r := range authzRoutes {
@@ -216,7 +217,7 @@ func TestContentAdminNameIsNotABypass(t *testing.T) {
 // TestContentSystemAdminHoldsContentPermissionsByMapping ties the admin matrix
 // to the code mapping: the four content permissions are in the system role.
 func TestContentSystemAdminHoldsContentPermissionsByMapping(t *testing.T) {
-	admin := authTestSystemRole(t, rbac.RoleAdmin)
+	admin := authTestSystemRole(t, rbactest.Admin)
 	for _, p := range []rbac.Permission{rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete} {
 		if !slices.Contains(admin.Permissions, p) {
 			t.Fatalf("system admin role lacks %s", p)
@@ -227,7 +228,7 @@ func TestContentSystemAdminHoldsContentPermissionsByMapping(t *testing.T) {
 // TestContentMultiRoleUnion: viewer plus a custom role granting only
 // content.delete reads and deletes, but neither creates nor updates.
 func TestContentMultiRoleUnion(t *testing.T) {
-	roles := []authTestRole{authTestSystemRole(t, rbac.RoleViewer), authzRole("deleter", rbac.ContentDelete)}
+	roles := []authTestRole{authTestSystemRole(t, rbactest.Viewer), authzRole("deleter", rbac.ContentDelete)}
 	for i, want := range []int{200, 200, http.StatusForbidden, http.StatusForbidden, http.StatusNoContent} {
 		s := newAuthzSession(t, roles...)
 		response := s.call(authzRoutes[i], s.created.ID)

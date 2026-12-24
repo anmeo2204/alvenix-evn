@@ -155,7 +155,7 @@ def smoke():
               flush=True)
         with tempfile.TemporaryDirectory(prefix="golang-core-smoke-") as output:
             binaries = Path(output)
-            for name in ("api", "create-user", "cleanup-sessions", "rbac-bootstrap", "db-seed"):
+            for name in ("api", "create-user", "cleanup-sessions", "permission-sync", "db-seed"):
                 run(["go", "build", "-o", str(binaries / name), "./cmd/" + name],
                     env, "Build " + name)
             password = secrets.token_urlsafe(24)
@@ -233,17 +233,17 @@ def smoke():
             request("auth/me")
             print("PASS expired session rejection and cleanup preserving active session", flush=True)
 
-            # RBAC journey: bootstrap grants admin to the smoke user, then the
-            # logged-in session may list roles. The e-mail is not a secret.
-            run([str(binaries / "rbac-bootstrap"), "-admin-email", credentials["email"]],
-                env, "RBAC bootstrap")
+            # RBAC journey: permission-sync registers the catalog and grants
+            # developer to the smoke user, then the session may list roles.
+            run([str(binaries / "permission-sync"), "-grant-developer", credentials["email"]],
+                env, "Permission sync")
             roles = request("roles")["data"]
             require(isinstance(roles, list)
-                    and {"admin", "editor", "viewer"} <= {role.get("name") for role in roles},
-                    "GET roles did not return the system roles")
-            print("PASS rbac-bootstrap and GET /roles as admin, 401 without a session", flush=True)
+                    and {role.get("name") for role in roles} == {"developer"},
+                    "GET roles did not return only developer")
+            print("PASS permission-sync and GET /roles as developer, 401 without a session", flush=True)
 
-            # Taxonomy journey with the admin session of the step above. The
+            # Taxonomy journey with the developer session of the step above. The
             # cookie jar holds the current session; mutations need its CSRF token.
             permissions = request("permissions")["data"]
             expected_permissions = {
@@ -284,7 +284,7 @@ def smoke():
             print("PASS taxonomy: catalog permissions, category/tag/content create, links and filter",
                   flush=True)
 
-            # Content lifecycle journey with the same admin session: create a
+            # Content lifecycle journey with the same developer session: create a
             # draft, publish it (CSRF and Origin as for every mutation), read it
             # through the public route without a cookie, unpublish it and read
             # the same URL again.

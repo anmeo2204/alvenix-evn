@@ -10,7 +10,6 @@ import (
 	"golang-core/backend/internal/modules/identity/managementpg"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
-	"golang-core/backend/internal/shared/apperror"
 )
 
 // InManagementTx commits when fn returns nil. Any error, including a failed
@@ -198,18 +197,6 @@ func (t *managementTx) ReplaceRolePermissions(ctx context.Context, roleID string
 	return nil
 }
 
-func (t *managementTx) LockAdminRole(ctx context.Context) (string, error) {
-	var id string
-	err := t.tx.QueryRow(ctx, `SELECT id::text FROM roles WHERE is_system AND lower(name) = 'admin' FOR UPDATE`).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", apperror.New(apperror.Conflict, "Administration is not initialized", nil)
-	}
-	if err != nil {
-		return "", fmt.Errorf("lock admin role: %w", err)
-	}
-	return id, nil
-}
-
 func (t *managementTx) LockUser(ctx context.Context, id string) error {
 	var locked string
 	err := t.tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id = $1::uuid FOR UPDATE`, id).Scan(&locked)
@@ -273,21 +260,6 @@ func (t *managementTx) ReplaceUserRoles(ctx context.Context, userID string, role
 	return nil
 }
 
-func (t *managementTx) ActiveAdminCount(ctx context.Context) (int, error) {
-	var n int
-	err := t.tx.QueryRow(ctx,
-		`SELECT count(*) FROM user_roles ur
-		 JOIN roles r ON r.id = ur.role_id
-		 JOIN users u ON u.id = ur.user_id
-		 WHERE r.is_system AND lower(r.name) = 'admin' AND u.active`).Scan(&n)
-	if err != nil {
-		return 0, fmt.Errorf("count active admins: %w", err)
-	}
-	return n, nil
-}
-
-// InMutationTx uses the same serialization and actor-validation protocol as
-// account writes. Read-only transactions do not require a principal.
 func (r *Repository) InMutationTx(ctx context.Context, target string, permissions []rbac.Permission, fn func(management.Tx) error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

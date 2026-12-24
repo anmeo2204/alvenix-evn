@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"slices"
 	"strings"
@@ -132,7 +133,7 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 		for _, role := range roles {
 			systemRoles[role.Name] = role
 		}
-		for _, want := range rbac.SystemRoles() {
+		for _, want := range rbactest.Roles() {
 			got, ok := systemRoles[want.Name]
 			if !ok || !got.IsSystem {
 				t.Fatalf("system role %s missing", want.Name)
@@ -162,8 +163,8 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 		env.do(admin, http.MethodPut, "/roles/"+role.ID+"/permissions", map[string][]string{"permissions": permissions}).want(t, http.StatusOK)
 		return role.ID
 	}
-	assign(t, editorUser, systemRoles[rbac.RoleEditor].ID)
-	assign(t, viewerUser, systemRoles[rbac.RoleViewer].ID)
+	assign(t, editorUser, systemRoles[rbactest.Editor].ID)
+	assign(t, viewerUser, systemRoles[rbactest.Viewer].ID)
 	assign(t, categoryReaderUser, customRole(t, "e2e categories reader", string(rbac.CategoriesRead)))
 	assign(t, contentReaderUser, customRole(t, "e2e content reader", string(rbac.ContentRead)))
 

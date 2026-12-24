@@ -13,13 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang-core/backend/internal/modules/content"
 	"golang-core/backend/internal/modules/content/contenthttp"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/management"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // P06.5 security acceptance tests for the management routes, sent through the
@@ -184,14 +185,6 @@ func (t mgmtFaultTx) ReplaceUserRoles(ctx context.Context, userID string, roleID
 	return t.fail("ReplaceUserRoles")
 }
 
-func (t mgmtFaultTx) ActiveAdminCount(ctx context.Context) (int, error) {
-	n, err := t.Tx.ActiveAdminCount(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return n, t.fail("ActiveAdminCount")
-}
-
 // Strings that must never appear in a response body.
 var mgmtBodyForbidden = []string{
 	"SECRET", "select", "password_hash", "users_email_key", "22P02", "pgconn", "query failed",
@@ -301,7 +294,6 @@ func TestManagementRepositoryErrorFailsClosedWithoutLeak(t *testing.T) {
 // operation comes after earlier writes of the same request. The answer is a
 // sanitized 500 and the in-memory state equals the state before the request.
 func TestManagementFailureInsideTransactionRollsBackWithoutLeak(t *testing.T) {
-	adminBody := `{"roles":["` + mgmtAdminRole + `"]}`
 	viewerBody := `{"roles":["` + mgmtViewerRole + `"]}`
 	for _, tc := range []struct {
 		op, method, path, body string
@@ -312,9 +304,7 @@ func TestManagementFailureInsideTransactionRollsBackWithoutLeak(t *testing.T) {
 		{"UpdateRole", http.MethodPatch, "/api/v1/roles/{role}", `{"description":"LEAKMARKER"}`},
 		{"DeleteRole", http.MethodDelete, "/api/v1/roles/{role}", ""},
 		{"ReplaceRolePermissions", http.MethodPut, "/api/v1/roles/{role}/permissions", `{"permissions":["roles.read"]}`},
-		{"HasPermission", http.MethodPut, "/api/v1/users/{user}/roles", adminBody},
 		{"ReplaceUserRoles", http.MethodPut, "/api/v1/users/{user}/roles", viewerBody},
-		{"ActiveAdminCount", http.MethodPut, "/api/v1/users/{user}/roles", viewerBody},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -441,37 +431,6 @@ func mixedCase(id string) string {
 		}
 	}
 	return string(out)
-}
-
-// TestManagementEscalationAdminRoleIDInAnyCase: the admin role id is
-// recognized however the client writes it, so an actor without both
-// management permissions cannot assign admin by changing the letter case. With
-// both permissions the same spellings are accepted (control).
-func TestManagementEscalationAdminRoleIDInAnyCase(t *testing.T) {
-	adminID := mgmtHexID(1)
-	spellings := []string{adminID, strings.ToUpper(adminID), mixedCase(adminID)}
-	if len(map[string]bool{spellings[0]: true, spellings[1]: true, spellings[2]: true}) != 3 {
-		t.Fatalf("spellings do not differ: %v", spellings)
-	}
-	for _, spelling := range spellings {
-		for _, perms := range [][]string{{"users.roles.manage"}, {"users.roles.manage", "roles.read"}} {
-			f := newMgmtFixture(t, func(db *mgmtDB) []string { return []string{db.addRole("Manager", perms...)} })
-			f.db.rekeyRole(mgmtAdminRole, adminID)
-			before := f.db.snapshot()
-			requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(f.user), `{"roles":["`+spelling+`"]}`), http.StatusForbidden, "FORBIDDEN")
-			requireError(t, f.call(http.MethodPut, mgmtUserRolesPath(f.user), `{"roles":["`+mgmtViewerRole+`","`+spelling+`"]}`), http.StatusForbidden, "FORBIDDEN")
-			requireNoChange(t, f, before)
-		}
-		// Control: both permissions make the same request succeed.
-		f := newMgmtFixture(t, func(db *mgmtDB) []string {
-			return []string{db.addRole("Both", "roles.manage", "users.roles.manage")}
-		})
-		f.db.rekeyRole(mgmtAdminRole, adminID)
-		requireAuthTestStatus(t, f.call(http.MethodPut, mgmtUserRolesPath(f.user), `{"roles":["`+spelling+`"]}`), http.StatusOK)
-		if !f.db.userRoles[f.user][adminID] {
-			t.Fatalf("control: admin not assigned with spelling %q", spelling)
-		}
-	}
 }
 
 // TestManagementEscalationSystemRolesInAnyCase: the system role guard also

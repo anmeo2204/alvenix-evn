@@ -11,16 +11,16 @@ import (
 	"golang-core/backend/internal/shared/apperror"
 )
 
+// writerLockKey is the pg_advisory_xact_lock key shared by all management writers.
+const writerLockKey int64 = 0x676f6c616e67 // "golang"
+
 // Lock serializes management writers, locks distinct actor/target users in UUID
 // order and revalidates authority after all waits. Ordinary logout linearizes
 // against the session check here. Bootstrap/seed require quiesced writers.
 func Lock(ctx context.Context, tx pgx.Tx, target string, permissions ...string) error {
-	var admin string
-	err := tx.QueryRow(ctx, `SELECT id::text FROM roles WHERE is_system AND lower(name)='admin' FOR UPDATE`).Scan(&admin)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return apperror.New(apperror.Conflict, "Administration is not initialized", nil)
-	}
-	if err != nil {
+	// One transaction-scoped advisory lock serializes every management writer;
+	// it needs no seeded row, so a database holding only developer works.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, writerLockKey); err != nil {
 		return err
 	}
 	p, ok := identity.PrincipalFromContext(ctx)
@@ -34,7 +34,7 @@ func Lock(ctx context.Context, tx pgx.Tx, target string, permissions ...string) 
 	sort.Strings(ids)
 	for _, id := range ids {
 		var locked string
-		err = tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id=$1::uuid FOR UPDATE`, id).Scan(&locked)
+		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id=$1::uuid FOR UPDATE`, id).Scan(&locked)
 		if errors.Is(err, pgx.ErrNoRows) {
 			if id == p.User.ID {
 				return apperror.New(apperror.Unauthorized, "Invalid credentials or session", nil)
@@ -46,7 +46,7 @@ func Lock(ctx context.Context, tx pgx.Tx, target string, permissions ...string) 
 		}
 	}
 	var valid bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.id=$1::uuid AND u.active AND s.token_hash=$2 AND s.expires_at>clock_timestamp())`, p.User.ID, p.SessionHash[:]).Scan(&valid)
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.id=$1::uuid AND u.active AND s.token_hash=$2 AND s.expires_at>clock_timestamp())`, p.User.ID, p.SessionHash[:]).Scan(&valid)
 	if err != nil {
 		return err
 	}
@@ -75,17 +75,6 @@ func protectTarget(ctx context.Context, tx pgx.Tx, id string) error {
 	}
 	if protected {
 		return apperror.New(apperror.Forbidden, "Developer accounts cannot be managed", nil)
-	}
-	return nil
-}
-func RequireAdmin(ctx context.Context, tx pgx.Tx) error {
-	var n int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.active AND r.is_system AND lower(r.name)='admin'`).Scan(&n)
-	if err != nil {
-		return err
-	}
-	if n < 1 {
-		return apperror.New(apperror.Conflict, "At least one active admin must remain", nil)
 	}
 	return nil
 }

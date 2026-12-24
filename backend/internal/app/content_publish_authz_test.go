@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -118,7 +119,7 @@ func requireNineKeys(t *testing.T, response *httptest.ResponseRecorder) map[stri
 // (from rbac.SystemRoles) run every route from each valid source and get 409
 // from each invalid one, which leaves the row unchanged.
 func TestPublishRoutesAllowedForAdminAndEditor(t *testing.T) {
-	for _, roleName := range []string{rbac.RoleAdmin, rbac.RoleEditor} {
+	for _, roleName := range []string{rbactest.Admin, rbactest.Editor} {
 		for _, r := range publishRoutes {
 			for _, from := range publishStatuses {
 				t.Run(roleName+" "+r.name+" from "+string(from), func(t *testing.T) {
@@ -150,7 +151,7 @@ func TestPublishRoutesAllowedForAdminAndEditor(t *testing.T) {
 func TestPublishRoutesForbiddenForViewer(t *testing.T) {
 	for _, r := range publishRoutes {
 		t.Run(r.name, func(t *testing.T) {
-			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbac.RoleViewer))
+			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbactest.Viewer))
 			before := s.repo.items[0]
 			requireForbidden(t, s.call(r, publishEntryID))
 			s.requireRowUnchanged(t, before)
@@ -178,7 +179,7 @@ func TestPublishRoutesUserWithoutRoles(t *testing.T) {
 				requireForbidden(t, none.call(r, id))
 				none.requireRowUnchanged(t, before)
 
-				admin := newPublishSession(t, from, authTestSystemRole(t, rbac.RoleAdmin))
+				admin := newPublishSession(t, from, authTestSystemRole(t, rbactest.Admin))
 				requireAuthTestStatus(t, admin.call(r, id), want)
 			})
 		}
@@ -210,7 +211,7 @@ func TestPublishRoutesNeedContentPublish(t *testing.T) {
 }
 
 func TestPublishSystemRoleMatrix(t *testing.T) {
-	want := map[string]bool{rbac.RoleAdmin: true, rbac.RoleEditor: true, rbac.RoleViewer: false}
+	want := map[string]bool{rbactest.Admin: true, rbactest.Editor: true, rbactest.Viewer: false}
 	for name, has := range want {
 		if got := slices.Contains(authTestSystemRole(t, name).Permissions, rbac.ContentPublish); got != has {
 			t.Errorf("%s holds content.publish = %v, want %v", name, got, has)
@@ -221,7 +222,7 @@ func TestPublishSystemRoleMatrix(t *testing.T) {
 func TestPublishRoutesAuthorizerErrorIs500WithoutDetail(t *testing.T) {
 	for _, r := range publishRoutes {
 		t.Run(r.name, func(t *testing.T) {
-			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbac.RoleAdmin))
+			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbactest.Admin))
 			s.checker.err = errors.New("permission store down: password=hunter2")
 			before := s.repo.items[0]
 			response := s.call(r, publishEntryID)
@@ -237,7 +238,7 @@ func TestPublishRoutesAuthorizerErrorIs500WithoutDetail(t *testing.T) {
 func TestPublishRoutesRequireSession(t *testing.T) {
 	for _, r := range publishRoutes {
 		t.Run(r.name, func(t *testing.T) {
-			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbac.RoleAdmin))
+			s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbactest.Admin))
 			s.checker.calls = 0
 			before := s.repo.items[0]
 			response := s.do(http.MethodPost, r.path(publishEntryID), r.body(), nil,
@@ -267,7 +268,7 @@ func TestPublishRoutesCSRFAndOriginBeforeAuthorizer(t *testing.T) {
 			{"no Origin and no Referer", func(tok string) map[string]string { return map[string]string{"X-CSRF-Token": tok} }},
 		} {
 			t.Run(r.name+" "+tc.name, func(t *testing.T) {
-				s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbac.RoleAdmin))
+				s := newPublishSession(t, r.sources[0], authTestSystemRole(t, rbactest.Admin))
 				s.checker.calls = 0
 				before := s.repo.items[0]
 				headers := tc.headers(s.token)
@@ -284,7 +285,7 @@ func TestPublishRoutesIDAndNotFound(t *testing.T) {
 	for _, r := range publishRoutes {
 		for _, from := range publishStatuses {
 			t.Run(r.name+" "+string(from), func(t *testing.T) {
-				s := newPublishSession(t, from, authTestSystemRole(t, rbac.RoleAdmin))
+				s := newPublishSession(t, from, authTestSystemRole(t, rbactest.Admin))
 				requireErrorEnvelope(t, s.call(r, authzMalformedID), http.StatusBadRequest, "VALIDATION_ERROR")
 				requireErrorEnvelope(t, s.call(r, authzUnknownID), http.StatusNotFound, "NOT_FOUND")
 				// Soft-deleted: 404 also when the status is a wrong source.

@@ -2,12 +2,11 @@ package app
 
 import (
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"golang-core/backend/internal/modules/rbac"
 )
 
 // call sends the route as the logged-in user, using id in place of {id}.
@@ -23,9 +22,9 @@ func TestCategorySystemRoleMatrix(t *testing.T) {
 		role string
 		want [6]int
 	}{
-		{rbac.RoleAdmin, [6]int{200, 200, 200, 201, 200, 204}},
-		{rbac.RoleEditor, [6]int{200, 200, 200, 201, 200, 204}},
-		{rbac.RoleViewer, [6]int{200, 200, 200, f, f, f}},
+		{rbactest.Admin, [6]int{200, 200, 200, 201, 200, 204}},
+		{rbactest.Editor, [6]int{200, 200, 200, 201, 200, 204}},
+		{rbactest.Viewer, [6]int{200, 200, 200, f, f, f}},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			for i, r := range catRoutes {
@@ -46,7 +45,7 @@ func TestCategorySystemRoleMatrix(t *testing.T) {
 // TestCategoryViewerWritesLeaveDataAlone checks every write of a viewer, also
 // with bodies that would otherwise succeed, against a repository snapshot.
 func TestCategoryViewerWritesLeaveDataAlone(t *testing.T) {
-	s := newCatFixture(t, authTestSystemRole(t, rbac.RoleViewer))
+	s := newCatFixture(t, authTestSystemRole(t, rbactest.Viewer))
 	for _, r := range catRoutes {
 		if r.write() {
 			requireCatError(t, s.call(r, catChildID), http.StatusForbidden, "FORBIDDEN")

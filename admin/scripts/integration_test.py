@@ -144,8 +144,8 @@ class ReportingTests(unittest.TestCase):
             result = integration.run_phase(phase, ('roles.spec.ts',), {'test-id': {'file': 'roles.spec.ts'}})
             status = result['exit']
         if not missing_tool and not create_failure and runtime_failure != 'api-port':
-            self.assertLess(calls.index('Migration Up'), calls.index('Run RBAC bootstrap'))
-            self.assertLess(calls.index('Run RBAC bootstrap'), calls.index('Create run actor'))
+            self.assertLess(calls.index('Migration Up'), calls.index('Run permission sync'))
+            self.assertLess(calls.index('Run permission sync'), calls.index('Create run actor'))
         text = output.getvalue()
         for secret in (connection, user, 'private_password', 'private error'):
             self.assertNotIn(secret, text)

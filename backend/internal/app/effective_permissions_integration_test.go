@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"golang-core/backend/internal/modules/identity/identityhttp"
 	"golang-core/backend/internal/modules/rbac"
 	"golang-core/backend/internal/modules/rbac/rbachttp"
+
+	"github.com/gin-gonic/gin"
 )
 
 // Requires the dedicated loopback golang_core_test server/account/port and

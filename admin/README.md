@@ -357,8 +357,9 @@ Self-revoke requires actual HTTP 204 (`expectedStatus`); the captured identity g
 clears local authority synchronously and fences obsolete snapshots and late old revocations.
 Passwords and credentials remain in memory, never browser storage or evidence artifacts.
 
-The real harness synchronizes full RBAC with the existing bootstrap only after migrations
-and verified run-schema preflight, before API/writers. It preserves the original category
+The real harness runs `permission-sync` only after migrations
+and verified run-schema preflight, before API/writers, then inserts admin/editor/viewer as
+fixture system roles by SQL (same bundles as backend `rbactest`; not product roles). It preserves the original category
 actor/custom role with zero initial grants and uses separate run-owned admin, developer and
 sole-admin actors. It never provisions a database/role/server installation or bootstraps dev/prod.
 Real Chromium artifacts stay disabled; cleanup stops owned processes before schema removal.

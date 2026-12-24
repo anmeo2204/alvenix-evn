@@ -3,12 +3,14 @@ package postgres
 import (
 	"context"
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"strings"
 	"testing"
 
+	"golang-core/backend/internal/modules/rbac"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang-core/backend/internal/modules/rbac"
 )
 
 // These tests skip without IDENTITY_TEST_DATABASE_URL (see newSchemaPool) and
@@ -133,7 +135,7 @@ func TestIntegrationHasPermissionWithBootstrappedMatrixAndNoDefault(t *testing.T
 	svc := rbac.NewAuthorizationService(repo)
 	admin := insertUser(t, ctx, pool, "admin@example.com", true)
 	other := insertUser(t, ctx, pool, "other@example.com", true)
-	if err := rbac.NewService(repo).SyncAndGrantAdmin(ctx, "admin@example.com"); err != nil {
+	if err := rbactest.SyncAndGrantAdmin(ctx, pool, "admin@example.com"); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	for _, def := range rbac.Catalog() {

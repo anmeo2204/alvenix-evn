@@ -4,16 +4,18 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"golang-core/backend/internal/modules/rbac"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang-core/backend/internal/modules/rbac"
 )
 
 const (
@@ -220,7 +222,7 @@ func requireMatrix(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	if len(got) != 3 {
 		t.Fatalf("roles with permissions: %v", got)
 	}
-	for _, role := range rbac.SystemRoles() {
+	for _, role := range rbactest.Roles() {
 		var want []string
 		for _, p := range role.Permissions {
 			want = append(want, string(p))
@@ -493,209 +495,76 @@ func TestIntegrationMigrationUpDownUp(t *testing.T) {
 	}
 	requireCounts(t, ctx, pool, map[string]int{"roles": 0, "permissions": 0, "user_roles": 0, "role_permissions": 0})
 	// The recreated schema is usable.
-	if err := rbac.NewService(New(pool)).Sync(ctx); err != nil {
-		t.Fatalf("Sync after Down and Up: %v", err)
+	if _, err := rbac.NewService(New(pool)).SyncPermissions(ctx); err != nil {
+		t.Fatalf("SyncPermissions after Down and Up: %v", err)
 	}
 }
 
-func TestIntegrationSyncCreatesCatalogAndRolesWithoutAssigningUsers(t *testing.T) {
+func TestIntegrationSyncPermissionsAddsCatalogReportsOrphansAndTouchesNoRole(t *testing.T) {
 	ctx, pool := newDB(t)
-	insertUser(t, ctx, pool, "one@example.com", true)
-	insertUser(t, ctx, pool, "two@example.com", true)
-	insertUser(t, ctx, pool, "off@example.com", false)
+	custom := insertRole(t, ctx, pool, "Support", false)
+	legacy := insertPermission(t, ctx, pool, "legacy.read")
+	exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, custom, legacy)
 	service := rbac.NewService(New(pool))
-
-	if err := service.Sync(ctx); err != nil {
+	res, err := service.SyncPermissions(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 23 + 11 + 4, "user_roles": 0, "users": 3})
-	requireMatrix(t, ctx, pool)
-	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM roles WHERE is_system AND name IN ('admin', 'editor', 'viewer')`); n != "3" {
-		t.Fatalf("system roles = %s, want 3", n)
+	if len(res.Added) != len(rbac.Catalog()) || !slices.Equal(res.Orphaned, []string{"legacy.read"}) {
+		t.Fatalf("result = %+v", res)
 	}
-	names := collect(t, ctx, pool, `SELECT name FROM permissions`)
-	var want []string
-	for _, def := range rbac.Catalog() {
-		want = append(want, string(def.Name))
-	}
-	slices.Sort(want)
-	if !slices.Equal(names, want) {
-		t.Fatalf("permissions = %v, want %v", names, want)
-	}
-
 	first := snapshot(t, ctx, pool)
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
+	if again, err := service.SyncPermissions(ctx); err != nil || len(again.Added) != 0 {
+		t.Fatalf("second run = %+v, %v", again, err)
 	}
 	requireSnapshot(t, snapshot(t, ctx, pool), first)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 38, "user_roles": 0})
+	requireCounts(t, ctx, pool, map[string]int{"roles": 1, "role_permissions": 1, "user_roles": 0, "permissions": len(rbac.Catalog()) + 1})
 }
 
-func TestIntegrationSyncLeavesCustomDataAlone(t *testing.T) {
-	ctx, pool := newDB(t)
-	service := rbac.NewService(New(pool))
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	support := insertRole(t, ctx, pool, "Support", false)
-	reports := insertPermission(t, ctx, pool, "reports.view")
-	read := queryString(t, ctx, pool, `SELECT id::text FROM permissions WHERE name = 'content.read'`)
-	exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2), ($1, $3)`, support, reports, read)
-	// A non-catalog permission wrongly mapped to a system role is unmapped, but
-	// the permission row itself stays (D4).
-	exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) SELECT id, $1::uuid FROM roles WHERE name = 'admin'`, reports)
-	before := map[string]string{
-		"support role":     queryString(t, ctx, pool, `SELECT r::text FROM roles r WHERE id = $1`, support),
-		"support mappings": queryString(t, ctx, pool, `SELECT string_agg(rp::text, ',' ORDER BY rp::text) FROM role_permissions rp WHERE role_id = $1`, support),
-		"custom perm":      queryString(t, ctx, pool, `SELECT p::text FROM permissions p WHERE id = $1`, reports),
-	}
-
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	after := map[string]string{
-		"support role":     queryString(t, ctx, pool, `SELECT r::text FROM roles r WHERE id = $1`, support),
-		"support mappings": queryString(t, ctx, pool, `SELECT string_agg(rp::text, ',' ORDER BY rp::text) FROM role_permissions rp WHERE role_id = $1`, support),
-		"custom perm":      queryString(t, ctx, pool, `SELECT p::text FROM permissions p WHERE id = $1`, reports),
-	}
-	for k := range before {
-		if before[k] != after[k] {
-			t.Errorf("%s changed:\n before %q\n after  %q", k, before[k], after[k])
-		}
-	}
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 24, "roles": 4, "role_permissions": 38 + 2})
-	if got := rolePermissions(t, ctx, pool)["admin"]; slices.Contains(got, "reports.view") || len(got) != 23 {
-		t.Errorf("admin mappings = %v", got)
-	}
-}
-
-func TestIntegrationSyncHealsDriftInSystemRoles(t *testing.T) {
-	ctx, pool := newDB(t)
-	service := rbac.NewService(New(pool))
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	exec(t, ctx, pool, `DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE name = 'admin') AND permission_id = (SELECT id FROM permissions WHERE name = 'roles.manage')`)
-	exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p WHERE r.name = 'editor' AND p.name IN ('content.delete', 'roles.manage')`)
-	exec(t, ctx, pool, `DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE name = 'viewer')`)
-
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	requireMatrix(t, ctx, pool)
-	requireCounts(t, ctx, pool, map[string]int{"permissions": 23, "roles": 3, "role_permissions": 38})
-}
-
-func TestIntegrationSyncKeepsExistingSystemRoleNameAndTouchesRowOnlyOnChange(t *testing.T) {
-	ctx, pool := newDB(t)
-	service := rbac.NewService(New(pool))
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	exec(t, ctx, pool, `UPDATE roles SET name = 'Admin', description = 'edited by hand' WHERE name = 'admin'`)
-	updatedBefore := queryString(t, ctx, pool, `SELECT updated_at::text FROM roles WHERE lower(name) = 'admin'`)
-	untouched := queryString(t, ctx, pool, `SELECT r::text FROM roles r WHERE name = 'editor'`)
-
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if name := queryString(t, ctx, pool, `SELECT name FROM roles WHERE lower(name) = 'admin'`); name != "Admin" {
-		t.Errorf("system role name = %q, want it untouched", name)
-	}
-	if n := count(t, ctx, pool, "roles"); n != 3 {
-		t.Errorf("roles = %d, want 3", n)
-	}
-	if desc := queryString(t, ctx, pool, `SELECT description FROM roles WHERE lower(name) = 'admin'`); desc != rbac.SystemRoles()[0].Description {
-		t.Errorf("description = %q", desc)
-	}
-	if updatedAfter := queryString(t, ctx, pool, `SELECT updated_at::text FROM roles WHERE lower(name) = 'admin'`); updatedAfter == updatedBefore {
-		t.Error("updated_at did not move although the description changed")
-	}
-	if got := queryString(t, ctx, pool, `SELECT r::text FROM roles r WHERE name = 'editor'`); got != untouched {
-		t.Error("unchanged system role row was rewritten")
-	}
-	requireMatrix(t, ctx, pool)
-}
-
-func TestIntegrationReservedRoleNameFailsAndRollsBack(t *testing.T) {
-	for _, reserved := range []string{"admin", "ADMIN", "Editor", "viewer", "VIEWER"} {
-		t.Run(reserved, func(t *testing.T) {
-			ctx, pool := newDB(t)
-			custom := insertRole(t, ctx, pool, reserved, false)
-			perm := insertPermission(t, ctx, pool, "custom.permission")
-			exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, custom, perm)
-			before := snapshot(t, ctx, pool)
-
-			err := rbac.NewService(New(pool)).Sync(ctx)
-			if !errors.Is(err, rbac.ErrReservedRoleName) || !strings.Contains(err.Error(), strings.ToLower(reserved)) {
-				t.Fatalf("error = %v", err)
-			}
-			// Nothing of the sync survives, not even the roles processed before the conflict.
-			requireSnapshot(t, snapshot(t, ctx, pool), before)
-			requireCounts(t, ctx, pool, map[string]int{"permissions": 1, "roles": 1, "role_permissions": 1})
-
-			err = rbac.NewService(New(pool)).SyncAndGrantAdmin(ctx, "nobody@example.com")
-			if !errors.Is(err, rbac.ErrReservedRoleName) {
-				t.Fatalf("grant path error = %v", err)
-			}
-			requireSnapshot(t, snapshot(t, ctx, pool), before)
-		})
-	}
-}
-
-func TestIntegrationGrantAdminToTheNamedUserOnly(t *testing.T) {
+func TestIntegrationGrantDeveloperToTheNamedUserOnly(t *testing.T) {
 	ctx, pool := newDB(t)
 	you := insertUser(t, ctx, pool, "you@example.com", true)
 	other := insertUser(t, ctx, pool, "other@example.com", true)
-	insertUser(t, ctx, pool, "off@example.com", false)
 	service := rbac.NewService(New(pool))
-
-	if err := service.SyncAndGrantAdmin(ctx, "  You@Example.COM "); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := service.GrantDeveloper(ctx, "  You@Example.COM "); err != nil {
+			t.Fatal(err)
+		}
 	}
-	adminID := queryString(t, ctx, pool, `SELECT id::text FROM roles WHERE name = 'admin' AND is_system`)
+	dev := queryString(t, ctx, pool, `SELECT id::text FROM roles WHERE name = 'developer' AND is_system`)
 	rows := collect(t, ctx, pool, `SELECT user_id::text || '|' || role_id::text FROM user_roles`)
-	if want := []string{you + "|" + adminID}; !slices.Equal(rows, want) {
+	if want := []string{you + "|" + dev}; !slices.Equal(rows, want) {
 		t.Fatalf("user_roles = %v, want %v", rows, want)
 	}
-	requireMatrix(t, ctx, pool)
-
-	// Repeat is a no-op, and so is a plain Sync afterwards.
-	first := snapshot(t, ctx, pool)
-	if err := service.SyncAndGrantAdmin(ctx, "you@example.com"); err != nil {
-		t.Fatal(err)
-	}
-	requireSnapshot(t, snapshot(t, ctx, pool), first)
-	if err := service.Sync(ctx); err != nil {
-		t.Fatal(err)
-	}
-	requireSnapshot(t, snapshot(t, ctx, pool), first)
 	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM user_roles WHERE user_id = $1`, other); n != "0" {
 		t.Fatalf("other user has %s roles", n)
 	}
-	requireCounts(t, ctx, pool, map[string]int{"user_roles": 1, "roles": 3, "permissions": 23, "role_permissions": 38})
+	requireCounts(t, ctx, pool, map[string]int{"roles": 1, "role_permissions": 0})
 }
 
-func TestIntegrationUnknownOrInactiveAdminEmailCommitsNothing(t *testing.T) {
+func TestIntegrationGrantDeveloperFailuresCommitNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		email string
+		setup string
 		want  error
 	}{
-		"unknown email":     {"nobody@example.com", rbac.ErrUserNotFound},
-		"inactive user":     {"  OFF@example.com ", rbac.ErrUserInactive},
-		"blank email":       {"   ", rbac.ErrUserNotFound},
-		"similar lookalike": {"you@example.com.", rbac.ErrUserNotFound},
+		"unknown email":         {"nobody@example.com", "", rbac.ErrUserNotFound},
+		"inactive user":         {"  OFF@example.com ", "", rbac.ErrUserInactive},
+		"custom developer role": {"you@example.com", `INSERT INTO roles (name, is_system) VALUES ('Developer', false)`, rbac.ErrReservedRoleName},
+		"lookalike email":       {"you@example.com.", "", rbac.ErrUserNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, pool := newDB(t)
 			insertUser(t, ctx, pool, "you@example.com", true)
 			insertUser(t, ctx, pool, "off@example.com", false)
-
-			err := rbac.NewService(New(pool)).SyncAndGrantAdmin(ctx, tc.email)
-			if !errors.Is(err, tc.want) {
+			if tc.setup != "" {
+				exec(t, ctx, pool, tc.setup)
+			}
+			before := snapshot(t, ctx, pool)
+			if err := rbac.NewService(New(pool)).GrantDeveloper(ctx, tc.email); !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
-			requireCounts(t, ctx, pool, map[string]int{"permissions": 0, "roles": 0, "role_permissions": 0, "user_roles": 0})
+			requireSnapshot(t, snapshot(t, ctx, pool), before)
 		})
 	}
 }

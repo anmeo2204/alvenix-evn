@@ -1,15 +1,15 @@
 package app
 
 import (
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"net/http"
 	"testing"
 
 	"golang-core/backend/internal/modules/content"
-	"golang-core/backend/internal/modules/rbac"
 )
 
 func TestContentMediaRealMiddleware(t *testing.T) {
-	s := newPublishSession(t, content.StatusDraft, authTestSystemRole(t, rbac.RoleAdmin))
+	s := newPublishSession(t, content.StatusDraft, authTestSystemRole(t, rbactest.Admin))
 	path := "/api/v1/contents/bad/media"
 	headers := map[string]string{"Origin": authTestOrigin, "X-CSRF-Token": s.token, "Content-Type": "application/json"}
 	for _, method := range []string{http.MethodGet, http.MethodPut} {

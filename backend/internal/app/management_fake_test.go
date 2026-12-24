@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"slices"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func newMgmtDB() *mgmtDB {
 		roles: map[string]management.Role{}, users: map[string]bool{}, userRoles: map[string]map[string]bool{},
 		nextID: 100, clock: time.Date(2026, 11, 17, 8, 0, 0, 0, time.UTC),
 	}
-	for i, r := range rbac.SystemRoles() {
+	for i, r := range rbactest.Roles() {
 		names := make([]string, len(r.Permissions))
 		for j, p := range r.Permissions {
 			names[j] = string(p)
@@ -233,16 +234,6 @@ func (db *mgmtDB) ReplaceRolePermissions(_ context.Context, roleID string, names
 	return nil
 }
 
-func (db *mgmtDB) LockAdminRole(context.Context) (string, error) {
-	db.record("LockAdminRole")
-	for id, r := range db.roles {
-		if r.IsSystem && strings.EqualFold(r.Name, "admin") {
-			return id, nil
-		}
-	}
-	return "", nil
-}
-
 func (db *mgmtDB) LockUser(_ context.Context, id string) error {
 	db.record("LockUser")
 	if _, ok := db.users[id]; !ok {
@@ -281,24 +272,6 @@ func (db *mgmtDB) ReplaceUserRoles(_ context.Context, userID string, roleIDs []s
 	}
 	db.userRoles[userID] = m
 	return nil
-}
-
-func (db *mgmtDB) ActiveAdminCount(context.Context) (int, error) {
-	db.record("ActiveAdminCount")
-	// The admin role is the system role named admin, so a test may re-key it.
-	adminID := mgmtAdminRole
-	for id, r := range db.roles {
-		if r.IsSystem && strings.EqualFold(r.Name, "admin") {
-			adminID = id
-		}
-	}
-	n := 0
-	for user, roles := range db.userRoles {
-		if db.users[user] && roles[adminID] {
-			n++
-		}
-	}
-	return n, nil
 }
 
 // mgmtFailingRepo returns err from every transaction.

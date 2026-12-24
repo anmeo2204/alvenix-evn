@@ -9,7 +9,7 @@ export function RoleError({error, retry}: {error: unknown; retry?: () => void}) 
     if (!error) return null
     const base =
         error instanceof ApiError && error.status === 409
-            ? tr('conflict')
+            ? tr('conflict', {message: error.message})
             : error instanceof Error
               ? error.message
               : t('requestFailed')

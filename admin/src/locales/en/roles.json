@@ -36,7 +36,7 @@
     "removals": "Removals: {{list}}",
     "emptySet": "(empty set)",
     "none": "(none)",
-    "conflict": "Conflict: the role is assigned or the name already exists.",
+    "conflict": "Conflict: {{message}}",
     "forbiddenHint": "Permission denied. Your draft is retained. Held, system and developer roles cannot have their permissions changed.",
     "resource": "Resource",
     "other": "Other",

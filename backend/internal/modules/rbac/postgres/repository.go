@@ -87,23 +87,6 @@ func (t *txOps) EnsureSystemRole(ctx context.Context, name, description string) 
 	return id, nil
 }
 
-func (t *txOps) SetRolePermissions(ctx context.Context, roleID string, names []rbac.Permission) error {
-	list := make([]string, len(names))
-	for i, n := range names {
-		list[i] = string(n)
-	}
-	if _, err := t.tx.Exec(ctx,
-		`INSERT INTO role_permissions (role_id, permission_id)
-		 SELECT $1::uuid, p.id FROM permissions p WHERE p.name = ANY($2::text[])
-		 ON CONFLICT DO NOTHING`, roleID, list); err != nil {
-		return err
-	}
-	_, err := t.tx.Exec(ctx,
-		`DELETE FROM role_permissions rp USING permissions p
-		 WHERE rp.role_id = $1::uuid AND rp.permission_id = p.id AND NOT (p.name = ANY($2::text[]))`, roleID, list)
-	return err
-}
-
 func (t *txOps) ActiveUserID(ctx context.Context, email string) (string, error) {
 	var id string
 	var active bool

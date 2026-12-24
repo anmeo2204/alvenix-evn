@@ -36,7 +36,7 @@
     "removals": "Bỏ: {{list}}",
     "emptySet": "(tập rỗng)",
     "none": "(không có)",
-    "conflict": "Xung đột: vai trò đang được gán hoặc tên đã tồn tại.",
+    "conflict": "Xung đột: {{message}}",
     "forbiddenHint": "Không đủ quyền. Bản nháp của bạn được giữ lại. Vai trò bạn đang giữ, vai trò hệ thống và developer không thể đổi quyền.",
     "resource": "Tài nguyên",
     "other": "Khác",

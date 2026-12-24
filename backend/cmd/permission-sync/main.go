@@ -1,6 +1,8 @@
 // Command permission-sync registers the permissions that every module declares
 // (rbac.Catalog) in the permissions table, and can regenerate the admin's
-// permissions.ts from the same catalog. It never touches roles or user_roles.
+// permissions.ts from the same catalog. It never edits role mappings; with
+// -grant-developer it also gives one active user the developer role (how a
+// deployment gets its first privileged account).
 // It is run deliberately by a developer; the API never runs it.
 package main
 
@@ -23,9 +25,10 @@ import (
 	"golang-core/backend/internal/platform/database"
 )
 
-const usage = "Usage: permission-sync [-ts <path to admin permissions.ts>]\n" +
+const usage = "Usage: permission-sync [-ts <path to admin permissions.ts>] [-grant-developer <email>]\n" +
 	"  registers every module's permissions in the database (adds missing, never deletes)\n" +
-	"  -ts rewrites the generated block of that file from the same catalog\n"
+	"  -ts rewrites the generated block of that file from the same catalog\n" +
+	"  -grant-developer assigns the developer role to that active user (same transaction rules as before: all or nothing)\n"
 
 const (
 	tsBegin = "// <generated:permissions>"
@@ -47,22 +50,31 @@ func renderTS(src string, defs []rbac.PermissionDef) (string, error) {
 	return src[:i] + b.String() + src[j:], nil
 }
 
-func parseArgs(args []string, stderr io.Writer) (tsPath string, ok bool) {
+type options struct{ tsPath, developerEmail string }
+
+func parseArgs(args []string, stderr io.Writer) (options, bool) {
 	flags := flag.NewFlagSet("permission-sync", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	ts := flags.String("ts", "", "Path of the admin permissions.ts to regenerate")
+	dev := flags.String("grant-developer", "", "Email of the active user who receives the developer role")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		flags.Usage()
-		return "", false
+		return options{}, false
 	}
-	return *ts, true
+	given := false
+	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "grant-developer" })
+	if given && strings.TrimSpace(*dev) == "" {
+		flags.Usage()
+		return options{}, false
+	}
+	return options{tsPath: *ts, developerEmail: *dev}, true
 }
 
 func main() { os.Exit(run()) }
 
 func run() int {
-	tsPath, ok := parseArgs(os.Args[1:], os.Stderr)
+	opts, ok := parseArgs(os.Args[1:], os.Stderr)
 	if !ok {
 		return 1
 	}
@@ -81,7 +93,8 @@ func run() int {
 	defer pool.Close()
 	opCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	res, err := rbac.NewService(rbacpg.New(pool)).SyncPermissions(opCtx)
+	service := rbac.NewService(rbacpg.New(pool))
+	res, err := service.SyncPermissions(opCtx)
 	if err != nil {
 		slog.Error("permission sync failed; nothing was committed")
 		return 1
@@ -90,6 +103,25 @@ func run() int {
 	if len(res.Orphaned) > 0 {
 		fmt.Printf("in database but declared by no module (kept): %s\n", strings.Join(res.Orphaned, ", "))
 	}
+	if opts.developerEmail != "" {
+		switch err := service.GrantDeveloper(opCtx, opts.developerEmail); {
+		case err == nil:
+			fmt.Println("developer role granted to the given user")
+		case errors.Is(err, rbac.ErrUserNotFound):
+			slog.Error("no user has the given email; the role was not granted")
+			return 1
+		case errors.Is(err, rbac.ErrUserInactive):
+			slog.Error("the user with the given email is inactive; the role was not granted")
+			return 1
+		case errors.Is(err, rbac.ErrReservedRoleName):
+			slog.Error("a non-system role is named developer; the role was not granted")
+			return 1
+		default:
+			slog.Error("granting the developer role failed; nothing was committed")
+			return 1
+		}
+	}
+	tsPath := opts.tsPath
 	if tsPath == "" {
 		return 0
 	}

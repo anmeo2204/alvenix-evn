@@ -4,7 +4,7 @@ Phân quyền động trên PostgreSQL. Quyền hiệu lực của một user l�
 
 Không có: permission gán thẳng cho user, deny, phân cấp role, tenant, cache. `admin` không đặc cách: quyền chỉ đến từ mapping role → permission. Ngoại lệ duy nhất là role `developer` (không phân biệt hoa thường): user giữ role này được mọi permission trong catalog mà không cần dòng `role_permissions`. API không tạo hay đổi tên role thành `developer`.
 
-Mọi câu trong tài liệu này đã đối chiếu với code: `backend/internal/modules/rbac/` (catalog, bootstrap, `HasPermission`), `rbac/management/` (quy tắc quản lý), `rbac/postgres/` (SQL), `rbac/rbachttp/` (middleware và route), `cmd/rbac-bootstrap/`, `migrations/20261117100100_rbac.sql`.
+Mọi câu trong tài liệu này đã đối chiếu với code: `backend/internal/modules/rbac/` (catalog, `HasPermission`), `rbac/management/` (quy tắc quản lý), `rbac/postgres/` (SQL), `rbac/rbachttp/` (middleware và route), `cmd/permission-sync/`, `migrations/20261117100100_rbac.sql`.
 
 ## Mô hình dữ liệu
 
@@ -53,71 +53,39 @@ Permission ngoài catalog không bao giờ được cấp: `HasPermission` trả
 
 ## System role và custom role
 
-Ba system role (`is_system = true`) có mapping cố định trong code (`rbac.SystemRoles()`), do `rbac-bootstrap` ghi:
+Role built-in duy nhất là `developer` (`is_system = true`), không có dòng `role_permissions` và giữ mọi permission trong catalog theo tên role. Không còn system role `admin`, `editor`, `viewer`; mọi role khác là custom role. `RoleSeeder` (`go run ./cmd/db-seed`) tạo `developer` và từ chối role cùng tên sai contract. `UserSeeder` gán role cho `admin@alvenix.vn` chỉ khi chính lượt đó tạo tài khoản. Trên production, `go run ./cmd/permission-sync -grant-developer <email>` tạo `developer` nếu chưa có và gán cho user active đó, xem mục Đăng ký permission. Kiểm tra quyền (`UserHasPermission`) trả true khi user có role tên `developer`, trước khi xét mapping. Seeder không chạy trong `goose up`.
 
-| Permission | `admin` | `editor` | `viewer` |
-| --- | --- | --- | --- |
-| `content.read` | có | có | có |
-| `content.create` | có | có | không |
-| `content.update` | có | có | không |
-| `content.delete` | có | không | không |
-| `content.publish` | có | có | không |
-| `roles.read` | có | không | không |
-| `roles.manage` | có | không | không |
-| `users.roles.read` | có | không | không |
-| `users.roles.manage` | có | không | không |
-| `users.read` | có | không | không |
-| `users.manage` | có | không | không |
-| `users.credentials.manage` | có | không | không |
-| `categories.read` | có | có | có |
-| `categories.manage` | có | có | không |
-| `tags.read` | có | có | có |
-| `tags.manage` | có | có | không |
-| `media.read` | có | có | có |
-| `media.upload` | có | có | không |
-| `media.update` | có | có | không |
-| `media.delete` | có | không | không |
-| `media.restore` | có | không | không |
-| `media.publish` | có | không | không |
-| `media.manage` | có | không | không |
+Chỉ `developer` giữ được bốn protected management permissions: `roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`. Developer có toàn catalog nhưng không bypass business restrictions. Custom role có thể nhận `users.read`, không nhận bốn quyền ghi này. Tài khoản và role developer không quản lý được qua API, nên hệ thống không tự khóa mình ra ngoài.
 
-System `admin` giữ bốn protected management permissions: `roles.manage`, `users.roles.manage`, `users.manage`, `users.credentials.manage`. Developer có toàn catalog nhưng không bypass business restrictions. Custom role có thể nhận `users.read`, không nhận bốn quyền ghi này.
-
-`developer` không nằm trong ma trận trên và không do bootstrap tạo. `RoleSeeder` (`go run ./cmd/db-seed`) tạo role này với `is_system = true` và không gán permission; nó không gán role cho user nào và từ chối role cùng tên sai contract. `UserSeeder` gán role cho `admin@alvenix.vn` chỉ khi chính lượt đó tạo tài khoản. Kiểm tra quyền (`UserHasPermission`) trả true khi user có role tên `developer`, trước khi xét mapping. Seeder không chạy trong `goose up`.
-
-System role bất biến qua API: PATCH (kể cả chỉ đổi `description`), DELETE và PUT permissions trả 403. Không tạo hay đổi tên role thành `admin`, `editor`, `viewer` (không phân biệt hoa thường, sau khi trim): 409. Mapping của system role chỉ do bootstrap sửa.
+System role bất biến qua API: PATCH (kể cả chỉ đổi `description`), DELETE và PUT permissions trả 403. Không tạo hay đổi tên role thành `developer` (không phân biệt hoa thường, sau khi trim): 409.
 
 Custom role (`is_system = false`) do `roles.manage` tạo, đổi tên, đổi mô tả, xóa và gán permission. Quy tắc:
 
 - Custom role không nhận được `roles.manage`, `users.roles.manage`, `users.manage` hoặc `users.credentials.manage`. PUT permissions chứa một trong bốn trả 400 `VALIDATION_ERROR` với `{"field":"permissions","code":"oneof"}`. POST và PATCH bỏ qua field `permissions`.
 - Actor không sửa được permission của role mình đang giữ: 403.
 - Role còn user được gán không xóa được: 409.
-- Gán role `admin` cho user khác đòi actor có cả `roles.manage` lẫn `users.roles.manage`. Developer cũng có hai quyền này qua all-catalog semantics, nhưng không bypass developer target protection.
-- Gán role khác (system hay custom, không phải `admin` hay protected `developer`) chỉ đòi `users.roles.manage`. Code không so quyền của role được gán với quyền của actor.
+- Gán role (không phải protected `developer`) chỉ đòi `users.roles.manage`. Code không so quyền của role được gán với quyền của actor.
 - Actor không đổi role của chính mình (kể cả yêu cầu không đổi gì): 403.
-- Phải còn ít nhất một user **active** giữ system role `admin`: vi phạm trả 409.
 
-## Bootstrap admin
+## Đăng ký permission và cấp developer đầu tiên
 
-Migration chỉ tạo schema. Catalog và ba system role vào database bằng CLI, chạy có chủ đích sau migration. API không tự bootstrap và không có endpoint bootstrap. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
+Migration chỉ tạo schema. Permission của mọi module khai báo trong code (`rbac.Catalog()`) vào bảng `permissions` bằng CLI, chạy có chủ đích sau migration. API không tự chạy và không có endpoint tương ứng. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
 
 ```sh
-# Đồng bộ catalog và system role; không user nào được gán role.
-go run ./cmd/rbac-bootstrap
-# Đồng bộ rồi cấp admin cho đúng một user đã có và đang active.
-go run ./cmd/rbac-bootstrap -admin-email you@example.com
+# Đăng ký permission còn thiếu; không đổi role hay phép gán nào.
+go run ./cmd/permission-sync
+# Lần deploy đầu: tạo user bằng create-user, rồi cấp developer cho user active đó.
+go run ./cmd/permission-sync -grant-developer you@example.com
+# Tạo lại khối catalog của admin.
+go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts
 ```
 
-`--admin-email` và `-admin-email=<email>` cũng được nhận. Giá trị rỗng, chỉ có khoảng trắng, đối số thừa hoặc flag lạ in usage và trả mã 1.
+- Chỉ thêm permission còn thiếu, không bao giờ xóa. Permission trong database nhưng ngoài catalog (orphan) được in ra. Không sửa `role_permissions` hay `user_roles` (trừ `-grant-developer`).
+- `-ts <path>` ghi lại khối sinh sẵn trong `admin/src/features/identity/permissions.ts` từ cùng catalog.
+- `-grant-developer <email>` đảm bảo system role `developer` tồn tại rồi gán cho user active đó, trong một transaction. Email không thuộc user nào, user inactive, hoặc đã có role không phải system tên `developer`: lỗi, không commit gì. Giá trị rỗng, đối số thừa hoặc flag lạ in usage và trả mã 1. Email được chuẩn hóa bằng `identity.NormalizeEmail` (trim, lowercase), cùng hàm với `create-user` và login.
+- Đây là cách production có tài khoản đặc quyền đầu tiên: `db-seed` chỉ chạy với `APP_ENV` development/test trên loopback.
 
-- Email được chuẩn hóa bằng `identity.NormalizeEmail` (trim, lowercase), cùng hàm với `create-user` và login.
-- Đồng bộ và cấp admin chạy trong một transaction. Email không thuộc user nào hoặc user inactive: lỗi, mã 1, rollback cả phần đồng bộ.
-- Idempotent: tạo permission và role thiếu, đưa mapping của ba system role về đúng ma trận (thêm thiếu, bỏ thừa, cả khi bị sửa tay). Cấp `admin` cho user đã có `admin` là no-op.
-- Không đụng custom role, mapping của chúng, hay phép gán của chúng. Không xóa permission ngoài catalog.
-- Đã có role không phải system mang tên `admin`, `editor` hoặc `viewer` (không phân biệt hoa thường): CLI báo lỗi, rollback, không sửa role đó.
-- Không có `-admin-email` thì `user_roles` không bị đọc hay ghi.
-
-Sau khi deploy, user chưa có role nhận 403 trên mọi route Content và quản lý. Không có gì tự cấp quyền. Chạy lệnh có `-admin-email` một lần để có admin đầu tiên. Từ đó admin gán role cho user khác qua API.
+Sau khi deploy, user chưa có role nhận 403 trên mọi route Content và quản lý. Không có gì tự cấp quyền. Từ tài khoản developer, tạo custom role và gán cho user khác qua API.
 
 ## Middleware phân quyền
 
@@ -192,18 +160,18 @@ Envelope lỗi chung (`error.code`, `error.message`, `error.details?`, `request_
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | JSON sai, field thiếu hoặc `null`, sai kiểu, rỗng sau trim (`min`), quá dài (`max`), NUL (`format`), phần tử trùng (`unique`), permission ngoài catalog hoặc bị cấm (`oneof`), role id không tồn tại (`exists`), `:id` sai UUID (`id`/`uuid`), body quá 1 MiB |
 | 401 | `UNAUTHORIZED` | Không có session hợp lệ |
-| 403 | `FORBIDDEN` | Thiếu permission; CSRF hoặc Origin sai; ghi lên system role; tự đổi role của mình; sửa permission của role mình giữ; gán `admin` khi thiếu một trong hai quyền quản trị |
+| 403 | `FORBIDDEN` | Thiếu permission; CSRF hoặc Origin sai; ghi lên system role; tự đổi role của mình; sửa permission của role mình giữ |
 | 404 | `NOT_FOUND` | Role hoặc user hợp lệ về dạng nhưng không tồn tại |
-| 409 | `CONFLICT` | Tên role trùng hoặc trùng tên system role; xóa role còn user; vi phạm last-admin |
+| 409 | `CONFLICT` | Tên role trùng hoặc là `developer`; xóa role còn user |
 | 500 | `INTERNAL_ERROR` | Lỗi database hay lỗi không nhận diện. Thông báo chung, không chi tiết |
 
 ### Thứ tự kiểm tra
 
 `RequirePermission` (401, 403) → `:id` sai UUID (400, trước khi đọc body) → đọc body và validate không cần database (400) → trong một transaction: không tìm thấy (404) → quy tắc 403 → lỗi phụ thuộc dữ liệu (400 `exists`) hoặc 409. User thiếu quyền luôn nhận 403, kể cả với id sai. Lỗi body 400 đứng trước 403 và 404 theo dữ liệu.
 
-Mọi management writer (User và RBAC) dùng chung protocol: system `admin` role `FOR UPDATE` trước; actor/target user rows `FOR UPDATE` theo UUID; các role còn lại theo UUID; sessions sau cùng. Revalidate active actor, exact principal session/expiry với thời gian hiện hành sau khi chờ, quyền live và developer protection trong transaction. Status và assignment cùng kiểm tra post-write active system admin count; mất admin cuối trả 409 và rollback. Developer role không thay thế admin. Thiếu serialization row trả 409, không bootstrap ngầm. Self-role change bị từ chối kể cả no-op. Chi tiết và concurrency test hand-off ở [User administration](user-administration.md).
+Mọi management writer (User và RBAC) dùng chung protocol (`managementpg.Lock`): `pg_advisory_xact_lock` với key cố định trước; actor/target user rows `FOR UPDATE` theo UUID; các role còn lại theo UUID; sessions sau cùng. Không cần dòng seed nào. Revalidate active actor, exact principal session/expiry với thời gian hiện hành sau khi chờ, quyền live và developer protection trong transaction. Self-role change bị từ chối kể cả no-op. Chi tiết và concurrency test hand-off ở [User administration](user-administration.md).
 
-`PUT /roles/:id/permissions` mà database thiếu dòng `permissions` cho một permission trong catalog (chưa chạy bootstrap) làm transaction thất bại với 500. Management không tạo permission.
+`PUT /roles/:id/permissions` mà database thiếu dòng `permissions` cho một permission trong catalog (chưa chạy permission-sync) làm transaction thất bại với 500. Management không tạo permission.
 
 ## Migration
 
@@ -213,34 +181,34 @@ Từ `backend/`, theo [README](../README.md) (mục Goose CLI và SQL migrations
 goose -env=none status
 goose -env=none up
 goose -env=none status
-go run ./cmd/rbac-bootstrap -admin-email you@example.com
+go run ./cmd/permission-sync -grant-developer you@example.com
 ```
 
-Thứ tự khi nâng cấp một môi trường: `up`, rồi bootstrap. API không tự chạy migration hay bootstrap.
+Thứ tự khi nâng cấp một môi trường: `up`, rồi `permission-sync`. API không tự chạy migration hay permission-sync.
 
-**Bootstrap là bước bắt buộc**, theo đúng thứ tự migration Up rồi explicit `go run ./cmd/rbac-bootstrap`, sau deploy thay catalog hoặc ma trận. A03.1 thêm `users.read`, `users.manage`, `users.credentials.manage` (catalog tổng 23); admin nhận cả ba, editor/viewer không. API code catalog trả tên mới trước bootstrap nhưng mapping chưa đổi; existing admin session nhận quyền mới ở `/auth/me` kế tiếp **sau** bootstrap. Bootstrap/seed là coordinated maintenance với management writers quiesced, giữ thứ tự admin-first. API không tự migrate/bootstrap. Không chạy bootstrap dev/prod nếu chưa có authorization; feature developer chỉ viết test schema fixtures, chưa thực thi database tests.
+**`permission-sync` là bước bắt buộc** sau mỗi deploy làm đổi catalog, theo đúng thứ tự migration Up rồi explicit `go run ./cmd/permission-sync`. API code catalog trả tên mới trước khi sync nhưng `PUT /roles/:id/permissions` với permission đó trả 500 cho tới khi sync xong. Lệnh không sửa mapping role: role tùy chỉnh muốn dùng permission mới phải được gán qua API. Không chạy trên dev/prod nếu chưa có authorization.
 
 Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permission và phép gán. Không chạy Down trên database dev hay database có dữ liệu. Down chỉ chạy trong test integration, và chỉ trong schema ngẫu nhiên do chính test tạo bên trong `golang_core_test`, rồi test drop schema đó. Các package làm việc này: Content (`content/postgres`), RBAC (`rbac/postgres`) và Taxonomy (`taxonomy/postgres`). Test identity, test E2E ở `internal/app` và smoke chỉ chạy Up.
 
 ## Thêm permission cho module mới
 
 1. Thêm hằng `Permission` và dòng mô tả vào `catalog` trong `internal/modules/rbac/permissions.go`. Tên dạng `resource.action`, tối đa 150 ký tự.
-2. Quyết định system role nào nhận permission đó và sửa `systemRoles`. Đừng đưa permission quản trị vào `editor` hay `viewer`.
-3. Cập nhật test ghim catalog và ma trận (`permissions_test.go` ghim đúng 23 permission và từng ô của ma trận) và `TestManagementListPermissions`.
+2. `developer` tự có permission mới theo tên role; không có ma trận system role để sửa. Gán cho custom role qua API.
+3. Cập nhật test ghim catalog (`permissions_test.go` ghim đúng 23 permission) và `TestManagementListPermissions`.
 4. Gắn `rbachttp.RequirePermission(authz, rbac.<Quyền>)` cho từng route lúc `Register`. Thứ tự: đọc `Auth()` → `RequirePermission`; ghi `Auth()` → `CSRF()` → `RequirePermission`. Module nhận `authz` qua constructor như `contenthttp.New`.
-5. Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng permission và đưa mapping system role về ma trận mới. Trước bước này `GET /permissions` đã liệt kê permission mới (đọc từ code) nhưng `PUT /roles/:id/permissions` có permission đó trả 500, và system role chưa có nó.
+5. Sau khi deploy, chạy `go run ./cmd/permission-sync` để tạo dòng permission. Trước bước này `GET /permissions` đã liệt kê permission mới (đọc từ code) nhưng `PUT /roles/:id/permissions` có permission đó trả 500.
 6. Thêm test: route đòi đúng permission, user thiếu quyền nhận 403 và dữ liệu không đổi, không session 401, CSRF/Origin sai 403 trước khi hỏi quyền (mẫu: `internal/app/content_authz_test.go`).
 
 ## Test
 
 Không cần database (`unset IDENTITY_TEST_DATABASE_URL && go test ./...` từ `backend/`), dùng repository và checker viết tay cùng `httptest`:
 
-- `internal/modules/rbac`: catalog, ma trận, `HasPermission`, service bootstrap trên repository giả (chuẩn hóa email, rollback, idempotent, role tên trùng, không đụng custom role).
+- `internal/modules/rbac`: catalog, `HasPermission`, service đăng ký permission và cấp developer trên repository giả (chuẩn hóa email, rollback, idempotent, role tên trùng, không đụng custom role). Fixture role admin/editor/viewer cho test nằm ở `internal/modules/rbac/rbactest`, không phải role của sản phẩm.
 - `internal/modules/rbac/management`: quy tắc quản lý trên repository giả.
 - `internal/modules/rbac/rbachttp`: `RequirePermission` (401, 403, fail closed không lộ chi tiết, panic khi dựng route, thứ tự middleware).
 - `internal/app/management_authz_test.go` và `management_security_test.go`: router thật (`NewRouter`) với `Auth()`/`CSRF()` thật của Identity, `AuthorizationService` thật, service quản lý thật, repository trong memory. Phủ contract (body, role object bảy field, sắp xếp, status), leo thang quyền, thứ tự Auth/CSRF/Origin/quyền, route không tồn tại, fail closed và không rò rỉ trong response lẫn log.
-- `internal/app/content_authz_test.go`, `content_auth_csrf_test.go`, `content_publish_authz_test.go`: Content với quyền, gồm sáu route chuyển trạng thái đòi `content.publish` (admin và editor được; viewer, user không role và custom role chỉ có `content.update` nhận 403; lỗi authorizer trả 500).
-- `cmd/rbac-bootstrap`: parse flag.
+- `internal/app/content_authz_test.go`, `content_auth_csrf_test.go`, `content_publish_authz_test.go`: Content với quyền, gồm sáu route chuyển trạng thái đòi `content.publish` (bundle `admin` và `editor` của `rbactest` được; `viewer`, user không role và custom role chỉ có `content.update` nhận 403; lỗi authorizer trả 500).
+- `cmd/permission-sync`: parse flag, render khối `permissions.ts`.
 - `cmd/db-seed`: parse `-class` (`DatabaseSeeder`, `UserSeeder`, `RoleSeeder`).
 
 Cần database: test tự skip khi thiếu `IDENTITY_TEST_DATABASE_URL`. Biến này trỏ tới database local riêng tên `golang_core_test`, nhập bằng prompt ẩn như README. Role test cần quyền CREATE schema. Mỗi test tạo schema ngẫu nhiên, chạy Up và drop đúng schema đó. Không tự tạo database.
@@ -250,22 +218,22 @@ cd backend
 go test -count=1 -race -v ./internal/modules/rbac/postgres
 ```
 
-- `repository_integration_test.go`: cấu trúc schema, `gen_random_uuid()`, unique `lower(name)`, FK cascade, Down rồi Up, bootstrap (đồng bộ, idempotent, tự chữa drift, custom role, tên reserved, cấp admin, email không tồn tại hay inactive).
+- `repository_integration_test.go`: cấu trúc schema, `gen_random_uuid()`, unique `lower(name)`, FK cascade, Down rồi Up, đăng ký permission (idempotent, không xóa, không đụng mapping) và `-grant-developer` (email không tồn tại hay inactive, role tên `developer` không phải system).
 - `authorization_integration_test.go`: hợp qua nhiều role, không đặc cách tên `admin`, role `developer` được mọi permission trong catalog dù không có mapping, permission ngoài catalog, đổi quyền có hiệu lực ngay, lỗi database là lỗi chứ không phải `false`.
-- `management_integration_test.go`: tạo, sửa, xóa role, system role bất biến, thay permission atomic, last-admin tuần tự và đồng thời (hai admin gỡ role của nhau, gán so với xóa cùng một role), role mình giữ, gán `admin`.
-- `python3 scripts/smoke.py` (cần `goose`, `psql`, cùng biến trên): build cả năm binary, chạy `rbac-bootstrap -admin-email`, kiểm tra GET `/roles` trả 200 với user đó và 401 khi chưa đăng nhập, rồi chạy hành trình Taxonomy ([Taxonomy](taxonomy.md)).
+- `management_integration_test.go`: tạo, sửa, xóa role, system role bất biến, thay permission atomic, ghi đồng thời (gán so với xóa cùng một role), role mình giữ.
+- `python3 scripts/smoke.py` (cần `goose`, `psql`, cùng biến trên): build các binary, chạy `permission-sync -grant-developer` cho user smoke, kiểm tra GET `/roles` trả 200 với đúng một role `developer` và 401 khi chưa đăng nhập, rồi chạy hành trình Taxonomy ([Taxonomy](taxonomy.md)).
 
 Mô tả CI và smoke nằm ở [README](../README.md), mục CI và smoke test PostgreSQL.
 
 ## Giới hạn bảo mật
 
-- Các ràng buộc RBAC chỉ được thực thi qua API quản lý và CLI bootstrap. Database không có trigger hay constraint cho: system role bất biến, custom role không giữ bốn protected management permissions, last-admin, không tự đổi role. Ghi trực tiếp vào database bằng SQL (hoặc công cụ khác ngoài API và CLI) có thể vượt qua tất cả.
+- Các ràng buộc RBAC chỉ được thực thi qua API quản lý và CLI. Database không có trigger hay constraint cho: system role bất biến, custom role không giữ bốn protected management permissions, không tự đổi role. Ghi trực tiếp vào database bằng SQL (hoặc công cụ khác ngoài API và CLI) có thể vượt qua tất cả.
 - Không cache. Mỗi request đọc bảng thật, nên quyền thu hồi có hiệu lực ngay, nhưng mỗi route có một query kiểm quyền.
 - Không có permission gán thẳng cho user, không deny, không phân cấp role, không tenant. Quyền là hợp của mọi role.
-- Gán role không phải `admin` chỉ đòi `users.roles.manage`; không so quyền của role đó với quyền của actor. Giữ `users.roles.manage` đồng nghĩa với cấp được custom role đã tồn tại, ngoại trừ protected `developer`.
+- Gán role chỉ đòi `users.roles.manage`; không so quyền của role đó với quyền của actor. Giữ `users.roles.manage` đồng nghĩa với cấp được custom role đã tồn tại, ngoại trừ protected `developer`.
 - Rate limit login nằm trong memory của một instance, reset khi restart, và qua proxy hiện tại mọi client chung quota IP của proxy ([Identity](identity.md)). Không phải cơ chế chống brute force cho nhiều instance.
-- Last-admin đếm user **active** giữ system `admin` sau status/assignment writes trong cùng shared lock transaction. Raw SQL ngoài protocol và bootstrap/seed không quiesce có thể phá invariant; đây là maintenance/operator responsibility.
-- HTTP test dùng repository giả, còn test database của RBAC gọi service quản lý trực tiếp, không qua HTTP. Đi qua HTTP trên database thật có hai chỗ: smoke (`scripts/smoke.py`: GET `/roles`, GET `/permissions` và hành trình Taxonomy) và E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go`, nơi admin gán role cho editor, viewer và hai role tùy chỉnh qua `PUT /users/:id/roles` và `/roles` thật rồi kiểm tra quyền trên các route Taxonomy.
+- Không còn quy tắc "admin cuối cùng": chỉ `developer` giữ được quyền quản lý và tài khoản developer không đổi được qua API. Raw SQL ngoài protocol và seed/permission-sync không quiesce có thể phá invariant; đây là maintenance/operator responsibility.
+- HTTP test dùng repository giả, còn test database của RBAC gọi service quản lý trực tiếp, không qua HTTP. Đi qua HTTP trên database thật có hai chỗ: smoke (`scripts/smoke.py`: GET `/roles`, GET `/permissions` và hành trình Taxonomy) và E2E nghiệm thu `internal/app/taxonomy_e2e_integration_test.go`, nơi test gán role fixture editor, viewer và hai role tùy chỉnh qua `PUT /users/:id/roles` và `/roles` thật rồi kiểm tra quyền trên các route Taxonomy.
 
 ## Effective permissions trên `/me`
 

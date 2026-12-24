@@ -33,8 +33,13 @@ const failure = (status: number) =>
     new Response(
         JSON.stringify({
             error: {
-                code: status === 403 ? 'FORBIDDEN' : 'VALIDATION_ERROR',
-                message: status === 403 ? 'Forbidden' : 'Backend failure',
+                code: status === 403 ? 'FORBIDDEN' : status === 409 ? 'CONFLICT' : 'VALIDATION_ERROR',
+                message:
+                    status === 403
+                        ? 'Forbidden'
+                        : status === 409
+                          ? 'Role is still assigned to users'
+                          : 'Backend failure',
                 details: [{field: 'name', code: 'exists'}],
             },
         }),
@@ -243,6 +248,16 @@ it('retains unknown-held403 selection through revalidation and closes stale conf
     expect((editor().getByLabelText('content.read') as HTMLInputElement).checked).toBe(true)
     expect(state.writes).toHaveLength(1)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+it('shows the server reason of a 409 conflict', async () => {
+    const {state} = setup()
+    await ready()
+    state.status = 409
+    fireEvent.click(editor().getByText('Delete role'))
+    await confirm()
+    expect((await screen.findByRole('alert')).textContent).toContain(
+        'Conflict: Role is still assigned to users',
+    )
 })
 it('lays permissions out as a resource-by-action matrix with row and column select-all', async () => {
     setup()

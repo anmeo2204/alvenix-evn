@@ -4,7 +4,7 @@ Backend Go + Gin tại `backend/`, module `golang-core/backend`.
 Dùng Go theo `backend/go.mod`. API dùng pgx/v5 **v5.12.0** và pgxpool.
 `admin/` là shell giao diện Vite + React, đăng nhập vào API này bằng cookie session qua proxy của Vite.
 
-Fork repo làm starter: [docs/starter.md](docs/starter.md). Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md). Phân quyền RBAC (mô hình, API, bootstrap, giới hạn): [docs/rbac.md](docs/rbac.md).
+Fork repo làm starter: [docs/starter.md](docs/starter.md). Tài liệu theo chủ đề, gồm trạng thái trước khi xây module: [docs/](docs/README.md). Phân quyền RBAC (mô hình, API, permission-sync, giới hạn): [docs/rbac.md](docs/rbac.md).
 File này là sổ tay lệnh của API: database, cấu hình, migration, chạy server và kiểm tra.
 
 ## Chạy dev
@@ -169,7 +169,7 @@ không tạo hay drop database. Các package làm việc này: Content
 ## Checklist deploy
 
 Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở mọi bước. Chạy
-`goose up` và bootstrap trên production cần được phê duyệt trước.
+`goose up` và `permission-sync` trên production cần được phê duyệt trước.
 
 1. **Môi trường production:** `APP_ENV=production`, `APP_ORIGIN` là origin HTTPS
    trình duyệt thấy, `SESSION_COOKIE_SECURE=true` (production từ chối cấu hình khác),
@@ -178,8 +178,8 @@ Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở 
    `PUBLIC_RATE_LIMIT` (mặc định 120/phút/IP, `0` tắt), `SESSION_CLEANUP_INTERVAL`
    (mặc định `1h`, `0` tắt). Mẫu đầy đủ: `backend/.env.example`.
 2. **Migration:** `goose -env=none up` (xem mục Goose; API không tự migrate).
-3. **RBAC:** `go run ./cmd/rbac-bootstrap -admin-email you@example.com` (lần đầu cấp
-   `admin`; các lần sau bỏ `-admin-email`). Idempotent.
+3. **Permission:** `go run ./cmd/permission-sync` (lần đầu thêm `-grant-developer you@example.com`
+   cho user đã tạo bằng `create-user`; các lần sau bỏ flag). Idempotent.
 4. **Khởi động API:** `go build -o api ./cmd/api && ./api`. Worker đăng lịch, worker ảnh
    và worker dọn session chạy trong process này.
 5. **Kiểm tra:** `GET /api/v1/health` (liveness) và `GET /api/v1/ready` (database).
@@ -187,7 +187,7 @@ Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở 
    media). Cron mẫu, mỗi giờ: `15 * * * * cd /srv/golang-core/backend && ./recover-media -limit 100`.
    Chỉ khi tắt worker session: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions`.
    Build các binary bằng `go build -o <tên> ./cmd/<tên>`; `backend/cmd/` có bảy lệnh:
-   `api`, `cleanup-sessions`, `create-user`, `db-seed`, `permission-sync`, `rbac-bootstrap`, `recover-media`.
+   `api`, `cleanup-sessions`, `create-user`, `db-seed`, `permission-sync`, `recover-media`.
 
 Rollback: không chạy migration Down trên dữ liệu thật. Khi cần quay lại, triển khai lại
 binary API cũ; P2 không thêm migration nên schema không đổi. Rate
@@ -197,8 +197,8 @@ khi restart.
 ## Chạy API, health và shutdown
 
 Media retention P09.7: sau `goose -env=none up`, chạy
-`go run ./cmd/rbac-bootstrap` trước khi khởi động API; API không tự migrate hoặc
-bootstrap. Media không còn Content sống tham chiếu có thể xóa mềm; `POST
+`go run ./cmd/permission-sync` trước khi khởi động API; API không tự migrate hoặc
+đăng ký permission. Media không còn Content sống tham chiếu có thể xóa mềm; `POST
 /api/v1/media/:id/restore` khôi phục trong 30 ngày nếu bytes còn, luôn trở về
 `private`. Chạy định kỳ `go run ./cmd/recover-media -limit 100` để dọn object
 đến hạn và đối soát; xem [backend/MEDIA.md](backend/MEDIA.md) về giới hạn upload,
@@ -251,7 +251,7 @@ out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
-go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
+go build -o "$out_dir/permission-sync" ./cmd/permission-sync
 go build -o "$out_dir/db-seed" ./cmd/db-seed
 rm -rf "$out_dir"
 ```
@@ -527,7 +527,7 @@ out_dir=$(mktemp -d)
 go build -o "$out_dir/api" ./cmd/api
 go build -o "$out_dir/create-user" ./cmd/create-user
 go build -o "$out_dir/cleanup-sessions" ./cmd/cleanup-sessions
-go build -o "$out_dir/rbac-bootstrap" ./cmd/rbac-bootstrap
+go build -o "$out_dir/permission-sync" ./cmd/permission-sync
 go build -o "$out_dir/db-seed" ./cmd/db-seed
 rm -rf "$out_dir"
 ```
@@ -540,36 +540,31 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 [Go cookie](https://pkg.go.dev/net/http#Cookie),
 [terminal password](https://pkg.go.dev/golang.org/x/term#ReadPassword).
 
-## RBAC bootstrap (`cmd/rbac-bootstrap`)
+## Đăng ký permission (`cmd/permission-sync`)
 
-Migration RBAC chỉ tạo schema. Permission catalog (23 permission, danh sách ở [docs/rbac.md](docs/rbac.md)) và ba system role
-`admin`, `editor`, `viewer` nằm trong code (`internal/modules/rbac/permissions.go`);
-CLI này ghi chúng vào database. Chạy có chủ đích sau khi đã chạy migration. API không
-tự chạy bootstrap khi khởi động và không có HTTP endpoint bootstrap. Kiểm tra quyền xem
+Migration RBAC chỉ tạo schema. Permission catalog (23 permission, danh sách ở [docs/rbac.md](docs/rbac.md)) nằm trong code
+(`internal/modules/rbac/permissions.go`, mỗi module khai báo permission của mình); CLI này ghi chúng vào
+database. Role built-in duy nhất là `developer`, giữ mọi permission theo tên role. Chạy có chủ đích sau khi
+đã chạy migration. API không tự chạy và không có HTTP endpoint tương ứng. Kiểm tra quyền xem
 mục "RBAC authorization" bên dưới. Từ `backend/`, với `DATABASE_URL` như các CLI khác:
 
 ```sh
-# Chỉ đồng bộ catalog và system roles; không user nào được gán role:
-go run ./cmd/rbac-bootstrap
-# Đồng bộ rồi cấp system role admin cho đúng một user đã có và đang active:
-go run ./cmd/rbac-bootstrap -admin-email you@example.com
+# Đăng ký permission còn thiếu; không đổi role hay phép gán nào:
+go run ./cmd/permission-sync
+# Lần deploy đầu: sau create-user, cấp developer cho đúng một user active:
+go run ./cmd/permission-sync -grant-developer you@example.com
+# Tạo lại khối catalog của admin:
+go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts
 ```
 
-`--admin-email` cũng được nhận. Email được trim và lowercase giống `create-user`, nên
-`"  You@Example.COM "` tìm đúng user `you@example.com`. Giá trị rỗng hoặc đối số thừa
-in usage và trả mã 1.
-
-- Mọi bước chạy trong một transaction. Email không thuộc user nào hoặc user inactive:
-  CLI báo lỗi, trả mã 1 và rollback cả phần đồng bộ, nên một database chưa seed vẫn
-  trống. Thành công trả mã 0.
-- Idempotent: tạo permission và role còn thiếu, đưa `role_permissions` của ba system
-  role về đúng ma trận (thêm thiếu, bỏ thừa, kể cả khi bị sửa tay). Chạy lại không tạo
-  bản ghi trùng; cấp admin cho user đã có admin là no-op.
-- Không đụng custom role hay mapping của chúng, và không xóa permission ngoài catalog.
-  Nếu đã có role không phải system mang tên `admin`, `editor` hoặc `viewer` (không phân
-  biệt hoa thường), CLI báo lỗi, rollback và không sửa role đó.
-- Không có `-admin-email` thì `user_roles` không bị đọc hay ghi. Chỉ user được chỉ định
-  nhận role `admin`; không tạo user, không in password, session hay secret.
+- Chỉ thêm permission còn thiếu, không bao giờ xóa; permission ngoài catalog (orphan) được in ra. Không
+  sửa mapping của role nào.
+- `-grant-developer <email>` đảm bảo system role `developer` tồn tại rồi gán cho user đó trong một
+  transaction. Email được trim và lowercase giống `create-user`. User không tồn tại, inactive, hoặc đã có role
+  không phải system tên `developer`: báo lỗi, trả mã 1 và không commit gì. Không tạo user, không in
+  password, session hay secret.
+- Đây là cách production có tài khoản đặc quyền đầu tiên: `db-seed` chỉ chạy với `APP_ENV`
+  development/test trên loopback.
 
 ## RBAC authorization (`HasPermission`, `RequirePermission`)
 
@@ -582,8 +577,8 @@ Management API (tám route role/permission/user-role) dùng cùng `authz`, xem m
   Gin). `*postgres.Repository` là checker: một query `EXISTS` qua `user_roles`,
   `role_permissions`, `permissions`, đọc bảng thật ở mỗi lần gọi. Quyền hiệu lực là hợp của
   mọi role của user; thay đổi gán role/quyền có hiệu lực ở lần gọi kế tiếp, không cache.
-- Không có quyền mặc định và không có đặc cách theo tên role: role tên `admin` (system hay
-  custom, mọi kiểu hoa thường) không có mapping thì bị từ chối. Không join `users.active`,
+- Không có quyền mặc định và không có đặc cách theo tên role: role tên `admin` (mọi kiểu
+  hoa thường) không có mapping thì bị từ chối; chỉ `developer` được mọi quyền trong catalog. Không join `users.active`,
   việc đó đã thuộc Identity `Auth()`.
 - `rbachttp.RequirePermission(svc, perm)` là middleware Gin, lấy user id chỉ từ
   `identity.PrincipalFromContext`, không đọc body/query/param/header.
@@ -624,29 +619,25 @@ quyền nhận 403 kể cả với id sai dạng hoặc id không tồn tại (k
 trả 401, có session nhưng thiếu quyền trả 403 `FORBIDDEN`, lỗi service/database trả 500.
 Mọi response đều `Cache-Control: no-store`.
 
-Với ma trận system role: `admin` có cả năm quyền Content, `editor` có read/create/update/publish
-(không delete), `viewer` chỉ có read. Quyền là hợp của mọi role của user; code Content không kiểm tra
-tên role.
+Quyền là hợp của mọi role của user; code Content không kiểm tra tên role. Role `developer` có cả
+năm quyền Content, role tùy chỉnh có đúng permission được gán qua API.
 
 **Sau khi deploy**: user chưa có role nào nhận 403 trên mọi route Content, kể cả user đã tồn tại
-trước đây. Không có gì tự cấp quyền (không auto-grant admin). Operator chạy có chủ đích, sau
+trước đây. Không có gì tự cấp quyền. Operator chạy có chủ đích, sau
 migration:
 
 ```sh
 cd backend
-go run ./cmd/rbac-bootstrap -admin-email <email>
+go run ./cmd/permission-sync -grant-developer <email>
 ```
 
-Lệnh đồng bộ catalog, system role và cấp `admin` cho đúng user đó (mục "RBAC bootstrap"). Sau đó
-admin gán role cho user khác qua management API (mục "RBAC management API").
+Lệnh đăng ký permission và cấp `developer` cho đúng user đó (mục "Đăng ký permission"). Sau đó
+developer tạo role tùy chỉnh và gán cho user khác qua management API (mục "RBAC management API").
 
-**Bootstrap là bước bắt buộc sau mỗi lần deploy làm đổi catalog hoặc ma trận**, theo đúng thứ
-tự `goose up` rồi `go run ./cmd/rbac-bootstrap`. Catalog nay có 23 permission (đầy đủ ở [docs/rbac.md](docs/rbac.md); gồm các đợt thêm `content.publish` cho `admin` và `editor`; trước đó thêm
-`categories.read`, `categories.manage`, `tags.read`, `tags.manage`; ma trận ở [docs/rbac.md](docs/rbac.md)).
-Sau khi deploy, chạy `go run ./cmd/rbac-bootstrap` để tạo dòng
-permission mới và đưa mapping `admin`/`editor`/`viewer` về ma trận mới. API không tự bootstrap.
-Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission mới trả 500, system role
-chưa có các quyền đó, và sáu route chuyển trạng thái trả 403 cho mọi user (kể cả `admin`). Chạy
+**`permission-sync` là bước bắt buộc sau mỗi lần deploy làm đổi catalog**, theo đúng thứ
+tự `goose up` rồi `go run ./cmd/permission-sync`. Catalog nay có 23 permission (đầy đủ ở [docs/rbac.md](docs/rbac.md)).
+API không tự đăng ký permission. Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission
+mới trả 500. Role tùy chỉnh muốn dùng permission mới phải được gán qua API; lệnh không sửa mapping. Chạy
 lệnh trên production cần được phê duyệt trước.
 
 Test: unit và HTTP test chạy trong `go test ./...` không cần database. Test PostgreSQL
@@ -658,7 +649,7 @@ Test: unit và HTTP test chạy trong `go test ./...` không cần database. Tes
 
 Quản lý role và gán role cho user qua tám route dưới `/api/v1`, chỉ Go backend (không có giao diện,
 không migration mới, không phân trang). Code ở `internal/modules/rbac/management` (rule, không import
-Gin), `rbac/postgres/management.go` (pgx, lệnh `InManagementTx` khác `InTx` của bootstrap) và
+Gin), `rbac/postgres/management.go` (pgx, lệnh `InManagementTx` khác `InTx` của service đăng ký permission) và
 `rbac/rbachttp/management.go` (`NewManagementHandler(service, auth.Auth(), auth.CSRF(), authz)`),
 nối trong `cmd/api/main.go` qua tham số `registrars` của `app.NewRouter`.
 
@@ -702,42 +693,39 @@ trước khi đọc body) → đọc body và validate không cần database (40
 tìm thấy (404) → quy tắc 403 → lỗi phụ thuộc dữ liệu (400 `exists`) hoặc 409. Vì vậy user thiếu
 quyền luôn nhận 403 kể cả với id sai, và 400 từ body đứng trước 403/404 theo dữ liệu.
 
-**System role bất biến.** `admin`, `editor`, `viewer` (`is_system`): PATCH (kể cả chỉ đổi
+**System role bất biến.** `developer` (`is_system`): PATCH (kể cả chỉ đổi
 `description`), DELETE và PUT permissions trả 403 `FORBIDDEN`, dữ liệu không đổi. Management không bao
-giờ sửa mapping của system role; không tạo role tên `admin`, `editor`, `viewer` (không phân biệt hoa
-thường, sau trim). Mapping do `rbac-bootstrap` quản lý.
+giờ sửa mapping của system role; không tạo hay đổi tên role thành `developer` (không phân biệt hoa
+thường, sau trim): 409.
 
 **Role tùy chỉnh.** Tên trùng (không phân biệt hoa thường, sau trim; unique index `roles_name_lower_key`)
-hoặc trùng tên system role trả 409 `CONFLICT`. PATCH/DELETE/PUT permissions lấy `SELECT … FROM roles
+hoặc là `developer` trả 409 `CONFLICT`. PATCH/DELETE/PUT permissions lấy `SELECT … FROM roles
 WHERE id = $1 FOR UPDATE` trước; PATCH chỉ đổi `updated_at` khi giá trị được áp dụng. DELETE role còn
 user được gán trả 409, kiểm tra ngay trong transaction xóa; `role_permissions` của role bị xóa
 cascade. PUT permissions thay thế atomic (thêm thiếu, bỏ thừa trong một transaction) và trả role object
 đầy đủ; actor đang được gán chính role đó nhận 403, nên không tự nâng quyền. Permission trong catalog
-mà database chưa có dòng (chưa chạy bootstrap) làm transaction thất bại với 500, management không tạo
+mà database chưa có dòng (chưa chạy permission-sync) làm transaction thất bại với 500, management không tạo
 permission.
 
 **Gán role cho user.** `PUT /users/:id/roles` thay toàn bộ role trong một transaction, khóa theo thứ tự
-cố định: (1) role `admin` hệ thống `FOR UPDATE`, đây là khóa last-admin, tuần tự hóa mọi thay đổi
-user-role; (2) user đích `FOR SHARE` (không có thì 404); (3) các role được yêu cầu `FOR SHARE` (thiếu
-thì 400 `exists`, đồng thời chặn việc DELETE role đó chạy song song, còn DELETE tự khóa `FOR UPDATE`
-rồi đếm `user_roles` nên chặn chiều ngược lại). Sau đó: nếu tập yêu cầu có role `admin`, actor phải có
-cả `roles.manage` và `users.roles.manage`, đánh giá trong transaction bằng cùng join với
-`UserHasPermission`, thiếu thì 403; thay `user_roles` (xóa phần thừa, thêm phần thiếu); cuối cùng đếm
-user **active** đang giữ system role `admin`, nếu nhỏ hơn 1 thì 409 `CONFLICT` và rollback. Quy tắc này
-áp dụng cho mọi lần thay, nên database chưa có admin active nào (chưa bootstrap) sẽ nhận 409 cho tới
-khi gán `admin` cho một user active. Không có mutex hay trạng thái trong Go: chỉ khóa PostgreSQL,
-nên chạy đúng khi hai request song song hoặc nhiều instance. `:id` trùng actor trả 403 trước khi truy
-cập database, kể cả khi danh sách không đổi gì; thay vào đó nhờ admin khác thực hiện. Khi cả 403 admin
-và `exists` cùng áp dụng thì 403 đứng trước.
+cố định (`managementpg.Lock`): (1) `pg_advisory_xact_lock` với key cố định, tuần tự hóa mọi management writer
+và không cần dòng seed nào; (2) hàng user actor và user đích `FOR UPDATE` theo thứ tự UUID, rồi kiểm lại
+session và quyền của actor (user đích không có thì 404); (3) các role được yêu cầu khóa `FOR UPDATE` theo UUID
+(thiếu thì 400 `exists`, đồng thời chặn DELETE role đó chạy song song). Sau đó thay `user_roles` (xóa phần
+thừa, thêm phần thiếu). Không còn quy tắc "admin cuối cùng" hay quy tắc riêng khi gán `admin`: chỉ `developer`
+giữ được quyền quản lý và tài khoản developer không đổi được qua API, nên hệ thống không tự khóa mình. Không có
+mutex hay trạng thái trong Go: chỉ khóa PostgreSQL, nên chạy đúng khi hai request song song hoặc nhiều instance.
+`:id` trùng actor trả 403 trước khi truy cập database, kể cả khi danh sách không đổi gì; thay vào đó nhờ
+người khác thực hiện. Khi cả 403 và `exists` cùng áp dụng thì 403 đứng trước.
 
-**409 `CONFLICT`:** tên role trùng, xóa role còn user, vi phạm last-admin. **403 `FORBIDDEN`:** thiếu
-quyền, system role, tự đổi role, role actor đang giữ, gán `admin` thiếu quyền. **404:** role/user
+**409 `CONFLICT`:** tên role trùng hoặc là `developer`, xóa role còn user. **403 `FORBIDDEN`:** thiếu
+quyền, system role, tự đổi role, role actor đang giữ. **404:** role/user
 không tồn tại (id hợp lệ).
 
 Test: unit và HTTP test (`internal/modules/rbac/management`, `internal/app/management_*_test.go`) chạy
 trong `go test ./...` không cần database. Test PostgreSQL `TestIntegrationManagement*` ở
-`internal/modules/rbac/postgres/management_integration_test.go` (gồm hai test đồng thời: hai admin gỡ
-role admin của nhau, và gán so với xóa cùng một role tùy chỉnh) tự skip khi thiếu
+`internal/modules/rbac/postgres/management_integration_test.go` (gồm test đồng thời gán so với
+xóa cùng một role tùy chỉnh) tự skip khi thiếu
 `IDENTITY_TEST_DATABASE_URL`:
 
 ```sh
@@ -752,7 +740,7 @@ Content có bốn trạng thái `draft`, `scheduled`, `published`, `archived` (b
 - **Migration:** `20261119000100_content_lifecycle.sql` là migration duy nhất của vòng đời (không có migration nào khác trong P08). Down làm mất lịch hẹn, trạng thái lưu trữ và `published_at`; không chạy Down trên database dev hoặc có dữ liệu.
 - **Worker trong process API:** `go run ./cmd/api` tự chạy worker đăng `scheduled` đến hạn, không có binary, route hay biến môi trường riêng. Chu kỳ 30 giây, lô tối đa 50 dòng, `FOR UPDATE SKIP LOCKED` nên nhiều instance API an toàn, và shutdown chờ worker trong cùng giới hạn 10 giây với HTTP. Độ trễ đăng là kỳ vọng cỡ một chu kỳ khi worker và database hoạt động bình thường, không phải cam kết tối đa.
 - **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, có rate limit theo IP `PUBLIC_RATE_LIMIT` (mục Public Content Read API bên dưới).
-- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/rbac-bootstrap`** (từ `backend/`; thêm `-admin-email <email>` để cấp `admin` lần đầu). Catalog có 23 permission ([docs/rbac.md](docs/rbac.md)); chưa chạy bootstrap thì `admin` và `editor` chưa có `content.publish` và cả sáu route chuyển trạng thái trả 403 cho mọi user. API không tự chạy migration hay bootstrap. **Chạy `goose up` và bootstrap trên production cần được phê duyệt trước.**
+- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/permission-sync`** (từ `backend/`; lần đầu thêm `-grant-developer <email>`). Catalog có 23 permission ([docs/rbac.md](docs/rbac.md)); chưa chạy permission-sync thì `content.publish` chưa có trong database và không role tùy chỉnh nào nhận được quyền này. API không tự chạy migration hay permission-sync. **Chạy `goose up` và permission-sync trên production cần được phê duyệt trước.**
 - **Test và smoke** (cần `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mục Tests identity):
 
 ```sh
@@ -775,10 +763,10 @@ permission (`categories.read|manage`, `tags.read|manage`, và `content.read|upda
 Route, body, code lỗi, thứ tự kiểm tra, chiến lược đồng thời và ngoại lệ kiến trúc X1 nằm ở
 [docs/taxonomy.md](docs/taxonomy.md).
 
-**Sau khi deploy bản có Taxonomy, thứ tự bắt buộc là `goose up` rồi `go run ./cmd/rbac-bootstrap`**
-(từ `backend/`, như mục RBAC bootstrap). Bootstrap tạo bốn permission mới và đưa mapping
-`admin`/`editor`/`viewer` về ma trận hiện hành ở [docs/rbac.md](docs/rbac.md); chưa chạy thì không user nào (kể cả admin) dùng
-được route category và tag. API không tự chạy cả hai bước. Chạy chúng trên production cần được phê
+**Sau khi deploy bản có Taxonomy, thứ tự bắt buộc là `goose up` rồi `go run ./cmd/permission-sync`**
+(từ `backend/`, như mục Đăng ký permission). Lệnh tạo bốn permission mới; chưa chạy thì không role tùy chỉnh nào
+nhận được chúng (`developer` vẫn dùng được route category và tag theo tên role). Muốn user khác dùng
+được, gán permission cho role tùy chỉnh qua API. API không tự chạy cả hai bước. Chạy chúng trên production cần được phê
 duyệt trước; test và smoke chỉ chạy trong schema ngẫu nhiên của `golang_core_test`.
 
 Test: `go test ./...` chạy unit và HTTP test của Taxonomy không cần database. Test PostgreSQL ở
@@ -794,7 +782,7 @@ Go lấy đúng version từ `backend/go.mod`; job dùng PostgreSQL 18 tạm ri�
 database `golang_core_test`, không cần secrets hoặc database bên ngoài.
 Workflow kiểm tra format (không sửa file), `go vet`, `go test -race -count=1 -v ./...`
 với integration test được bật, rồi build sáu binary (`api`, `create-user`, `cleanup-sessions`,
-`rbac-bootstrap`, `db-seed`, `recover-media`) và chạy smoke test (`smoke.py` chưa chạy `recover-media`).
+`permission-sync`, `db-seed`, `recover-media`) và chạy smoke test (`smoke.py` chưa chạy `recover-media`).
 Cấu hình dựa trên [setup-go](https://github.com/actions/setup-go) và
 [PostgreSQL service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers).
 
@@ -821,8 +809,8 @@ Sau đó khởi động API trên port loopback tạm và kiểm tra:
 - Logout thiếu CSRF trả 403 và giữ session; logout hợp lệ trả 204 và thu hồi session.
 - Session hết hạn bị từ chối; CLI cleanup xóa session hết hạn và giữ session còn hạn.
 - Hành trình RBAC: GET `/api/v1/roles` khi chưa đăng nhập trả 401. Sau khi chạy binary
-  `rbac-bootstrap -admin-email` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
-  `data` là mảng chứa ba system role.
+  `permission-sync -grant-developer` cho user smoke, GET `/api/v1/roles` của user đó trả 200 với
+  `data` là mảng chỉ chứa role `developer`.
 - Hành trình Taxonomy với session admin đó: GET `/api/v1/permissions` trả đúng tên các permission của catalog (23); POST một
   category, một tag và một content; PUT liên kết category và tag; rồi
   GET `/api/v1/contents?category_id=...&tag_id=...` trả đúng content đó.

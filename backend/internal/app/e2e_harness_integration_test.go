@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"golang-core/backend/internal/modules/rbac/rbactest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,9 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang-core/backend/internal/modules/content"
 	"golang-core/backend/internal/modules/content/contenthttp"
 	contentpg "golang-core/backend/internal/modules/content/postgres"
@@ -31,6 +29,10 @@ import (
 	"golang-core/backend/internal/modules/taxonomy"
 	taxonomypg "golang-core/backend/internal/modules/taxonomy/postgres"
 	"golang-core/backend/internal/modules/taxonomy/taxonomyhttp"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The end-to-end tests in this package run the real router over real
@@ -192,11 +194,11 @@ func (e *e2eEnv) newUser(t *testing.T, email string) e2eUser {
 	return e2eUser{id: user.ID, email: email, password: password}
 }
 
-// bootstrapAdmin runs the code path of cmd/rbac-bootstrap -admin-email: it
-// seeds the 20-permission catalog and the system roles and grants admin.
+// bootstrapAdmin registers the catalog, inserts the rbactest fixture roles and
+// grants the fixture admin role (the product itself only ships developer).
 func (e *e2eEnv) bootstrapAdmin(t *testing.T, email string) {
 	t.Helper()
-	if err := rbac.NewService(e.rbacRepo).SyncAndGrantAdmin(e.ctx, email); err != nil {
+	if err := rbactest.SyncAndGrantAdmin(e.ctx, e.pool, email); err != nil {
 		t.Fatalf("rbac bootstrap failed: %v", err)
 	}
 }
