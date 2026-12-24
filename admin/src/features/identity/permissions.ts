@@ -1,4 +1,5 @@
-/** Mirrors backend/internal/modules/rbac/permissions.go; roles never imply UI grants. */
+/** Mirrors the backend catalog; roles never imply UI grants. Regenerate with `go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts` (from backend/). */
+// <generated:permissions>
 export const permissionCatalog = [
     'content.read',
     'content.create',
@@ -24,6 +25,7 @@ export const permissionCatalog = [
     'media.publish',
     'media.manage',
 ] as const
+// </generated:permissions>
 export type Permission = (typeof permissionCatalog)[number]
 export function isPermission(value: unknown): value is Permission {
     return typeof value === 'string' && permissionCatalog.some((p) => p === value)

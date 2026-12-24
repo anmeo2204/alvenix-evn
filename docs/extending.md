@@ -24,6 +24,19 @@ Nối dây chỉ nằm ở `cmd/api/main.go` (tạo repository từ pool, tạo 
 
 `internal/platform` không import module. `internal/shared` chỉ dùng thư viện chuẩn. Bảng đầy đủ nằm ở [Kiến trúc](architecture.md).
 
+## Permission của module
+
+Mỗi module tự khai báo permission trong `permissions.go` ở gói gốc của nó (xem `content/permissions.go`): hằng số chuỗi không kiểu (`PermRead = "orders.read"`) và hàm `Permissions() []permission.Def`. Gói gốc không import `rbac`; handler truyền thẳng hằng số vào `rbachttp.RequirePermission`.
+
+Thêm module mới:
+
+1. Tạo `modules/<tên>/permissions.go` theo mẫu trên.
+2. Thêm `<tên>.Permissions()` vào `catalog` trong `rbac/permissions.go` (một dòng; thứ tự ở đây là thứ tự hiển thị).
+3. Từ `backend/`, chạy `go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts`. Lệnh ghi permission thiếu vào bảng `permissions`, in phần mồ côi (có trong database nhưng không module nào khai báo; không bị xóa) và sinh lại khối `permissionCatalog` của admin. Lệnh không đụng role, `role_permissions` hay `user_roles`.
+4. Cấp quyền cho role nào là việc của người có quyền phân quyền, qua màn Roles. `developer` có mọi permission trong catalog ngay.
+
+Test `TestAdminPermissionsFileMatchesCatalog` (`cmd/permission-sync`) báo lỗi nếu quên bước 3 phần admin. API không tự chạy lệnh này lúc khởi động.
+
 ## Xác thực và CSRF cho route
 
 Cả hai là method của `*identityhttp.Handler` và trả `gin.HandlerFunc`.

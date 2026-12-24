@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"golang-core/backend/internal/modules/identity"
 )
@@ -29,6 +30,8 @@ type Tx interface {
 	// InsertMissingPermissions adds catalog permissions that do not exist yet.
 	// It never edits or deletes existing rows.
 	InsertMissingPermissions(ctx context.Context, defs []PermissionDef) error
+	// PermissionNames returns every name in the permissions table.
+	PermissionNames(ctx context.Context) ([]string, error)
 	// EnsureSystemRole creates the system role when absent and returns its id.
 	// Lookup is case-insensitive. A role with that name that is not a system
 	// role yields an error wrapping ErrReservedRoleName and is left untouched.
@@ -53,6 +56,44 @@ func (s *Service) Sync(ctx context.Context) error {
 		_, err := syncCatalog(ctx, tx)
 		return err
 	})
+}
+
+// SyncResult reports what SyncPermissions found: names it added to the table,
+// and names in the table that no module declares any more (kept, never deleted).
+type SyncResult struct{ Added, Orphaned []string }
+
+// SyncPermissions registers the catalog (every module's declared permissions) in
+// the permissions table. It never touches roles, role_permissions or user_roles.
+func (s *Service) SyncPermissions(ctx context.Context) (SyncResult, error) {
+	var res SyncResult
+	err := s.repo.InTx(ctx, func(tx Tx) error {
+		before, err := tx.PermissionNames(ctx)
+		if err != nil {
+			return fmt.Errorf("list permissions: %w", err)
+		}
+		if err := tx.InsertMissingPermissions(ctx, Catalog()); err != nil {
+			return fmt.Errorf("insert permissions: %w", err)
+		}
+		have := map[string]bool{}
+		for _, n := range before {
+			have[n] = true
+		}
+		want := map[string]bool{}
+		for _, d := range Catalog() {
+			want[string(d.Name)] = true
+			if !have[string(d.Name)] {
+				res.Added = append(res.Added, string(d.Name))
+			}
+		}
+		for _, n := range before {
+			if !want[n] {
+				res.Orphaned = append(res.Orphaned, n)
+			}
+		}
+		slices.Sort(res.Orphaned)
+		return nil
+	})
+	return res, err
 }
 
 // SyncAndGrantAdmin does what Sync does and then assigns the system admin role

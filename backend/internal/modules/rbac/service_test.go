@@ -85,6 +85,14 @@ func (t *fakeTx) InsertMissingPermissions(_ context.Context, defs []PermissionDe
 	return nil
 }
 
+func (t *fakeTx) PermissionNames(context.Context) ([]string, error) {
+	names := make([]string, 0, len(t.state.permissions))
+	for n := range t.state.permissions {
+		names = append(names, n)
+	}
+	return names, nil
+}
+
 func (t *fakeTx) EnsureSystemRole(_ context.Context, name, _ string) (string, error) {
 	key := strings.ToLower(name)
 	role, ok := t.state.roles[key]
@@ -286,5 +294,28 @@ func TestSyncLeavesCustomRolesAndNonCatalogPermissionsAlone(t *testing.T) {
 				t.Fatalf("user_roles = %v", repo.state.userRoles)
 			}
 		})
+	}
+}
+
+func TestSyncPermissionsAddsMissingAndReportsOrphansWithoutTouchingRoles(t *testing.T) {
+	repo := newFakeRepo()
+	repo.state.permissions["legacy.read"] = true
+	repo.state.permissions["content.read"] = true
+	res, err := NewService(repo).SyncPermissions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Added) != len(Catalog())-1 || slices.Contains(res.Added, "content.read") {
+		t.Fatalf("added = %v", res.Added)
+	}
+	if !slices.Equal(res.Orphaned, []string{"legacy.read"}) {
+		t.Fatalf("orphaned = %v", res.Orphaned)
+	}
+	if len(repo.state.roles) != 0 {
+		t.Fatal("SyncPermissions must not create roles")
+	}
+	again, _ := NewService(repo).SyncPermissions(context.Background())
+	if len(again.Added) != 0 {
+		t.Fatalf("second run added %v", again.Added)
 	}
 }

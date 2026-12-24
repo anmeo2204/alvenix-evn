@@ -186,8 +186,8 @@ Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở 
 6. **Định kỳ:** `go run ./cmd/recover-media -limit 100` (dọn object đến hạn, đối soát
    media). Cron mẫu, mỗi giờ: `15 * * * * cd /srv/golang-core/backend && ./recover-media -limit 100`.
    Chỉ khi tắt worker session: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions`.
-   Build các binary bằng `go build -o <tên> ./cmd/<tên>`; `backend/cmd/` có sáu lệnh:
-   `api`, `cleanup-sessions`, `create-user`, `db-seed`, `rbac-bootstrap`, `recover-media`.
+   Build các binary bằng `go build -o <tên> ./cmd/<tên>`; `backend/cmd/` có bảy lệnh:
+   `api`, `cleanup-sessions`, `create-user`, `db-seed`, `permission-sync`, `rbac-bootstrap`, `recover-media`.
 
 Rollback: không chạy migration Down trên dữ liệu thật. Khi cần quay lại, triển khai lại
 binary API cũ; P2 không thêm migration nên schema không đổi. Rate

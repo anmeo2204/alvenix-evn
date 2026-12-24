@@ -45,6 +45,23 @@ func (t *txOps) InsertMissingPermissions(ctx context.Context, defs []rbac.Permis
 	return err
 }
 
+func (t *txOps) PermissionNames(ctx context.Context) ([]string, error) {
+	rows, err := t.tx.Query(ctx, `SELECT name FROM permissions`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
+}
+
 func (t *txOps) EnsureSystemRole(ctx context.Context, name, description string) (string, error) {
 	if _, err := t.tx.Exec(ctx,
 		`INSERT INTO roles (name, description, is_system) VALUES ($1, $2, true) ON CONFLICT (lower(name)) DO NOTHING`,

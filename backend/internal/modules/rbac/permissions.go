@@ -2,35 +2,43 @@
 // the idempotent bootstrap service. It does not import Gin or any HTTP code.
 package rbac
 
-import "slices"
+import (
+	"slices"
+
+	"golang-core/backend/internal/modules/content"
+	"golang-core/backend/internal/modules/identity"
+	"golang-core/backend/internal/modules/media"
+	"golang-core/backend/internal/modules/taxonomy"
+	"golang-core/backend/internal/shared/permission"
+)
 
 // Permission is a backend-defined permission name in resource.action form.
 type Permission string
 
 const (
-	UsersRead              Permission = "users.read"
-	UsersManage            Permission = "users.manage"
-	UsersCredentialsManage Permission = "users.credentials.manage"
-	ContentRead            Permission = "content.read"
-	ContentCreate          Permission = "content.create"
-	ContentUpdate          Permission = "content.update"
-	ContentDelete          Permission = "content.delete"
-	ContentPublish         Permission = "content.publish"
+	UsersRead              Permission = identity.PermUsersRead
+	UsersManage            Permission = identity.PermUsersManage
+	UsersCredentialsManage Permission = identity.PermUsersCredentialsManage
+	ContentRead            Permission = content.PermRead
+	ContentCreate          Permission = content.PermCreate
+	ContentUpdate          Permission = content.PermUpdate
+	ContentDelete          Permission = content.PermDelete
+	ContentPublish         Permission = content.PermPublish
 	RolesRead              Permission = "roles.read"
 	RolesManage            Permission = "roles.manage"
 	UsersRolesRead         Permission = "users.roles.read"
 	UsersRolesManage       Permission = "users.roles.manage"
-	CategoriesRead         Permission = "categories.read"
-	CategoriesManage       Permission = "categories.manage"
-	TagsRead               Permission = "tags.read"
-	TagsManage             Permission = "tags.manage"
-	MediaRead              Permission = "media.read"
-	MediaUpload            Permission = "media.upload"
-	MediaUpdate            Permission = "media.update"
-	MediaDelete            Permission = "media.delete"
-	MediaRestore           Permission = "media.restore"
-	MediaPublish           Permission = "media.publish"
-	MediaManage            Permission = "media.manage"
+	CategoriesRead         Permission = taxonomy.PermCategoriesRead
+	CategoriesManage       Permission = taxonomy.PermCategoriesManage
+	TagsRead               Permission = taxonomy.PermTagsRead
+	TagsManage             Permission = taxonomy.PermTagsManage
+	MediaRead              Permission = media.PermRead
+	MediaUpload            Permission = media.PermUpload
+	MediaUpdate            Permission = media.PermUpdate
+	MediaDelete            Permission = media.PermDelete
+	MediaRestore           Permission = media.PermRestore
+	MediaPublish           Permission = media.PermPublish
+	MediaManage            Permission = media.PermManage
 )
 
 // System role names. Bootstrap owns these roles and their mappings.
@@ -59,28 +67,30 @@ type SystemRole struct {
 	Permissions []Permission
 }
 
-var catalog = []PermissionDef{
-	{ContentRead, "Read content"},
-	{ContentCreate, "Create content"},
-	{ContentUpdate, "Update content"},
-	{ContentDelete, "Delete content"},
-	{ContentPublish, "Publish, schedule, unpublish, archive and restore content"},
-	{RolesRead, "Read roles and their permissions"},
-	{RolesManage, "Create, update and delete custom roles"},
-	{UsersRolesRead, "Read the roles assigned to users"},
-	{UsersRolesManage, "Assign and revoke user roles"},
-	{UsersRead, "Read users"}, {UsersManage, "Create users and manage account status"}, {UsersCredentialsManage, "Manage user credentials and revoke sessions"},
-	{CategoriesRead, "Read categories"},
-	{CategoriesManage, "Create, update and delete categories"},
-	{TagsRead, "Read tags"},
-	{TagsManage, "Create, update and delete tags"},
-	{MediaRead, "Read media"},
-	{MediaUpload, "Upload media"},
-	{MediaUpdate, "Update media"},
-	{MediaDelete, "Delete media"},
-	{MediaRestore, "Restore media"},
-	{MediaPublish, "Publish media"},
-	{MediaManage, "Manage media"},
+// catalog is assembled from what each module declares (its own permissions.go),
+// plus the roles permissions rbac owns. The order is the API/UI order: add a
+// module by appending its Permissions() here.
+var catalog = join(
+	content.Permissions(),
+	[]permission.Def{
+		{Name: string(RolesRead), Description: "Read roles and their permissions"},
+		{Name: string(RolesManage), Description: "Create, update and delete custom roles"},
+		{Name: string(UsersRolesRead), Description: "Read the roles assigned to users"},
+		{Name: string(UsersRolesManage), Description: "Assign and revoke user roles"},
+	},
+	identity.Permissions(),
+	taxonomy.Permissions(),
+	media.Permissions(),
+)
+
+func join(groups ...[]permission.Def) []PermissionDef {
+	var out []PermissionDef
+	for _, g := range groups {
+		for _, d := range g {
+			out = append(out, PermissionDef{Name: Permission(d.Name), Description: d.Description})
+		}
+	}
+	return out
 }
 
 var systemRoles = []SystemRole{

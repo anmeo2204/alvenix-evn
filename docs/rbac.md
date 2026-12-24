@@ -23,7 +23,7 @@ Xóa user, role hay permission xóa các dòng junction tương ứng. Xóa dòn
 
 ## Đặt tên permission
 
-Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code (`rbac.Catalog()` trong `permissions.go`), không do API tạo. Catalog v1 có đúng 23 permission:
+Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code: mỗi module khai báo permission của mình, `rbac.Catalog()` gom lại; không do API tạo. Đăng ký vào database bằng `go run ./cmd/permission-sync` (xem [Mở rộng core](extending.md)). Catalog v1 có đúng 23 permission:
 
 | Permission | Mô tả | Dùng ở |
 | --- | --- | --- |
