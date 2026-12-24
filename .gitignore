@@ -23,3 +23,8 @@ graphify-out/
 coverage/
 test-results/
 playwright-report/
+
+# Runtime data (logs, backups, uploaded media)
+backend/var/
+admin/var/
+__pycache__/
