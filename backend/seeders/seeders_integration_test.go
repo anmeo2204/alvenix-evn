@@ -151,7 +151,7 @@ func TestIntegrationFreshBootstrap(t *testing.T) {
 	if ok, err := identity.VerifyPassword(hash, "first-test-only-password"); err != nil || !ok {
 		t.Fatal("bootstrap hash does not verify")
 	}
-	if got := f.str(`SELECT string_agg(name||':'||is_system::text, ',' ORDER BY name COLLATE "C") FROM roles`); got != "Administrator:false,User:false,developer:true" {
+	if got := f.str(`SELECT string_agg(name||':'||is_system::text, ',' ORDER BY name COLLATE "C") FROM roles`); got != "developer:true" {
 		t.Fatalf("roles = %s", got)
 	}
 	if got := f.roles("admin@alvenix.vn"); got != "developer" {
@@ -239,8 +239,8 @@ func TestIntegrationStandaloneRolesAssignNothing(t *testing.T) {
 	if got := f.roles("admin@alvenix.vn"); got != "CustomRole" {
 		t.Fatalf("standalone RoleSeeder changed assignments: %q", got)
 	}
-	if f.str(`SELECT count(*)::text FROM roles`) != "4" || f.str(`SELECT count(*)::text FROM user_roles`) != "1" {
-		t.Fatal("standalone RoleSeeder wrote more than the three roles")
+	if f.str(`SELECT count(*)::text FROM roles`) != "2" || f.str(`SELECT count(*)::text FROM user_roles`) != "1" {
+		t.Fatal("standalone RoleSeeder wrote more than developer")
 	}
 	// An existing system developer role is accepted and stays as it is.
 	before := f.snapshot()
@@ -255,8 +255,6 @@ func TestIntegrationConflictingRolesFailClosedAndRollBack(t *testing.T) {
 	for name, setup := range map[string]string{
 		"non-system developer":      `INSERT INTO roles (name,is_system) VALUES ('developer',false)`,
 		"non-system Developer":      `INSERT INTO roles (name,is_system) VALUES ('Developer',false)`,
-		"system Administrator":      `INSERT INTO roles (name,is_system) VALUES ('Administrator',true)`,
-		"system user":               `INSERT INTO roles (name,is_system) VALUES ('user',true)`,
 		"developer with permission": `WITH r AS (INSERT INTO roles (name,is_system) VALUES ('developer',true) RETURNING id), p AS (INSERT INTO permissions (name) VALUES ('x.y') RETURNING id) INSERT INTO role_permissions (role_id,permission_id) SELECT r.id,p.id FROM r,p`,
 	} {
 		t.Run(name, func(t *testing.T) {

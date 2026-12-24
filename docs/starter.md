@@ -47,7 +47,7 @@ printf 'Admin password (hidden): '; IFS= read -r -s PW; printf '\n'
 | S2 | Admin: mở `http://localhost:5173` | Chuyển tới `/auth/login` |
 | S3 | Admin: đăng nhập `admin@alvenix.vn` với `SEED_ADMIN_PASSWORD` | Vào trang chủ; menu tài khoản có Sign out |
 | S4 | Admin: `/users` | Danh sách có `admin@alvenix.vn` |
-| S5 | Admin: `/roles` và `/permissions` | Thấy role `developer`, `Administrator`, `User`, và `admin`, `editor`, `viewer` sau bước 6 |
+| S5 | Admin: `/roles` và `/permissions` | Thấy role `developer`, và `admin`, `editor`, `viewer` sau bước 6 |
 | S6 | Đăng nhập API rồi tạo draft (body theo [content](content.md#post)):<br>`CSRF=$(jq -n --arg e admin@alvenix.vn --arg p "$PW" '{email:$e,password:$p}' \| curl -sS -c "$JAR" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' -d @- $API/auth/login \| jq -r .data.csrf_token)`<br>`ID=$(curl -sS -b "$JAR" -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{"title":"Smoke","slug":"smoke-starter","body":"hello"}' $API/contents \| jq -r .data.id)` | 201, `data.status` là `draft` |
 | S7 | `curl -sS -b "$JAR" -X POST -H "Origin: $ORIGIN" -H "X-CSRF-Token: $CSRF" $API/contents/$ID/publish`, rồi `curl -sS -w '\n%{http_code}\n' $API/public/contents/smoke-starter` (không cookie) | publish `200`; public `200` |
 | S8 | `.../contents/$ID/unpublish` như S7, rồi lặp GET public | unpublish `200`; public `404` |

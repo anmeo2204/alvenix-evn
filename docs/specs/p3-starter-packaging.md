@@ -63,7 +63,7 @@ Mỗi bước ghi kỳ vọng một dòng (ví dụ bước 5: `goose status` li
 | S2 | Admin: mở `http://localhost:5173` | chuyển tới `/auth/login` |
 | S3 | Đăng nhập `admin@alvenix.vn` + `SEED_ADMIN_PASSWORD` | vào trang chủ; menu tài khoản có Sign out |
 | S4 | Admin `/users` | thấy danh sách user, có `admin@alvenix.vn` |
-| S5 | Admin `/roles` và `/permissions` | thấy role `developer`, `Administrator`, `User` (và `admin`/`editor`/`viewer` sau bootstrap) |
+| S5 | Admin `/roles` và `/permissions` | thấy role `developer` (và `admin`/`editor`/`viewer` sau bootstrap) |
 | S6 | API content (`curl` + cookie jar): login qua `POST /api/v1/auth/login` với header `Origin: <APP_ORIGIN>`, lấy `data.csrf_token`; `POST /api/v1/contents` (header `X-CSRF-Token`, `Origin`) tạo `draft` | 201, `status: draft` |
 | S7 | `POST /api/v1/contents/<id>/publish` rồi `GET /api/v1/public/contents/<slug>` **không cookie** | publish 200; public 200 |
 | S8 | `POST /api/v1/contents/<id>/unpublish` rồi lặp public GET | unpublish 200; public 404 |
