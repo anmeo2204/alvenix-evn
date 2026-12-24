@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -99,5 +100,16 @@ func TestCatalogAndRolesAreCopies(t *testing.T) {
 	SystemRoles()[1].Name = "changed"
 	if Catalog()[0].Name != ContentRead || SystemRoles()[0].Permissions[0] != ContentRead || SystemRoles()[1].Name != RoleEditor {
 		t.Fatal("callers can mutate the catalog or the system-role matrix")
+	}
+}
+
+// Names are resource.action in lower snake case; a typo here would silently
+// create a permission nobody checks.
+func TestCatalogNamesAreResourceDotAction(t *testing.T) {
+	re := regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+	for _, def := range Catalog() {
+		if !re.MatchString(string(def.Name)) {
+			t.Errorf("permission %q is not resource.action", def.Name)
+		}
 	}
 }
