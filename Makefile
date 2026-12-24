@@ -1,4 +1,4 @@
-.PHONY: dev dev-api dev-admin
+.PHONY: dev dev-api dev-admin fresh
 
 ifneq (,$(wildcard backend/.env))
 include backend/.env
@@ -45,3 +45,17 @@ ifeq ($(TAILSCALE_IP),)
 else
 	cd admin && npm run dev -- --host $(DEV_HOST) --port 5173 --strictPort
 endif
+
+# Rebuild the local database from nothing (like `php artisan migrate:fresh --seed`): drop the
+# public schema, apply every migration, seed developer + admin@alvenix.vn, register permissions.
+# db-seed refuses anything but APP_ENV=development|test on loopback with the contract database name.
+# Needs DATABASE_URL and SEED_ADMIN_PASSWORD (backend/.env or .env). FORCE=1 skips the prompt.
+fresh:
+ifneq ($(FORCE),1)
+	@printf 'Delete ALL data in the local database and rebuild it? [y/N] '; read ans; [ "$$ans" = y ] || [ "$$ans" = Y ] || { echo aborted; exit 1; }
+endif
+	cd backend && go run ./cmd/db-seed -wipe
+	cd backend && GOOSE_DRIVER=postgres GOOSE_DBSTRING="$$DATABASE_URL" GOOSE_MIGRATION_DIR=./migrations goose -env=none up
+	cd backend && go run ./cmd/db-seed
+	cd backend && go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts
+	@echo "fresh: done. Restart the API (make dev) and sign in as admin@alvenix.vn."

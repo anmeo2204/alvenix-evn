@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,7 @@ func TestParseArgs(t *testing.T) {
 		"positional":        {[]string{"extra"}, false, ""},
 		"positional + flag": {[]string{"-class", "UserSeeder", "extra"}, false, ""},
 		"unknown flag":      {[]string{"-email", "a@example.com"}, false, ""},
+		"wipe with class":   {[]string{"-wipe", "-class", "UserSeeder"}, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stderr bytes.Buffer
@@ -99,5 +101,15 @@ func TestCheckServer(t *testing.T) {
 				t.Fatalf("err = %v, want ok = %v", err, tc.wantOK)
 			}
 		})
+	}
+}
+
+func TestParseArgsWipe(t *testing.T) {
+	opts, ok := parseArgs([]string{"-wipe"}, io.Discard)
+	if !ok || !opts.wipe || opts.class != "" {
+		t.Fatalf("got %+v %v", opts, ok)
+	}
+	if opts, _ := parseArgs(nil, io.Discard); opts.wipe {
+		t.Fatal("wipe without the flag")
 	}
 }

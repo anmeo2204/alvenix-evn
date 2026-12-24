@@ -406,6 +406,17 @@ go run ./cmd/db-seed
 
 `goose up` chỉ đổi schema, tương đương `php artisan migrate`. `go run ./cmd/db-seed` đổ dữ liệu, tương đương `php artisan db:seed`, và không ghi vào bảng version của Goose. `DatabaseSeeder` kiểm tra password, chạy `RoleSeeder` (chỉ role `developer` toàn quyền không cần permission) rồi `UserSeeder` (user `admin@alvenix.vn`). Chỉ tài khoản do chính lượt đó tạo mới nhận role `developer`; tài khoản đã tồn tại không đổi password, trạng thái hay role, và `RoleSeeder` chạy riêng không gán role cho ai. Role cùng tên nhưng sai contract (`developer` không phải system hoặc có permission) làm lệnh thất bại và rollback, không bị sửa. `UserSeeder` đọc password từ biến môi trường `SEED_ADMIN_PASSWORD` (bắt buộc, không có mặc định, không nằm trong source). Giá trị phải đạt policy của Identity (15 đến 128 byte, cùng hash Argon2id với `create-user`); thiếu hoặc không đạt thì lệnh thất bại trước khi ghi database. Nhập bằng prompt ẩn như `DATABASE_URL`, ví dụ `IFS= read -r -s SEED_ADMIN_PASSWORD; export SEED_ADMIN_PASSWORD`. `db-seed` chỉ chạy khi `APP_ENV` được đặt rõ là `development` hoặc `test` (thiếu hay giá trị khác bị từ chối, không dùng mặc định) và host trong `DATABASE_URL` là loopback hoặc unix socket. Chạy lại không đổi password, role hay dữ liệu của tài khoản đã tồn tại. Chạy một class: `go run ./cmd/db-seed -class UserSeeder` hoặc `-class RoleSeeder`.
 
+### Khởi tạo lại database local từ đầu
+
+`make fresh` (từ gốc repo), tương đương `php artisan migrate:fresh --seed`:
+
+1. `go run ./cmd/db-seed -wipe`: xóa rồi tạo lại schema `public`, mất toàn bộ dữ liệu và bảng version của Goose. Cờ này dùng chung hàng rào với `db-seed`: chỉ chạy với `APP_ENV=development` hoặc `test`, host loopback và đúng tên database dev/test.
+2. `goose -env=none up`: chạy mọi migration.
+3. `go run ./cmd/db-seed`: tạo role `developer` và `admin@alvenix.vn`.
+4. `go run ./cmd/permission-sync -ts ../admin/src/features/identity/permissions.ts`: đăng ký permission.
+
+Cần `DATABASE_URL` và `SEED_ADMIN_PASSWORD` trong `backend/.env` hoặc `.env`, và `goose` trong `PATH`. Lệnh hỏi xác nhận; `make fresh FORCE=1` bỏ qua câu hỏi. File media trong thư mục lưu trữ local không bị xóa. Khởi động lại API sau khi chạy.
+
 User khác vẫn tạo bằng CLI. Lệnh hỏi password ẩn hai lần trong Terminal tương tác:
 
 ```sh

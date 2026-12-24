@@ -19,12 +19,14 @@ import (
 	"golang-core/backend/seeders"
 )
 
-const usage = "Usage: db-seed [-class <name>]\n" +
+const usage = "Usage: db-seed [-class <name>] | db-seed -wipe\n" +
 	"  without -class: run DatabaseSeeder (RoleSeeder, then UserSeeder)\n" +
-	"  with -class: run DatabaseSeeder, UserSeeder or RoleSeeder\n"
+	"  with -class: run DatabaseSeeder, UserSeeder or RoleSeeder\n" +
+	"  -wipe: drop and recreate the public schema (all data and the goose version table), seed nothing\n"
 
 type options struct {
 	class string
+	wipe  bool
 }
 
 // parseArgs accepts -class and --class. It reports false after printing usage
@@ -34,12 +36,13 @@ func parseArgs(args []string, stderr io.Writer) (options, bool) {
 	flags.SetOutput(stderr)
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	class := flags.String("class", "", "Seeder class name; default runs DatabaseSeeder")
+	wipe := flags.Bool("wipe", false, "Drop and recreate the public schema instead of seeding")
 	if err := flags.Parse(args); err != nil {
 		return options{}, false
 	}
 	given := false
 	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "class" })
-	if flags.NArg() != 0 || (given && strings.TrimSpace(*class) == "") {
+	if flags.NArg() != 0 || (given && strings.TrimSpace(*class) == "") || (given && *wipe) {
 		flags.Usage()
 		return options{}, false
 	}
@@ -48,7 +51,7 @@ func parseArgs(args []string, stderr io.Writer) (options, bool) {
 		flags.Usage()
 		return options{}, false
 	}
-	return options{class: name}, true
+	return options{class: name, wipe: *wipe}, true
 }
 
 func main() { os.Exit(run()) }
@@ -89,6 +92,15 @@ func run() int {
 	if err := checkServer(appEnv, dbName, addr); err != nil {
 		slog.Error(err.Error())
 		return 1
+	}
+	if opts.wipe {
+		// Same guards as seeding: development/test, loopback, the contract database name.
+		if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+			slog.Error("wipe failed", "error", err)
+			return 1
+		}
+		slog.Info("public schema recreated; run goose up next", "database", dbName)
+		return 0
 	}
 	seed, err := seeders.ByName(opts.class)
 	if err != nil {
