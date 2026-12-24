@@ -16,7 +16,8 @@ import {mediaMenuItems, mediaRoutes} from '@/features/media/registration'
 import {appRoutes, authRoutes, routePresentation} from '@/routes'
 
 function flatten(items: MenuItem[]): MenuItem[] {
-    return items.flatMap((item) => [item, ...flatten(item.children ?? [])])
+    // Leaves only: group nodes (children, no route) are layout, not entries.
+    return items.flatMap((item) => (item.children ? flatten(item.children) : [item]))
 }
 const scenarios: {name: string; authenticated: boolean; permissions: Permission[]}[] = [
     {name: 'guest', authenticated: false, permissions: []},

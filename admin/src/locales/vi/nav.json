@@ -1,4 +1,6 @@
 {
+    "groupAccess": "Quản trị",
+    "groupContent": "Nội dung",
     "users": "Người dùng",
     "roles": "Vai trò",
     "contents": "Nội dung",

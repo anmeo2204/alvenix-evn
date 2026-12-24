@@ -1,4 +1,4 @@
-import {Home, Users} from 'lucide-react'
+import {FileText, Home, ShieldCheck, Users} from 'lucide-react'
 import type {MenuItem, MenuSection} from '@/types/menu'
 import {rolesMenuItems} from '@/features/roles/menu'
 import {contentMenuItems} from '@/features/content/menu'
@@ -15,11 +15,22 @@ export const menu: MenuSection[] = [
         icon: Home,
         items: [
             {key: 'home', label: 'Home', icon: Home, to: '/'},
-            {key: 'users', label: 'Users', icon: Users, to: '/users', requiredPermission: 'users.read'},
-            ...rolesMenuItems,
-            ...contentMenuItems,
-            ...taxonomyMenuItems,
-            ...mediaMenuItems,
+            // Groups collapse into accordions (hidden entirely when the user can read none of their children).
+            {
+                key: 'groupAccess',
+                label: 'Access',
+                icon: ShieldCheck,
+                children: [
+                    {key: 'users', label: 'Users', icon: Users, to: '/users', requiredPermission: 'users.read'},
+                    ...rolesMenuItems,
+                ],
+            },
+            {
+                key: 'groupContent',
+                label: 'Content',
+                icon: FileText,
+                children: [...contentMenuItems, ...taxonomyMenuItems, ...mediaMenuItems],
+            },
         ],
     },
 ]

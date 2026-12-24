@@ -1,4 +1,6 @@
 {
+    "groupAccess": "Access",
+    "groupContent": "Content",
     "users": "Users",
     "roles": "Roles",
     "contents": "Content",
