@@ -127,6 +127,18 @@ export function PermissionCards({
                 </div>
             </div>
             {groups.length === 0 && <p className="text-sm text-muted-foreground">{t('noResourceMatch')}</p>}
+            {!readOnly && (
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                        <Lock aria-hidden className="h-3.5 w-3.5" />
+                        {t('protectedHint')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warning" />
+                        {t('unsaved')}
+                    </span>
+                </p>
+            )}
             <div className="space-y-4">
                 {groups.map(([resource, perms]) => {
                     // The read-only catalog has no controls at all: cards always open.

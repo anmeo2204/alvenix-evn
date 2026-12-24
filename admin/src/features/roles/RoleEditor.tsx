@@ -27,7 +27,7 @@ import {
     type CatalogPermission,
 } from './api'
 import {PermissionCards} from './PermissionCards'
-import {usePermissionLabel} from './permissionLabel'
+import {PermissionDiff} from './PermissionDiff'
 import {RoleError} from './shared'
 import {useOwned} from './useRoleLoad'
 
@@ -46,7 +46,6 @@ export function RoleEditor({
     onDeleted: () => void
 }) {
     const {t} = useTranslation('roles')
-    const label = usePermissionLabel()
     // Both panels stay mounted (hidden) so drafts survive switching tabs.
     const [tab, setTab] = useState(initial ? 'permissions' : 'info')
     const auth = useAuth()
@@ -341,31 +340,7 @@ export function RoleEditor({
                         <p>{t('deleteConfirm', {name: role?.name})}</p>
                     ) : (
                         confirm?.kind === 'permissions' && (
-                            <>
-                                <p>
-                                    {t('fullReplacement', {
-                                        list: confirm.permissions.map(label).join(', ') || t('emptySet'),
-                                    })}
-                                </p>
-                                <p>
-                                    {t('additions', {
-                                        list:
-                                            confirm.permissions
-                                                .filter((p) => !role?.permissions.includes(p))
-                                                .map(label)
-                                                .join(', ') || t('none'),
-                                    })}
-                                </p>
-                                <p>
-                                    {t('removals', {
-                                        list:
-                                            role?.permissions
-                                                .filter((p) => !confirm.permissions.includes(p))
-                                                .map(label)
-                                                .join(', ') || t('none'),
-                                    })}
-                                </p>
-                            </>
+                            <PermissionDiff current={role?.permissions ?? []} next={confirm.permissions} />
                         )
                     )}
                 </Modal>
