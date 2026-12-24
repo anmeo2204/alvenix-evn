@@ -250,10 +250,12 @@ def smoke():
                 "content.read", "content.create", "content.update", "content.delete",
                 "content.publish", "roles.read", "roles.manage", "users.roles.read",
                 "users.roles.manage", "users.read", "users.manage",
-                "users.credentials.manage", "categories.read", "categories.manage",
-                "tags.read", "tags.manage", "media.read", "media.upload",
-                "media.update", "media.delete", "media.restore", "media.publish",
-                "media.manage",
+                "users.credentials.manage", "categories.read", "categories.create",
+                "categories.update", "categories.delete", "categories.reorder",
+                "tags.read", "tags.create", "tags.update", "tags.delete",
+                "media.read", "media.upload", "media.update", "media.delete",
+                "media.restore", "media.publish", "media_folders.read",
+                "media_folders.create", "media_folders.update", "media_folders.delete",
             }
             require(isinstance(permissions, list)
                     and sorted(item.get("name", "") for item in permissions)

@@ -21,7 +21,10 @@ export function TagsPage() {
     const [editing, setEditing] = useState<Editing>(null)
     const [removing, setRemoving] = useState<Tag | null>(null)
     const [actionError, setActionError] = useState<unknown>()
-    const manage = can('tags.manage')
+    const canCreate = can('tags.create')
+    const canUpdate = can('tags.update')
+    const canDelete = can('tags.delete')
+    const rowActions = canUpdate || canDelete
 
     async function confirmDelete() {
         if (!removing) return
@@ -34,12 +37,13 @@ export function TagsPage() {
         }
         setRemoving(null)
     }
+    const editAllowed = editing ? (editing.tag ? canUpdate : canCreate) : false
     return (
         <>
             <PageHeader
                 title={t('tags')}
                 action={
-                    manage && (
+                    canCreate && (
                         <Button onClick={() => setEditing({})}>
                             <Plus aria-hidden className="h-3.5 w-3.5" />
                             {t('newTag')}
@@ -58,7 +62,7 @@ export function TagsPage() {
                             <THead>
                                 <Th>{t('name')}</Th>
                                 <Th>{t('slug')}</Th>
-                                {manage && <Th />}
+                                {rowActions && <Th />}
                             </THead>
                             <tbody>
                                 {data.items.map((tag) => (
@@ -67,29 +71,33 @@ export function TagsPage() {
                                         <Td>
                                             <code className="text-xs text-muted-foreground">{tag.slug}</code>
                                         </Td>
-                                        {manage && (
+                                        {rowActions && (
                                             <Td>
                                                 <div className="flex justify-end gap-1">
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={() => setEditing({tag})}
-                                                    >
-                                                        <Pencil aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('edit')}
-                                                        <span className="sr-only"> {tag.name}</span>
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        tone="danger"
-                                                        className="text-danger"
-                                                        onClick={() => setRemoving(tag)}
-                                                    >
-                                                        <Trash2 aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('delete')}
-                                                        <span className="sr-only"> {tag.name}</span>
-                                                    </Button>
+                                                    {canUpdate && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            onClick={() => setEditing({tag})}
+                                                        >
+                                                            <Pencil aria-hidden className="h-3.5 w-3.5" />
+                                                            {t('edit')}
+                                                            <span className="sr-only"> {tag.name}</span>
+                                                        </Button>
+                                                    )}
+                                                    {canDelete && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            tone="danger"
+                                                            className="text-danger"
+                                                            onClick={() => setRemoving(tag)}
+                                                        >
+                                                            <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                                            {t('delete')}
+                                                            <span className="sr-only"> {tag.name}</span>
+                                                        </Button>
+                                                    )}
                                                 </div>
                                             </Td>
                                         )}
@@ -112,11 +120,11 @@ export function TagsPage() {
                 )}
             </Card>
             <Modal
-                open={!!editing && manage}
+                open={!!editing && editAllowed}
                 title={editing?.tag ? t('editTag') : t('newTag')}
                 onClose={() => setEditing(null)}
             >
-                {editing && manage && (
+                {editing && editAllowed && (
                     <TagForm
                         key={editing.tag?.id ?? 'new'}
                         tag={editing.tag}

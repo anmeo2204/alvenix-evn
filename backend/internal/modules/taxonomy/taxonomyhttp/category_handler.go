@@ -38,10 +38,10 @@ func (h *CategoryHandler) Register(api *gin.RouterGroup) {
 	categories.GET("", h.require(rbac.CategoriesRead), h.list)
 	categories.GET("/tree", h.require(rbac.CategoriesRead), h.tree)
 	categories.GET("/:id", h.require(rbac.CategoriesRead), h.get)
-	categories.POST("", h.csrf, h.require(rbac.CategoriesManage), h.create)
-	categories.PATCH("/:id", h.csrf, h.require(rbac.CategoriesManage), h.update)
-	categories.POST("/:id/move", h.csrf, h.require(rbac.CategoriesManage), h.move)
-	categories.DELETE("/:id", h.csrf, h.require(rbac.CategoriesManage), h.delete)
+	categories.POST("", h.csrf, h.require(rbac.CategoriesCreate), h.create)
+	categories.PATCH("/:id", h.csrf, h.require(rbac.CategoriesUpdate), h.update)
+	categories.POST("/:id/move", h.csrf, h.require(rbac.CategoriesReorder), h.move)
+	categories.DELETE("/:id", h.csrf, h.require(rbac.CategoriesDelete), h.delete)
 }
 
 func (h *CategoryHandler) require(p rbac.Permission) gin.HandlerFunc {

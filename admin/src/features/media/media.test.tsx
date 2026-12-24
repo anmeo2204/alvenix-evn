@@ -264,9 +264,9 @@ describe('MediaLibrary', () => {
         })
         expect(await screen.findByText('File too large')).toBeTruthy()
     })
-    it('manages folders with media.manage', async () => {
+    it('manages folders with media_folders permissions', async () => {
         const {writes} = renderApp(<MediaLibrary />, {
-            permissions: ['media.read', 'media.manage'],
+            permissions: ['media.read', 'media_folders.read', 'media_folders.create', 'media_folders.update', 'media_folders.delete'],
             handler: library([], (path, method) =>
                 path === '/media/folders'
                     ? method === 'GET'

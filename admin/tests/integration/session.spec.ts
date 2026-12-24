@@ -33,7 +33,7 @@ function permissions(granted: boolean) {
     sql(
         "DELETE FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE name='acceptance');" +
             (granted
-                ? "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.name='acceptance' AND p.name IN ('categories.read','categories.manage')"
+                ? "INSERT INTO role_permissions SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.name='acceptance' AND p.name IN ('categories.read','categories.create')"
                 : ''),
     )
 }

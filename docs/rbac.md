@@ -23,7 +23,7 @@ Xóa user, role hay permission xóa các dòng junction tương ứng. Xóa dòn
 
 ## Đặt tên permission
 
-Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code: mỗi module khai báo permission của mình, `rbac.Catalog()` gom lại; không do API tạo. Đăng ký vào database bằng `go run ./cmd/permission-sync` (xem [Mở rộng core](extending.md)). Catalog v1 có đúng 23 permission:
+Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh sách thuộc code: mỗi module khai báo permission của mình, `rbac.Catalog()` gom lại; không do API tạo. Đăng ký vào database bằng `go run ./cmd/permission-sync` (xem [Mở rộng core](extending.md)). Catalog có 31 permission (con số do `permissions_test.go` ghim):
 
 | Permission | Mô tả | Dùng ở |
 | --- | --- | --- |
@@ -40,12 +40,24 @@ Dạng `resource.action`, chữ thường, phân tách bằng dấu chấm. Danh
 | `users.manage` | Create users and manage account status | POST `/users`, PATCH active |
 | `users.credentials.manage` | Manage credentials and revoke sessions | PATCH email, PUT password, DELETE sessions |
 | `categories.read` | Read categories | GET `/categories`, GET `/categories/tree`, GET `/categories/:id` |
-| `categories.manage` | Create, update and delete categories | POST `/categories`, PATCH và DELETE `/categories/:id` |
+| `categories.create` | Create categories | POST `/categories` |
+| `categories.update` | Update categories | PATCH `/categories/:id` |
+| `categories.delete` | Delete categories | DELETE `/categories/:id` |
+| `categories.reorder` | Move and reorder categories | POST `/categories/:id/move` |
 | `tags.read` | Read tags | GET `/tags`, GET `/tags/:id` |
-| `tags.manage` | Create, update and delete tags | POST `/tags`, PATCH và DELETE `/tags/:id` |
+| `tags.create` | Create tags | POST `/tags` |
+| `tags.update` | Update tags | PATCH `/tags/:id` |
+| `tags.delete` | Delete tags | DELETE `/tags/:id` |
 | `media.read` | Read media | GET `/media`, GET `/media/:id`, GET `/media/:id/file`, GET `/media/:id/variants`, GET `/media/:id/variants/:variant` |
 | `media.delete` | Delete media | DELETE `/media/:id` (xóa mềm), DELETE `/media/:id/purge` (xóa vĩnh viễn, bỏ qua thời hạn lưu) |
 | `media.restore` | Restore media | POST `/media/:id/restore`, GET `/media/deleted` |
+| `media.upload`, `media.update`, `media.publish` | Upload, update, publish media | POST `/media`; PATCH `/media/:id`; POST `/media/:id/publish`, `/unpublish` |
+| `media_folders.read` | Read media folders | GET `/media/folders` |
+| `media_folders.create` | Create media folders | POST `/media/folders` |
+| `media_folders.update` | Rename media folders | PATCH `/media/folders/:id` |
+| `media_folders.delete` | Delete media folders | DELETE `/media/folders/:id` |
+
+Trước migration `20261127000100`/`20261127000200`, ba quyền gộp `categories.manage`, `tags.manage` và `media.manage` (chỉ dùng cho thư mục) cấp mọi thao tác ghi. Migration tách chúng: role nào giữ quyền gộp nhận đủ các quyền mới tương ứng, rồi quyền gộp bị xóa; Down gộp lại.
 
 Route liên kết của Taxonomy dùng permission của Content, không có permission riêng: GET `/contents/:id/categories` và `/contents/:id/tags` đòi `content.read`; PUT hai route đó đòi `content.update`. Chi tiết ở [Taxonomy](taxonomy.md).
 
@@ -142,7 +154,7 @@ Thành công bọc trong `{"data": ...}`.
 
 **Role** luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL trong database thành `""`), `is_system`, `permissions` (`string[]`), `created_at`, `updated_at` (RFC 3339, UTC, đuôi `Z`). `permissions` sắp xếp theo thứ tự byte (collation `C`), là `[]` khi rỗng và không bao giờ `null`.
 
-**Permission item**: đúng hai field `name` và `description`. `GET /permissions` trả đúng 23 permission của catalog, sắp xếp `name` tăng dần, đọc từ code chứ không từ database.
+**Permission item**: đúng hai field `name` và `description`. `GET /permissions` trả đủ permission của catalog, sắp xếp `name` tăng dần, đọc từ code chứ không từ database.
 
 **Sắp xếp.** `GET /roles` sắp `name` rồi `id` tăng dần, collation `C` (thứ tự byte: `Billing` < `admin` < `alpha`). `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng một dạng, mảng role object sắp `name`, `id`. User không có role thì `[]`.
 
@@ -208,7 +220,7 @@ Down của `20261117100100_rbac.sql` xóa bốn bảng và mọi role, permissio
 
 1. Thêm hằng `Permission` và dòng mô tả vào `catalog` trong `internal/modules/rbac/permissions.go`. Tên dạng `resource.action`, tối đa 150 ký tự.
 2. `developer` tự có permission mới theo tên role; không có ma trận system role để sửa. Gán cho custom role qua API.
-3. Cập nhật test ghim catalog (`permissions_test.go` ghim đúng 23 permission) và `TestManagementListPermissions`.
+3. Cập nhật test ghim catalog (`permissions_test.go` ghim danh sách catalog) và `TestManagementListPermissions`.
 4. Gắn `rbachttp.RequirePermission(authz, rbac.<Quyền>)` cho từng route lúc `Register`. Thứ tự: đọc `Auth()` → `RequirePermission`; ghi `Auth()` → `CSRF()` → `RequirePermission`. Module nhận `authz` qua constructor như `contenthttp.New`.
 5. Sau khi deploy, chạy `go run ./cmd/permission-sync` để tạo dòng permission. Trước bước này `GET /permissions` đã liệt kê permission mới (đọc từ code) nhưng `PUT /roles/:id/permissions` có permission đó trả 500.
 6. Thêm test: route đòi đúng permission, user thiếu quyền nhận 403 và dữ liệu không đổi, không session 401, CSRF/Origin sai 403 trước khi hỏi quyền (mẫu: `internal/app/content_authz_test.go`).

@@ -28,7 +28,7 @@ function Probe() {
             <RequirePermission requiredPermission="categories.read">
                 <Child />
             </RequirePermission>
-            <PermissionGate requiredPermission="categories.manage">
+            <PermissionGate requiredPermission="categories.create">
                 <button>Manage</button>
             </PermissionGate>
         </>
@@ -55,7 +55,7 @@ function deferred() {
     })
     return {promise, resolve, reject}
 }
-const snapshot = (permissions: unknown = ['categories.read', 'categories.manage'], token = 'csrf') =>
+const snapshot = (permissions: unknown = ['categories.read', 'categories.create'], token = 'csrf') =>
     new Response(
         JSON.stringify({data: {user: {id: '1', email: 'a@example.test'}, csrf_token: token, permissions}}),
     )
@@ -231,7 +231,7 @@ describe('transport observation without replay', () => {
         await ready()
         const requests = [deferred(), deferred(), deferred()]
         requests.forEach((r) => fetch.mockReturnValueOnce(r.promise))
-        const options = {method: 'POST', requiredPermission: 'categories.manage' as const}
+        const options = {method: 'POST', requiredPermission: 'categories.create' as const}
         const calls = [
             apiRequest('/categories', options),
             apiUpload('/categories', new File(['x'], 'x'), options),

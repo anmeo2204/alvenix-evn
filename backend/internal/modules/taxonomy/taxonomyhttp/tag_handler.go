@@ -37,9 +37,9 @@ func (h *TagHandler) Register(api *gin.RouterGroup) {
 	tags := api.Group("/tags", noStore, h.auth)
 	tags.GET("", h.require(rbac.TagsRead), h.list)
 	tags.GET("/:id", h.require(rbac.TagsRead), h.get)
-	tags.POST("", h.csrf, h.require(rbac.TagsManage), h.create)
-	tags.PATCH("/:id", h.csrf, h.require(rbac.TagsManage), h.update)
-	tags.DELETE("/:id", h.csrf, h.require(rbac.TagsManage), h.delete)
+	tags.POST("", h.csrf, h.require(rbac.TagsCreate), h.create)
+	tags.PATCH("/:id", h.csrf, h.require(rbac.TagsUpdate), h.update)
+	tags.DELETE("/:id", h.csrf, h.require(rbac.TagsDelete), h.delete)
 }
 
 func (h *TagHandler) require(p rbac.Permission) gin.HandlerFunc {

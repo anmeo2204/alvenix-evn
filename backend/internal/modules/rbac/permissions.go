@@ -29,16 +29,24 @@ const (
 	UsersRolesRead         Permission = "users.roles.read"
 	UsersRolesManage       Permission = "users.roles.manage"
 	CategoriesRead         Permission = taxonomy.PermCategoriesRead
-	CategoriesManage       Permission = taxonomy.PermCategoriesManage
 	TagsRead               Permission = taxonomy.PermTagsRead
-	TagsManage             Permission = taxonomy.PermTagsManage
+	CategoriesCreate       Permission = taxonomy.PermCategoriesCreate
+	CategoriesUpdate       Permission = taxonomy.PermCategoriesUpdate
+	CategoriesDelete       Permission = taxonomy.PermCategoriesDelete
+	CategoriesReorder      Permission = taxonomy.PermCategoriesReorder
+	TagsCreate             Permission = taxonomy.PermTagsCreate
+	TagsUpdate             Permission = taxonomy.PermTagsUpdate
+	TagsDelete             Permission = taxonomy.PermTagsDelete
+	MediaFoldersRead       Permission = media.PermFoldersRead
+	MediaFoldersCreate     Permission = media.PermFoldersCreate
+	MediaFoldersUpdate     Permission = media.PermFoldersUpdate
+	MediaFoldersDelete     Permission = media.PermFoldersDelete
 	MediaRead              Permission = media.PermRead
 	MediaUpload            Permission = media.PermUpload
 	MediaUpdate            Permission = media.PermUpdate
 	MediaDelete            Permission = media.PermDelete
 	MediaRestore           Permission = media.PermRestore
 	MediaPublish           Permission = media.PermPublish
-	MediaManage            Permission = media.PermManage
 )
 
 // RoleDeveloper is the only built-in role (a system role, seeded or granted by

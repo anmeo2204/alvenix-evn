@@ -56,10 +56,11 @@ func TestListPermissionsIsTheSortedCatalog(t *testing.T) {
 		got = append(got, item.Name)
 	}
 	want := []string{
-		"categories.manage", "categories.read",
+		"categories.create", "categories.delete", "categories.read", "categories.reorder", "categories.update",
 		"content.create", "content.delete", "content.publish", "content.read", "content.update",
-		"media.delete", "media.manage", "media.publish", "media.read", "media.restore", "media.update", "media.upload",
-		"roles.manage", "roles.read", "tags.manage", "tags.read",
+		"media.delete", "media.publish", "media.read", "media.restore", "media.update", "media.upload",
+		"media_folders.create", "media_folders.delete", "media_folders.read", "media_folders.update",
+		"roles.manage", "roles.read", "tags.create", "tags.delete", "tags.read", "tags.update",
 		"users.credentials.manage", "users.manage", "users.read", "users.roles.manage", "users.roles.read",
 	}
 	if !slices.Equal(got, want) {

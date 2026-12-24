@@ -27,7 +27,11 @@ export function CategoriesPage() {
     const [editing, setEditing] = useState<Editing>(null)
     const [removing, setRemoving] = useState<Category | null>(null)
     const [actionError, setActionError] = useState<unknown>()
-    const manage = can('categories.manage')
+    const canCreate = can('categories.create')
+    const canUpdate = can('categories.update')
+    const canDelete = can('categories.delete')
+    const canReorder = can('categories.reorder')
+    const rowActions = canUpdate || canDelete || canReorder
     const flat = flattenTree(data ?? [])
     const moving = useRef(false)
     const [notice, setNotice] = useState('')
@@ -71,12 +75,14 @@ export function CategoriesPage() {
         }
         setRemoving(null)
     }
+    // The form creates or edits; each needs its own permission.
+    const editAllowed = editing ? (editing.category ? canUpdate : canCreate) : false
     return (
         <>
             <PageHeader
                 title={t('categories')}
                 action={
-                    manage && (
+                    canCreate && (
                         <Button onClick={() => setEditing({})}>
                             <Plus aria-hidden className="h-3.5 w-3.5" />
                             {t('newCategory')}
@@ -98,7 +104,7 @@ export function CategoriesPage() {
                             <THead>
                                 <Th>{t('name')}</Th>
                                 <Th>{t('slug')}</Th>
-                                {manage && <Th />}
+                                {rowActions && <Th />}
                             </THead>
                             <tbody>
                                 {flat.map(({category, depth, first, last}) => (
@@ -122,51 +128,69 @@ export function CategoriesPage() {
                                                 {category.slug}
                                             </code>
                                         </Td>
-                                        {manage && (
+                                        {rowActions && (
                                             <Td>
                                                 <div className="flex justify-end gap-1">
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        data-move={`${category.id}:up`}
-                                                        disabled={first}
-                                                        aria-label={t('moveUpNamed', {name: category.name})}
-                                                        onClick={() => void move(category, 'up')}
-                                                    >
-                                                        <ArrowUp aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('moveUp')}
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        data-move={`${category.id}:down`}
-                                                        disabled={last}
-                                                        aria-label={t('moveDownNamed', {name: category.name})}
-                                                        onClick={() => void move(category, 'down')}
-                                                    >
-                                                        <ArrowDown aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('moveDown')}
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={() => setEditing({category})}
-                                                    >
-                                                        <Pencil aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('edit')}
-                                                        <span className="sr-only"> {category.name}</span>
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        tone="danger"
-                                                        className="text-danger"
-                                                        onClick={() => setRemoving(category)}
-                                                    >
-                                                        <Trash2 aria-hidden className="h-3.5 w-3.5" />
-                                                        {t('delete')}
-                                                        <span className="sr-only"> {category.name}</span>
-                                                    </Button>
+                                                    {canReorder && (
+                                                        <>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                data-move={`${category.id}:up`}
+                                                                disabled={first}
+                                                                aria-label={t('moveUpNamed', {
+                                                                    name: category.name,
+                                                                })}
+                                                                onClick={() => void move(category, 'up')}
+                                                            >
+                                                                <ArrowUp
+                                                                    aria-hidden
+                                                                    className="h-3.5 w-3.5"
+                                                                />
+                                                                {t('moveUp')}
+                                                            </Button>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                data-move={`${category.id}:down`}
+                                                                disabled={last}
+                                                                aria-label={t('moveDownNamed', {
+                                                                    name: category.name,
+                                                                })}
+                                                                onClick={() => void move(category, 'down')}
+                                                            >
+                                                                <ArrowDown
+                                                                    aria-hidden
+                                                                    className="h-3.5 w-3.5"
+                                                                />
+                                                                {t('moveDown')}
+                                                            </Button>
+                                                        </>
+                                                    )}
+                                                    {canUpdate && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            onClick={() => setEditing({category})}
+                                                        >
+                                                            <Pencil aria-hidden className="h-3.5 w-3.5" />
+                                                            {t('edit')}
+                                                            <span className="sr-only"> {category.name}</span>
+                                                        </Button>
+                                                    )}
+                                                    {canDelete && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            tone="danger"
+                                                            className="text-danger"
+                                                            onClick={() => setRemoving(category)}
+                                                        >
+                                                            <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                                                            {t('delete')}
+                                                            <span className="sr-only"> {category.name}</span>
+                                                        </Button>
+                                                    )}
                                                 </div>
                                             </Td>
                                         )}
@@ -177,11 +201,11 @@ export function CategoriesPage() {
                     ))}
             </Card>
             <Modal
-                open={!!editing && manage}
+                open={!!editing && editAllowed}
                 title={editing?.category ? t('editCategory') : t('newCategory')}
                 onClose={() => setEditing(null)}
             >
-                {editing && manage && (
+                {editing && editAllowed && (
                     <CategoryForm
                         key={editing.category?.id ?? 'new'}
                         category={editing.category}

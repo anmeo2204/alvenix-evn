@@ -27,7 +27,7 @@ export function MediaLibrary() {
     const [query, setQuery] = useState<MediaQuery>({page: 1})
     const load = useCallback((signal: AbortSignal) => listMedia(query, signal), [query])
     const media = useLoad(load, can('media.read'))
-    const folders = useLoad(listFolders, can('media.manage'))
+    const folders = useLoad(listFolders, can('media_folders.read'))
     const settling = media.data?.items.some((m) => m.status === 'processing' || m.status === 'uploading')
     const {refresh} = media
     useEffect(() => {
@@ -162,7 +162,7 @@ export function MediaLibrary() {
         ...(folders.data ?? []).map((f) => ({value: f.id, label: f.name})),
     ]
     const items = media.data && viewMedia(media.data.items, search, sort)
-    const canMove = can('media.update') && can('media.manage')
+    const canMove = can('media.update') && can('media_folders.read')
     const openIndex = items ? items.findIndex((m) => m.id === openId) : -1
     const detail = openIndex >= 0 ? items?.[openIndex] : undefined
     const filtered = !!(query.kind || query.status || query.folder_id || search.trim())
@@ -213,9 +213,12 @@ export function MediaLibrary() {
                         />
                     </>
                 )}
-                {can('media.manage') && (
+                {can('media_folders.read') && (
                     <Folders
                         folders={folders}
+                        canCreate={can('media_folders.create')}
+                        canUpdate={can('media_folders.update')}
+                        canDelete={can('media_folders.delete')}
                         selected={query.folder_id ?? ''}
                         onSelect={(folder_id) => setQuery({...query, folder_id, page: 1})}
                         onChange={folders.reload}

@@ -44,9 +44,9 @@ object keys and credentials are never metadata fields.
   while any live published Content references the Media. The check and update
   share a transaction and Media row lock. Cross-module Content publication and
   link-write coordination is reserved for P09.6.
-- `GET /media/folders` requires `media.manage` and returns an array. `POST
+- `GET /media/folders` requires `media_folders.read` and returns an array. `POST
   /media/folders`, `PATCH /media/folders/:id` and `DELETE /media/folders/:id`
-  require `media.manage`, session and CSRF. Create requires `name`; patch accepts
+  require `media_folders.create` (POST), `media_folders.update` (PATCH) or `media_folders.delete` (DELETE), session and CSRF. Create requires `name`; patch accepts
   only `name` and nullable `parent_id`. Cycles and occupied deletion return 409.
   Create returns 201, updates 200, deletion 204. Folders never move stored bytes.
 - `GET /media/:id/file` and `/media/:id/variants/:variant` require an active

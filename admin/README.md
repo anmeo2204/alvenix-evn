@@ -275,7 +275,7 @@ keeps known identity/CSRF for Home/logout, blocks permission content and exposes
 Generations fence old responses, revisions bound late 403 waves, and login/logout HTTP is
 serialized to preserve browser Set-Cookie order. No automatic mutation replay or `/me` retry.
 
-Use `usePermission()` or `<PermissionGate requiredPermission="categories.manage">` for
+Use `usePermission()` or `<PermissionGate requiredPermission="categories.create">` for
 actions and `AppRoute.requiredPermission` / `MenuItem.requiredPermission` for a single
 catalog requirement. Routes use `RequirePermission` before mounting their child. All menu
 consumers filter empty ancestors, including sidebar search/favorites, dual rail, mega menu

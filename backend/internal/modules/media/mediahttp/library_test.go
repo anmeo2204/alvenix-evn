@@ -114,7 +114,7 @@ func TestLibraryPermissionBoundary(t *testing.T) {
 		{"delete permission", "DELETE", "/media/" + testID, true, true, rbac.MediaUpdate, 403},
 		{"delete allowed", "DELETE", "/media/" + testID, true, true, rbac.MediaDelete, 204},
 		{"folders read-only denied", "GET", "/media/folders", true, true, rbac.MediaRead, 403},
-		{"folders manage allowed", "GET", "/media/folders", true, true, rbac.MediaManage, 200},
+		{"folders read allowed", "GET", "/media/folders", true, true, rbac.MediaFoldersRead, 200},
 		{"media detail still resolves", "GET", "/media/" + testID, true, true, rbac.MediaRead, 200},
 		{"private anonymous", "GET", "/media/" + testID + "/file", false, true, rbac.MediaRead, 401},
 		{"private forbidden", "GET", "/media/" + testID + "/variants/webp-v1", true, true, rbac.MediaUpdate, 403},

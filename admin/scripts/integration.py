@@ -309,7 +309,8 @@ def run_phase(phase, files, expected):
             # The product ships only developer; acceptance still exercises admin/editor/viewer
             # as fixture system roles (same bundles as backend rbactest).
             editor = ("'content.read','content.create','content.update','content.publish','categories.read',"
-                      "'categories.manage','tags.read','tags.manage','media.read','media.upload','media.update'")
+                      "'categories.create','categories.update','categories.delete','categories.reorder',"
+                      "'tags.read','tags.create','tags.update','tags.delete','media.read','media.upload','media.update'")
             viewer = "'content.read','categories.read','tags.read','media.read'"
             sql("INSERT INTO roles(name,description,is_system) VALUES ('admin','Fixture admin',true),"
                 "('editor','Fixture editor',true),('viewer','Fixture viewer',true); "
@@ -323,7 +324,7 @@ def run_phase(phase, files, expected):
             require(sql("SELECT count(*) FROM users WHERE email='" + email + "'") == '1', 'Run account readback failed')
             # Keep the original category actor/custom role initially without any grants.
             sql("INSERT INTO roles(name) VALUES ('acceptance'); INSERT INTO permissions(name) VALUES "
-                "('categories.read'),('categories.manage') ON CONFLICT (name) DO NOTHING; INSERT INTO user_roles SELECT u.id,r.id FROM users u "
+                "('categories.read'),('categories.create') ON CONFLICT (name) DO NOTHING; INSERT INTO user_roles SELECT u.id,r.id FROM users u "
                 "CROSS JOIN roles r WHERE u.email='" + email + "' AND r.name='acceptance'")
             env.update(ADMIN_INTEGRATION_EMAIL=email, ADMIN_INTEGRATION_PASSWORD=secret)
             # Separate run-owned actors; credentials exist only in child environment/memory.

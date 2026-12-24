@@ -500,7 +500,7 @@ func TestContentLinkRoutesAskTheirPermission(t *testing.T) {
 				// Every permission but the required one is not enough, the
 				// taxonomy permissions included.
 				denied := newLinkMemoryRepo()
-				authz := grant(other, rbac.CategoriesRead, rbac.CategoriesManage, rbac.TagsRead, rbac.TagsManage, rbac.ContentCreate, rbac.ContentDelete)
+				authz := grant(other, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete, rbac.ContentCreate, rbac.ContentDelete)
 				do(linkRouterWith(denied, authz), method, linkPath(linkContentID, kind), body, headers).requireError(t, 403, "FORBIDDEN")
 				if !reflect.DeepEqual(authz.asked, []rbac.Permission{perm}) || denied.replaces != 0 {
 					t.Fatalf("asked=%v replaces=%d, want only %s", authz.asked, denied.replaces, perm)

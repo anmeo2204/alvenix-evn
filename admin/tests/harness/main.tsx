@@ -38,7 +38,7 @@ function Categories() {
         try {
             await apiRequest('/categories', {
                 method: 'POST',
-                requiredPermission: 'categories.manage',
+                requiredPermission: 'categories.create',
                 body: {name: 'Acceptance category', slug: 'acceptance-category'},
             })
             setResult('Category created')
@@ -54,7 +54,7 @@ function Categories() {
         <>
             <h1>Protected categories</h1>
             <p role="status">{result}</p>
-            <PermissionGate requiredPermission="categories.manage">
+            <PermissionGate requiredPermission="categories.create">
                 <button onClick={() => void create()}>Create category</button>
             </PermissionGate>
         </>

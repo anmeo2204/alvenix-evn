@@ -8,7 +8,7 @@ test('isolated harness guest, forbidden, grant and revoke', async ({page, auth})
     await expect(page.getByRole('alert')).toContainText('do not have permission')
     await expect(page.getByText('Categories menu')).toHaveCount(0)
     await expect(page.getByRole('heading', {name: 'Protected categories'})).toHaveCount(0)
-    auth.permissions = ['categories.read', 'categories.manage']
+    auth.permissions = ['categories.read', 'categories.create']
     await page.getByRole('button', {name: 'Refresh permissions'}).click()
     await expect(page.getByRole('heading', {name: 'Protected categories'})).toBeVisible()
     await expect(page.getByText('Categories loaded')).toBeVisible()

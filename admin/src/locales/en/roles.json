@@ -81,5 +81,6 @@
     "collapseAll": "Collapse all",
     "expandAll": "Expand all",
     "noResourceMatch": "No resource matches.",
-    "unsaved": "Unsaved change"
+    "unsaved": "Unsaved change",
+    "resource.media_folders": "Media folders"
 }

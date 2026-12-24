@@ -32,12 +32,15 @@ func Roles() []Role {
 		{Admin, "Full access to content, roles and user roles", []rbac.Permission{
 			rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentDelete, rbac.ContentPublish,
 			rbac.RolesRead, rbac.RolesManage, rbac.UsersRolesRead, rbac.UsersRolesManage, rbac.UsersRead, rbac.UsersManage, rbac.UsersCredentialsManage,
-			rbac.CategoriesRead, rbac.CategoriesManage, rbac.TagsRead, rbac.TagsManage,
-			rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPublish, rbac.MediaManage,
+			rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
+			rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
+			rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate, rbac.MediaDelete, rbac.MediaRestore, rbac.MediaPublish,
+			rbac.MediaFoldersRead, rbac.MediaFoldersCreate, rbac.MediaFoldersUpdate, rbac.MediaFoldersDelete,
 		}},
 		{Editor, "Read, create and update content", []rbac.Permission{
 			rbac.ContentRead, rbac.ContentCreate, rbac.ContentUpdate, rbac.ContentPublish,
-			rbac.CategoriesRead, rbac.CategoriesManage, rbac.TagsRead, rbac.TagsManage,
+			rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
+			rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
 			rbac.MediaRead, rbac.MediaUpload, rbac.MediaUpdate,
 		}},
 		{Viewer, "Read content", []rbac.Permission{rbac.ContentRead, rbac.CategoriesRead, rbac.TagsRead, rbac.MediaRead}},

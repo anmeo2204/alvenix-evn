@@ -56,7 +56,7 @@ describe('taxonomy', () => {
 })
 
 describe('CategoriesPage', () => {
-    it('is read-only without categories.manage', async () => {
+    it('is read-only without category write permissions', async () => {
         renderApp(<CategoriesPage />, {
             permissions: ['categories.read'],
             handler: (path) => (path === '/categories/tree' ? json(tree) : undefined),
@@ -66,7 +66,7 @@ describe('CategoriesPage', () => {
     })
     it('auto-fills slug from name until edited by hand', async () => {
         renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path) => (path === '/categories/tree' ? json(tree) : undefined),
         })
         await screen.findByRole('button', {name: 'Delete Delta'})
@@ -81,7 +81,7 @@ describe('CategoriesPage', () => {
     })
     it('creates a child category with parent_id and CSRF', async () => {
         const {writes} = renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path, method) =>
                 path === '/categories/tree' ? json(tree) : method === 'POST' ? json(tree[0], 201) : undefined,
         })
@@ -99,7 +99,7 @@ describe('CategoriesPage', () => {
     })
     it('excludes the edited category and its descendants from parent options', async () => {
         renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path) => (path === '/categories/tree' ? json(tree) : undefined),
         })
         await screen.findByRole('button', {name: 'Delete Delta'})
@@ -112,7 +112,7 @@ describe('CategoriesPage', () => {
             .map((o) => o.textContent)
         expect(labels).toEqual(['No parent', 'Alpha', 'Delta'])
     })
-    it('has no move buttons without categories.manage', async () => {
+    it('has no move buttons without category write permissions', async () => {
         renderApp(<CategoriesPage />, {
             permissions: ['categories.read'],
             handler: (path) => (path === '/categories/tree' ? json(tree) : undefined),
@@ -122,7 +122,7 @@ describe('CategoriesPage', () => {
     })
     it('disables Up on the first and Down on the last sibling only', async () => {
         renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path) => (path === '/categories/tree' ? json(tree) : undefined),
         })
         const up = (name: string) =>
@@ -139,7 +139,7 @@ describe('CategoriesPage', () => {
         let moved = false
         const swapped = [tree[1], tree[0]]
         const {writes} = renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path, method) =>
                 path === '/categories/tree'
                     ? json(moved ? swapped : tree)
@@ -163,7 +163,7 @@ describe('CategoriesPage', () => {
     })
     it('keeps the order and shows an error when the move fails', async () => {
         renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path, method) =>
                 path === '/categories/tree'
                     ? json(tree)
@@ -177,7 +177,7 @@ describe('CategoriesPage', () => {
     })
     it('shows the 409 message on delete', async () => {
         renderApp(<CategoriesPage />, {
-            permissions: ['categories.read', 'categories.manage'],
+            permissions: ['categories.read', 'categories.create', 'categories.update', 'categories.delete', 'categories.reorder'],
             handler: (path, method) =>
                 path === '/categories/tree'
                     ? json(tree)
@@ -195,7 +195,7 @@ describe('CategoriesPage', () => {
 describe('TagsPage', () => {
     const tag = {id: 't1', name: 'Go', slug: 'go', created_at: '', updated_at: ''}
     const list = {items: [tag], pagination: {page: 1, per_page: 20, total: 1, total_pages: 1}}
-    it('hides write controls without tags.manage', async () => {
+    it('hides write controls without tag write permissions', async () => {
         renderApp(<TagsPage />, {
             permissions: ['tags.read'],
             handler: (path) => (path.startsWith('/tags?') ? json(list) : undefined),
@@ -206,7 +206,7 @@ describe('TagsPage', () => {
     })
     it('auto-fills slug on create and saves it untouched', async () => {
         const {writes} = renderApp(<TagsPage />, {
-            permissions: ['tags.read', 'tags.manage'],
+            permissions: ['tags.read', 'tags.create', 'tags.update', 'tags.delete'],
             handler: (path, method) =>
                 path.startsWith('/tags?') ? json(list) : method === 'POST' ? json(tag, 201) : undefined,
         })
@@ -220,7 +220,7 @@ describe('TagsPage', () => {
     })
     it('does not change slug when renaming an existing tag', async () => {
         renderApp(<TagsPage />, {
-            permissions: ['tags.read', 'tags.manage'],
+            permissions: ['tags.read', 'tags.create', 'tags.update', 'tags.delete'],
             handler: (path) => (path.startsWith('/tags?') ? json(list) : undefined),
         })
         fireEvent.click(await screen.findByRole('button', {name: 'Edit Go'}))
@@ -231,7 +231,7 @@ describe('TagsPage', () => {
     it('creates, shows a duplicate-slug 409, and deletes', async () => {
         let conflict = true
         const {writes} = renderApp(<TagsPage />, {
-            permissions: ['tags.read', 'tags.manage'],
+            permissions: ['tags.read', 'tags.create', 'tags.update', 'tags.delete'],
             handler: (path, method) =>
                 path.startsWith('/tags?')
                     ? json(list)

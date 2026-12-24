@@ -17,7 +17,13 @@ export function Folders({
     onSelect,
     onChange,
     onDeleted,
+    canCreate = true,
+    canUpdate = true,
+    canDelete = true,
 }: {
+    canCreate?: boolean
+    canUpdate?: boolean
+    canDelete?: boolean
     folders: {data?: Folder[]; loading: boolean; error?: unknown; reload: () => void}
     selected: string
     onSelect: (id: string) => void
@@ -106,37 +112,45 @@ export function Folders({
                             <FolderIcon aria-hidden className="h-4 w-4 shrink-0" />
                             <span className="truncate">{f.name}</span>
                         </button>
-                        <MediaMenu label={t('folderActions', {name: f.name})}>
-                            <DropdownItem onSelect={() => open(f)}>
-                                {t('rename')}
-                                <span className="sr-only"> {f.name}</span>
-                            </DropdownItem>
-                            <DropdownItem
-                                tone="danger"
-                                onSelect={() =>
-                                    void run(
-                                        () => deleteFolder(f.id),
-                                        () => onDeleted(f.id),
-                                    )
-                                }
-                            >
-                                {t('delete')}
-                                <span className="sr-only"> {f.name}</span>
-                            </DropdownItem>
-                        </MediaMenu>
+                        {(canUpdate || canDelete) && (
+                            <MediaMenu label={t('folderActions', {name: f.name})}>
+                                {canUpdate && (
+                                    <DropdownItem onSelect={() => open(f)}>
+                                        {t('rename')}
+                                        <span className="sr-only"> {f.name}</span>
+                                    </DropdownItem>
+                                )}
+                                {canDelete && (
+                                    <DropdownItem
+                                        tone="danger"
+                                        onSelect={() =>
+                                            void run(
+                                                () => deleteFolder(f.id),
+                                                () => onDeleted(f.id),
+                                            )
+                                        }
+                                    >
+                                        {t('delete')}
+                                        <span className="sr-only"> {f.name}</span>
+                                    </DropdownItem>
+                                )}
+                            </MediaMenu>
+                        )}
                     </div>
                 ))}
-                <button
-                    type="button"
-                    onClick={() => open(null)}
-                    className={cn(
-                        card,
-                        'border-dashed border-border text-muted-foreground hover:bg-surface-muted',
-                    )}
-                >
-                    <FolderPlus aria-hidden className="h-4 w-4 shrink-0" />
-                    {t('newFolder')}
-                </button>
+                {canCreate && (
+                    <button
+                        type="button"
+                        onClick={() => open(null)}
+                        className={cn(
+                            card,
+                            'border-dashed border-border text-muted-foreground hover:bg-surface-muted',
+                        )}
+                    >
+                        <FolderPlus aria-hidden className="h-4 w-4 shrink-0" />
+                        {t('newFolder')}
+                    </button>
+                )}
             </div>
             {/* Delete errors surface here too, while the modal is closed. */}
             {editing === undefined && <ApiErrorAlert error={error} />}

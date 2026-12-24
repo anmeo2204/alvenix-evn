@@ -89,13 +89,21 @@ export const setMediaVisibility = (id: string, publish: boolean) =>
     })
 
 export const listFolders = (signal: AbortSignal) =>
-    apiRequest<Folder[]>('/media/folders', {signal, requiredPermission: 'media.manage'})
+    apiRequest<Folder[]>('/media/folders', {signal, requiredPermission: 'media_folders.read'})
 export const createFolder = (body: {name: string; parent_id?: string | null}) =>
-    apiRequest<Folder>('/media/folders', {method: 'POST', body, requiredPermission: 'media.manage'})
+    apiRequest<Folder>('/media/folders', {method: 'POST', body, requiredPermission: 'media_folders.create'})
 export const renameFolder = (id: string, name: string) =>
-    apiRequest<Folder>(folderPath(id), {method: 'PATCH', body: {name}, requiredPermission: 'media.manage'})
+    apiRequest<Folder>(folderPath(id), {
+        method: 'PATCH',
+        body: {name},
+        requiredPermission: 'media_folders.update',
+    })
 export const deleteFolder = (id: string) =>
-    apiRequest(folderPath(id), {method: 'DELETE', expectedStatus: 204, requiredPermission: 'media.manage'})
+    apiRequest(folderPath(id), {
+        method: 'DELETE',
+        expectedStatus: 204,
+        requiredPermission: 'media_folders.delete',
+    })
 
 /** Content ↔ media link; the picker edits `featured` and `gallery`, and keeps other roles untouched. */
 export interface MediaRef {

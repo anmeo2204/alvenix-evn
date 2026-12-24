@@ -58,6 +58,8 @@ var e2eMigrations = []string{
 	"../../migrations/20261123000100_content_publish_retry.sql",
 	"../../migrations/20261125000100_auth_generation.sql",
 	"../../migrations/20261126000100_category_sort_order.sql",
+	"../../migrations/20261127000100_taxonomy_split_manage_permissions.sql",
+	"../../migrations/20261127000200_media_folder_permissions.sql",
 }
 
 // e2eNewSchemaPool skips unless a dedicated local golang_core_test database is

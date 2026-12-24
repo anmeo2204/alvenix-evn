@@ -35,7 +35,7 @@ backend/
         managementpg/        shared PostgreSQL management writer lock/live-authority protocol, reused by RBAC persistence
         identityhttp/         adapter HTTP: route auth, cookie, Auth(), CSRF(), rate limit
         postgres/             adapter PostgreSQL: Repository nhận pgxpool.Pool
-      rbac/                   catalog 23 permission, role built-in `developer`, service đăng ký permission, AuthorizationService (HasPermission). Không import Gin/pgx
+      rbac/                   catalog permission (gom từ các module), role built-in `developer`, service đăng ký permission, AuthorizationService (HasPermission). Không import Gin/pgx
         management/           quy tắc quản lý role và phép gán role (leo thang quyền). Không import Gin/pgx
         postgres/             adapter PostgreSQL: đăng ký permission, kiểm tra quyền và transaction quản lý (advisory lock và khóa hàng user)
         rbachttp/             adapter HTTP: RequirePermission và tám route quản lý, nhận Auth() và CSRF() dưới dạng gin.HandlerFunc

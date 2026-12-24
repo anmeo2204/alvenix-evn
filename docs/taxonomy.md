@@ -42,10 +42,10 @@ Category (`CategoryHandler.Register`):
 | GET | `/api/v1/categories` | `Auth()`, `categories.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | GET | `/api/v1/categories/tree` | `Auth()`, `categories.read` | 200 `{"data":[<node>,...]}` | 401, 403 |
 | GET | `/api/v1/categories/:id` | `Auth()`, `categories.read` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
-| POST | `/api/v1/categories` | `Auth()`, `CSRF()`, `categories.manage` | 201 `{"data":<category>}` | 400, 401, 403, 409 |
-| PATCH | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.manage` | 200 `{"data":<category>}` | 400, 401, 403, 404, 409 |
-| POST | `/api/v1/categories/:id/move` | `Auth()`, `CSRF()`, `categories.manage` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
-| DELETE | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.manage` | 204, không có body | 400, 401, 403, 404, 409 |
+| POST | `/api/v1/categories` | `Auth()`, `CSRF()`, `categories.create` | 201 `{"data":<category>}` | 400, 401, 403, 409 |
+| PATCH | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.update` | 200 `{"data":<category>}` | 400, 401, 403, 404, 409 |
+| POST | `/api/v1/categories/:id/move` | `Auth()`, `CSRF()`, `categories.reorder` | 200 `{"data":<category>}` | 400, 401, 403, 404 |
+| DELETE | `/api/v1/categories/:id` | `Auth()`, `CSRF()`, `categories.delete` | 204, không có body | 400, 401, 403, 404, 409 |
 
 Tag (`TagHandler.Register`):
 
@@ -53,9 +53,9 @@ Tag (`TagHandler.Register`):
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/tags` | `Auth()`, `tags.read` | 200 `{"data":{"items":[...],"pagination":{...}}}` | 400, 401, 403 |
 | GET | `/api/v1/tags/:id` | `Auth()`, `tags.read` | 200 `{"data":<tag>}` | 400, 401, 403, 404 |
-| POST | `/api/v1/tags` | `Auth()`, `CSRF()`, `tags.manage` | 201 `{"data":<tag>}` | 400, 401, 403, 409 |
-| PATCH | `/api/v1/tags/:id` | `Auth()`, `CSRF()`, `tags.manage` | 200 `{"data":<tag>}` | 400, 401, 403, 404, 409 |
-| DELETE | `/api/v1/tags/:id` | `Auth()`, `CSRF()`, `tags.manage` | 204, không có body | 400, 401, 403, 404 |
+| POST | `/api/v1/tags` | `Auth()`, `CSRF()`, `tags.create` | 201 `{"data":<tag>}` | 400, 401, 403, 409 |
+| PATCH | `/api/v1/tags/:id` | `Auth()`, `CSRF()`, `tags.update` | 200 `{"data":<tag>}` | 400, 401, 403, 404, 409 |
+| DELETE | `/api/v1/tags/:id` | `Auth()`, `CSRF()`, `tags.delete` | 204, không có body | 400, 401, 403, 404 |
 
 Liên kết của một content (`ContentLinkHandler.Register`):
 
@@ -85,9 +85,9 @@ Mỗi route gắn `rbachttp.RequirePermission(authz, perm)` lúc `Register`; per
 | Route | Permission | bundle `admin` | bundle `editor` | bundle `viewer` |
 | --- | --- | --- | --- | --- |
 | GET `/categories`, `/categories/tree`, `/categories/:id` | `categories.read` | có | có | có |
-| POST, PATCH, DELETE `/categories` | `categories.manage` | có | có | không |
+| POST, PATCH, DELETE, POST `/move` `/categories` | `categories.create`, `.update`, `.delete`, `.reorder` (mỗi route một quyền) | có | có | không |
 | GET `/tags`, `/tags/:id` | `tags.read` | có | có | có |
-| POST, PATCH, DELETE `/tags` | `tags.manage` | có | có | không |
+| POST, PATCH, DELETE `/tags` | `tags.create`, `.update`, `.delete` (mỗi route một quyền) | có | có | không |
 | GET `/contents/:id/categories`, GET `/contents/:id/tags` | `content.read` | có | có | có |
 | PUT `/contents/:id/categories`, PUT `/contents/:id/tags` | `content.update` | có | có | không |
 
@@ -96,7 +96,7 @@ Ba cột là các bundle fixture của test (`internal/modules/rbac/rbactest`), 
 Hai điểm cần nhớ:
 
 - **GET liên kết chỉ đòi `content.read`**, không đòi `categories.read` hay `tags.read`. Lý do: liên kết là metadata của Content, và ai đọc được content thì thấy được nhãn của nó. Một role chỉ có `content.read` đọc được `GET /contents/:id/categories` (200) nhưng nhận 403 ở `GET /categories`. Ngược lại role chỉ có `categories.read` đọc được category nhưng nhận 403 ở `GET /tags` và ở mọi route liên kết.
-- **PUT liên kết đòi `content.update`**, không đòi `categories.manage` hay `tags.manage`. Gắn nhãn cho một content là sửa content đó; quản lý bản thân category hoặc tag là việc khác. Bundle editor có cả hai; bundle viewer không có `content.update` nên PUT trả 403.
+- **PUT liên kết đòi `content.update`**, không đòi quyền ghi của category hay tag. Gắn nhãn cho một content là sửa content đó; quản lý bản thân category hoặc tag là việc khác. Bundle editor có cả hai; bundle viewer không có `content.update` nên PUT trả 403.
 
 Thứ tự middleware, ngay sau `noStore`:
 
@@ -207,7 +207,7 @@ Ngoài hai điểm này, mọi truy cập chéo bảng vẫn bị cấm.
 Thứ tự bắt buộc khi nâng cấp một môi trường lên bản có Taxonomy:
 
 1. `goose up`: áp migration `20261118000100_taxonomy.sql` (cùng bốn migration trước đó nếu chưa có).
-2. `go run ./cmd/permission-sync` từ `backend/`: tạo bốn dòng permission mới (`categories.read`, `categories.manage`, `tags.read`, `tags.manage`). Lệnh không sửa mapping role nào.
+2. `go run ./cmd/permission-sync` từ `backend/`: tạo các dòng permission của taxonomy (`categories.*`, `tags.*`). Lệnh không sửa mapping role nào.
 
 Bước 2 là **bắt buộc**, không tùy chọn. Chưa chạy thì không role tùy chỉnh nào nhận được bốn quyền mới, nên mọi user trừ `developer` nhận 403 trên các route category và tag, và `PUT /roles/:id/permissions` với permission mới trả 500. Route liên kết chỉ dùng `content.read` và `content.update` nên không bị ảnh hưởng. API không tự chạy migration hay permission-sync.
 
@@ -240,4 +240,4 @@ Thứ tự là thủ công và chỉ có nghĩa trong một cấp (cùng `parent
 - `POST /categories/:id/move` với `{"direction":"up"|"down"}` đổi chỗ với category liền kề cùng cấp và trả category sau khi đổi. Ở đầu hoặc cuối cấp thì không đổi gì (200). `direction` thiếu hoặc khác `up`/`down` trả 400 field `direction`; `:id` không tồn tại trả 404. Mỗi lần gọi đánh lại số `0..n-1` cho cả cấp (dữ liệu cũ cùng 0 thành dãy riêng theo thứ tự tên) và không đổi `updated_at`.
 - Xóa category không đánh lại số, thứ tự tương đối của các category còn lại giữ nguyên.
 - Create, reparent và move dùng chung advisory lock của module nên hai thao tác song song không cấp trùng số.
-- Admin: mỗi dòng ở màn Categories có nút Lên/Xuống (chỉ hiện với `categories.manage`), vô hiệu ở đầu/cuối cấp, có thông báo thành công/lỗi cho trình đọc màn hình.
+- Admin: mỗi dòng ở màn Categories có nút Lên/Xuống (chỉ hiện với `categories.reorder`), vô hiệu ở đầu/cuối cấp, có thông báo thành công/lỗi cho trình đọc màn hình.

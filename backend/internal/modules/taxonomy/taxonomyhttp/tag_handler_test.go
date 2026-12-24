@@ -132,7 +132,7 @@ func (r *tagMemoryRepo) DeleteTag(_ context.Context, id string) error {
 }
 
 func tagRouter(repo *tagMemoryRepo) *gin.Engine {
-	return tagRouterWith(repo, grant(rbac.TagsRead, rbac.TagsManage))
+	return tagRouterWith(repo, grant(rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete))
 }
 
 func tagRouterWith(repo *tagMemoryRepo, authz rbachttp.Authorizer) *gin.Engine {
@@ -198,7 +198,7 @@ func TestTagWritesRequireCSRFAndOrigin(t *testing.T) {
 			{"DELETE", tagBase + "/" + idN(3), ""},
 		} {
 			t.Run(name+" "+tc.method, func(t *testing.T) {
-				repo, authz := threeTags(), grant(rbac.TagsRead, rbac.TagsManage)
+				repo, authz := threeTags(), grant(rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete)
 				headers := map[string]string{}
 				for k, v := range writeHeaders {
 					headers[k] = v
@@ -226,18 +226,20 @@ func TestTagRoutesAskTheirPermission(t *testing.T) {
 	}{
 		{"list", "GET", tagBase, "", rbac.TagsRead, 200},
 		{"get", "GET", tagBase + "/" + idN(3), "", rbac.TagsRead, 200},
-		{"post", "POST", tagBase, `{"name":"n","slug":"s"}`, rbac.TagsManage, 201},
-		{"patch", "PATCH", tagBase + "/" + idN(3), `{"name":"n"}`, rbac.TagsManage, 200},
-		{"delete", "DELETE", tagBase + "/" + idN(3), "", rbac.TagsManage, 204},
+		{"post", "POST", tagBase, `{"name":"n","slug":"s"}`, rbac.TagsCreate, 201},
+		{"patch", "PATCH", tagBase + "/" + idN(3), `{"name":"n"}`, rbac.TagsUpdate, 200},
+		{"delete", "DELETE", tagBase + "/" + idN(3), "", rbac.TagsDelete, 204},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Holding only the other permission is not enough, and the
 			// category permissions do not count.
-			other := rbac.TagsRead
-			if tc.perm == rbac.TagsRead {
-				other = rbac.TagsManage
+			others := []rbac.Permission{rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder}
+			for _, p := range []rbac.Permission{rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete} {
+				if p != tc.perm {
+					others = append(others, p)
+				}
 			}
-			repo, authz := threeTags(), grant(other, rbac.CategoriesRead, rbac.CategoriesManage)
+			repo, authz := threeTags(), grant(others...)
 			got := do(tagRouterWith(repo, authz), tc.method, tc.path, tc.body, writeHeaders)
 			got.requireError(t, 403, "FORBIDDEN")
 			if !reflect.DeepEqual(authz.asked, []rbac.Permission{tc.perm}) || repo.writes != 0 || repo.reads != 0 {

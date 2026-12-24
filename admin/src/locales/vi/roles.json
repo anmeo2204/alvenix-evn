@@ -81,5 +81,6 @@
     "collapseAll": "Thu gọn tất cả",
     "expandAll": "Mở tất cả",
     "noResourceMatch": "Không có tài nguyên phù hợp.",
-    "unsaved": "Thay đổi chưa lưu"
+    "unsaved": "Thay đổi chưa lưu",
+    "resource.media_folders": "Thư mục media"
 }

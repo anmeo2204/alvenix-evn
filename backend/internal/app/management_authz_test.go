@@ -426,8 +426,8 @@ func TestManagementListPermissions(t *testing.T) {
 	requireAuthTestNoStore(t, response)
 	var raw []map[string]string
 	decodeAuthTestData(t, response, &raw)
-	if len(raw) != 23 {
-		t.Fatalf("%d permissions, want 23", len(raw))
+	if len(raw) != len(rbac.Catalog()) {
+		t.Fatalf("%d permissions, want %d", len(raw), len(rbac.Catalog()))
 	}
 	var got []string
 	for _, item := range raw {
@@ -681,17 +681,16 @@ func TestManagementReplaceRolePermissions(t *testing.T) {
 	}
 }
 
-// TestManagementReplaceRolePermissionsAcceptsTaxonomyManage: the manage
-// permissions of taxonomy are ordinary catalog permissions; only roles.manage
-// and users.roles.manage are refused for custom roles.
-func TestManagementReplaceRolePermissionsAcceptsTaxonomyManage(t *testing.T) {
+// TestManagementReplaceRolePermissionsAcceptsTaxonomyWrites: the taxonomy
+// write permissions are ordinary catalog permissions a scoped actor can grant.
+func TestManagementReplaceRolePermissionsAcceptsTaxonomyWrites(t *testing.T) {
 	f := newMgmtAdminFixture(t)
 	response := f.call(http.MethodPut, mgmtRolePath(f.role)+"/permissions",
-		`{"permissions":["tags.manage","categories.manage"]}`)
+		`{"permissions":["tags.create","categories.delete"]}`)
 	requireAuthTestStatus(t, response, http.StatusOK)
 	role := decodeRole(t, response)
-	if !slices.Equal(role.Permissions, []string{"categories.manage", "tags.manage"}) {
-		t.Fatalf("permissions = %v, want categories.manage and tags.manage", role.Permissions)
+	if !slices.Equal(role.Permissions, []string{"categories.delete", "tags.create"}) {
+		t.Fatalf("permissions = %v, want categories.delete and tags.create", role.Permissions)
 	}
 }
 

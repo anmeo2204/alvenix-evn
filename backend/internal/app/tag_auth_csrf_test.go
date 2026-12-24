@@ -226,9 +226,9 @@ func (f tagFixture) call(r tagRoute, id string) *httptest.ResponseRecorder {
 var tagRoutes = []tagRoute{
 	{"GET list", http.MethodGet, tagBase, "", rbac.TagsRead, http.StatusOK},
 	{"GET by id", http.MethodGet, tagBase + "/{id}", "", rbac.TagsRead, http.StatusOK},
-	{"POST", http.MethodPost, tagBase, tagCreateBody, rbac.TagsManage, http.StatusCreated},
-	{"PATCH", http.MethodPatch, tagBase + "/{id}", tagPatchBody, rbac.TagsManage, http.StatusOK},
-	{"DELETE", http.MethodDelete, tagBase + "/{id}", "", rbac.TagsManage, http.StatusNoContent},
+	{"POST", http.MethodPost, tagBase, tagCreateBody, rbac.TagsCreate, http.StatusCreated},
+	{"PATCH", http.MethodPatch, tagBase + "/{id}", tagPatchBody, rbac.TagsUpdate, http.StatusOK},
+	{"DELETE", http.MethodDelete, tagBase + "/{id}", "", rbac.TagsDelete, http.StatusNoContent},
 }
 
 // requireTagError checks status, the error envelope with request_id and the

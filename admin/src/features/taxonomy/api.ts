@@ -41,20 +41,20 @@ const tagPath = (id: string) => `/tags/${encodeURIComponent(id)}`
 export const getCategoryTree = (signal: AbortSignal) =>
     apiRequest<CategoryNode[]>('/categories/tree', {signal, requiredPermission: 'categories.read'})
 export const createCategory = (body: CategoryBody) =>
-    apiRequest<Category>('/categories', {method: 'POST', body, requiredPermission: 'categories.manage'})
+    apiRequest<Category>('/categories', {method: 'POST', body, requiredPermission: 'categories.create'})
 export const patchCategory = (id: string, body: CategoryBody) =>
-    apiRequest<Category>(categoryPath(id), {method: 'PATCH', body, requiredPermission: 'categories.manage'})
+    apiRequest<Category>(categoryPath(id), {method: 'PATCH', body, requiredPermission: 'categories.update'})
 export const moveCategory = (id: string, direction: 'up' | 'down') =>
     apiRequest<Category>(`${categoryPath(id)}/move`, {
         method: 'POST',
         body: {direction},
-        requiredPermission: 'categories.manage',
+        requiredPermission: 'categories.reorder',
     })
 export const deleteCategory = (id: string) =>
     apiRequest(categoryPath(id), {
         method: 'DELETE',
         expectedStatus: 204,
-        requiredPermission: 'categories.manage',
+        requiredPermission: 'categories.delete',
     })
 
 export const listTags = (page: number, signal: AbortSignal, perPage = 20) =>
@@ -63,11 +63,11 @@ export const listTags = (page: number, signal: AbortSignal, perPage = 20) =>
         requiredPermission: 'tags.read',
     })
 export const createTag = (body: {name: string; slug: string}) =>
-    apiRequest<Tag>('/tags', {method: 'POST', body, requiredPermission: 'tags.manage'})
+    apiRequest<Tag>('/tags', {method: 'POST', body, requiredPermission: 'tags.create'})
 export const patchTag = (id: string, body: {name?: string; slug?: string}) =>
-    apiRequest<Tag>(tagPath(id), {method: 'PATCH', body, requiredPermission: 'tags.manage'})
+    apiRequest<Tag>(tagPath(id), {method: 'PATCH', body, requiredPermission: 'tags.update'})
 export const deleteTag = (id: string) =>
-    apiRequest(tagPath(id), {method: 'DELETE', expectedStatus: 204, requiredPermission: 'tags.manage'})
+    apiRequest(tagPath(id), {method: 'DELETE', expectedStatus: 204, requiredPermission: 'tags.delete'})
 
 export interface FlatCategory {
     category: Category

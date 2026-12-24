@@ -19,7 +19,7 @@ export function MediaSelectionBar({
     onClear,
 }: {
     count: number
-    /** Present only when the user may move files (media.update + media.manage). */
+    /** Present only when the user may move files (media.update + media_folders.read). */
     folderOptions?: {value: string; label: string}[]
     canDownload: boolean
     canDelete: boolean

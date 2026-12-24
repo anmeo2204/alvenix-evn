@@ -36,14 +36,14 @@ func e2eTaxonomyRoutes(categoryID, tagID, contentID string) []e2eRoute {
 		{"GET /categories", http.MethodGet, "/categories", nil, rbac.CategoriesRead},
 		{"GET /categories/tree", http.MethodGet, "/categories/tree", nil, rbac.CategoriesRead},
 		{"GET /categories/:id", http.MethodGet, "/categories/" + categoryID, nil, rbac.CategoriesRead},
-		{"POST /categories", http.MethodPost, "/categories", map[string]any{"name": "Denied", "slug": "denied-category"}, rbac.CategoriesManage},
-		{"PATCH /categories/:id", http.MethodPatch, "/categories/" + categoryID, map[string]any{"name": "Renamed", "parent_id": nil}, rbac.CategoriesManage},
-		{"DELETE /categories/:id", http.MethodDelete, "/categories/" + categoryID, nil, rbac.CategoriesManage},
+		{"POST /categories", http.MethodPost, "/categories", map[string]any{"name": "Denied", "slug": "denied-category"}, rbac.CategoriesCreate},
+		{"PATCH /categories/:id", http.MethodPatch, "/categories/" + categoryID, map[string]any{"name": "Renamed", "parent_id": nil}, rbac.CategoriesUpdate},
+		{"DELETE /categories/:id", http.MethodDelete, "/categories/" + categoryID, nil, rbac.CategoriesDelete},
 		{"GET /tags", http.MethodGet, "/tags", nil, rbac.TagsRead},
 		{"GET /tags/:id", http.MethodGet, "/tags/" + tagID, nil, rbac.TagsRead},
-		{"POST /tags", http.MethodPost, "/tags", map[string]any{"name": "Denied", "slug": "denied-tag"}, rbac.TagsManage},
-		{"PATCH /tags/:id", http.MethodPatch, "/tags/" + tagID, map[string]any{"name": "Renamed"}, rbac.TagsManage},
-		{"DELETE /tags/:id", http.MethodDelete, "/tags/" + tagID, nil, rbac.TagsManage},
+		{"POST /tags", http.MethodPost, "/tags", map[string]any{"name": "Denied", "slug": "denied-tag"}, rbac.TagsCreate},
+		{"PATCH /tags/:id", http.MethodPatch, "/tags/" + tagID, map[string]any{"name": "Renamed"}, rbac.TagsUpdate},
+		{"DELETE /tags/:id", http.MethodDelete, "/tags/" + tagID, nil, rbac.TagsDelete},
 		{"GET /contents/:id/categories", http.MethodGet, "/contents/" + contentID + "/categories", nil, rbac.ContentRead},
 		{"PUT /contents/:id/categories", http.MethodPut, "/contents/" + contentID + "/categories", map[string]any{"categories": []string{}}, rbac.ContentUpdate},
 		{"GET /contents/:id/tags", http.MethodGet, "/contents/" + contentID + "/tags", nil, rbac.ContentRead},
@@ -120,8 +120,8 @@ func TestIntegrationTaxonomyAcceptance(t *testing.T) {
 	t.Run("setup/bootstrap catalog and system roles", func(t *testing.T) {
 		var permissions []struct{ Name string }
 		env.do(admin, http.MethodGet, "/permissions", nil).want(t, http.StatusOK).data(t, &permissions)
-		if len(permissions) != 23 || len(rbac.Catalog()) != 23 {
-			t.Fatalf("catalog has %d permissions in the API and %d in code, want 23", len(permissions), len(rbac.Catalog()))
+		if len(permissions) != len(rbac.Catalog()) {
+			t.Fatalf("catalog has %d permissions in the API and %d in code", len(permissions), len(rbac.Catalog()))
 		}
 		for _, p := range permissions {
 			if !rbac.IsCataloged(rbac.Permission(p.Name)) {

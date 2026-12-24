@@ -275,9 +275,9 @@ var catRoutes = []catRoute{
 	{"GET list", http.MethodGet, catBase, "", rbac.CategoriesRead, http.StatusOK},
 	{"GET tree", http.MethodGet, catBase + "/tree", "", rbac.CategoriesRead, http.StatusOK},
 	{"GET by id", http.MethodGet, catBase + "/{id}", "", rbac.CategoriesRead, http.StatusOK},
-	{"POST", http.MethodPost, catBase, catCreateBody, rbac.CategoriesManage, http.StatusCreated},
-	{"PATCH", http.MethodPatch, catBase + "/{id}", catPatchBody, rbac.CategoriesManage, http.StatusOK},
-	{"DELETE", http.MethodDelete, catBase + "/{id}", "", rbac.CategoriesManage, http.StatusNoContent},
+	{"POST", http.MethodPost, catBase, catCreateBody, rbac.CategoriesCreate, http.StatusCreated},
+	{"PATCH", http.MethodPatch, catBase + "/{id}", catPatchBody, rbac.CategoriesUpdate, http.StatusOK},
+	{"DELETE", http.MethodDelete, catBase + "/{id}", "", rbac.CategoriesDelete, http.StatusNoContent},
 }
 
 // requireCatError checks status, the error envelope with request_id and the

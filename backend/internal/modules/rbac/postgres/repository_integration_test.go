@@ -568,3 +568,44 @@ func TestIntegrationGrantDeveloperFailuresCommitNothing(t *testing.T) {
 		})
 	}
 }
+
+// TestIntegrationSplitManagePermissionsMigration: a role holding a manage
+// permission keeps the same reach after the split, and Down restores it.
+func TestIntegrationSplitManagePermissionsMigration(t *testing.T) {
+	const (
+		taxonomySplit = "../../../../migrations/20261127000100_taxonomy_split_manage_permissions.sql"
+		mediaFolders  = "../../../../migrations/20261127000200_media_folder_permissions.sql"
+	)
+	ctx, pool := newDB(t)
+	role := insertRole(t, ctx, pool, "Editors", false)
+	other := insertRole(t, ctx, pool, "Readers", false)
+	for _, p := range []string{"categories.manage", "tags.manage", "media.manage", "categories.read"} {
+		id := insertPermission(t, ctx, pool, p)
+		exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, role, id)
+		if p == "categories.read" {
+			exec(t, ctx, pool, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, other, id)
+		}
+	}
+	held := func(r string) []string {
+		return collect(t, ctx, pool, `SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = $1 ORDER BY p.name`, r)
+	}
+	exec(t, ctx, pool, migrationSQL(t, taxonomySplit, "up"))
+	exec(t, ctx, pool, migrationSQL(t, mediaFolders, "up"))
+	want := []string{"categories.create", "categories.delete", "categories.read", "categories.reorder", "categories.update",
+		"media_folders.create", "media_folders.delete", "media_folders.read", "media_folders.update",
+		"tags.create", "tags.delete", "tags.update"}
+	if got := held(role); !slices.Equal(got, want) {
+		t.Fatalf("after Up = %v, want %v", got, want)
+	}
+	if got := held(other); !slices.Equal(got, []string{"categories.read"}) {
+		t.Fatalf("untouched role = %v", got)
+	}
+	if n := queryString(t, ctx, pool, `SELECT count(*)::text FROM permissions WHERE name IN ('categories.manage','tags.manage','media.manage')`); n != "0" {
+		t.Fatalf("%s old permission rows remain", n)
+	}
+	exec(t, ctx, pool, migrationSQL(t, mediaFolders, "down"))
+	exec(t, ctx, pool, migrationSQL(t, taxonomySplit, "down"))
+	if got := held(role); !slices.Equal(got, []string{"categories.manage", "categories.read", "media.manage", "tags.manage"}) {
+		t.Fatalf("after Down = %v", got)
+	}
+}

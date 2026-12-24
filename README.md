@@ -553,7 +553,7 @@ Nguồn chính thức: [OWASP password storage](https://cheatsheetseries.owasp.o
 
 ## Đăng ký permission (`cmd/permission-sync`)
 
-Migration RBAC chỉ tạo schema. Permission catalog (23 permission, danh sách ở [docs/rbac.md](docs/rbac.md)) nằm trong code
+Migration RBAC chỉ tạo schema. Permission catalog (danh sách ở [docs/rbac.md](docs/rbac.md)) nằm trong code
 (`internal/modules/rbac/permissions.go`, mỗi module khai báo permission của mình); CLI này ghi chúng vào
 database. Role built-in duy nhất là `developer`, giữ mọi permission theo tên role. Chạy có chủ đích sau khi
 đã chạy migration. API không tự chạy và không có HTTP endpoint tương ứng. Kiểm tra quyền xem
@@ -646,7 +646,7 @@ Lệnh đăng ký permission và cấp `developer` cho đúng user đó (mục "
 developer tạo role tùy chỉnh và gán cho user khác qua management API (mục "RBAC management API").
 
 **`permission-sync` là bước bắt buộc sau mỗi lần deploy làm đổi catalog**, theo đúng thứ
-tự `goose up` rồi `go run ./cmd/permission-sync`. Catalog nay có 23 permission (đầy đủ ở [docs/rbac.md](docs/rbac.md)).
+tự `goose up` rồi `go run ./cmd/permission-sync`. Catalog đầy đủ ở [docs/rbac.md](docs/rbac.md).
 API không tự đăng ký permission. Chưa chạy bước này thì `PUT /roles/:id/permissions` với permission
 mới trả 500. Role tùy chỉnh muốn dùng permission mới phải được gán qua API; lệnh không sửa mapping. Chạy
 lệnh trên production cần được phê duyệt trước.
@@ -683,7 +683,7 @@ Thứ tự middleware giống Content: đọc `Auth()` → `RequirePermission`; 
 Role object luôn có đúng bảy field: `id`, `name`, `description` (chuỗi, NULL thành `""`), `is_system`,
 `permissions` (`string[]` sắp xếp theo byte, `[]` khi rỗng, không bao giờ `null`), `created_at`,
 `updated_at` (UTC). `GET /roles` sắp xếp `name` rồi `id` theo collation `C`, một query gom permission
-cho mọi role. `GET /permissions` trả đúng 23 permission của catalog, mỗi item `name` và `description`,
+cho mọi role. `GET /permissions` trả đủ permission của catalog, mỗi item `name` và `description`,
 sắp xếp `name` tăng dần, không đọc database. `GET /users/:id/roles` và `PUT /users/:id/roles` trả cùng
 một dạng: mảng role object sắp xếp `name`, `id`; user không có role thì `[]`.
 
@@ -755,7 +755,7 @@ Content có bốn trạng thái `draft`, `scheduled`, `published`, `archived` (b
 - **Migration:** `20261119000100_content_lifecycle.sql` là migration duy nhất của vòng đời (không có migration nào khác trong P08). Down làm mất lịch hẹn, trạng thái lưu trữ và `published_at`; không chạy Down trên database dev hoặc có dữ liệu.
 - **Worker trong process API:** `go run ./cmd/api` tự chạy worker đăng `scheduled` đến hạn, không có binary, route hay biến môi trường riêng. Chu kỳ 30 giây, lô tối đa 50 dòng, `FOR UPDATE SKIP LOCKED` nên nhiều instance API an toàn, và shutdown chờ worker trong cùng giới hạn 10 giây với HTTP. Độ trễ đăng là kỳ vọng cỡ một chu kỳ khi worker và database hoạt động bình thường, không phải cam kết tối đa.
 - **Public API:** `GET /api/v1/public/contents` và `/api/v1/public/contents/:slug` không cần session, chỉ trả `published` chưa xóa mềm, năm field, `Cache-Control: no-store`, có rate limit theo IP `PUBLIC_RATE_LIMIT` (mục Public Content Read API bên dưới).
-- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/permission-sync`** (từ `backend/`; lần đầu thêm `-grant-developer <email>`). Catalog có 23 permission ([docs/rbac.md](docs/rbac.md)); chưa chạy permission-sync thì `content.publish` chưa có trong database và không role tùy chỉnh nào nhận được quyền này. API không tự chạy migration hay permission-sync. **Chạy `goose up` và permission-sync trên production cần được phê duyệt trước.**
+- **Thứ tự deploy bắt buộc: `goose up` rồi `go run ./cmd/permission-sync`** (từ `backend/`; lần đầu thêm `-grant-developer <email>`). Catalog ở [docs/rbac.md](docs/rbac.md); chưa chạy permission-sync thì `content.publish` chưa có trong database và không role tùy chỉnh nào nhận được quyền này. API không tự chạy migration hay permission-sync. **Chạy `goose up` và permission-sync trên production cần được phê duyệt trước.**
 - **Test và smoke** (cần `IDENTITY_TEST_DATABASE_URL` tới `golang_core_test` local, mục Tests identity):
 
 ```sh

@@ -244,7 +244,7 @@ func fakeCSRF(c *gin.Context) {
 }
 
 func newRouter(repo *memoryRepo) *gin.Engine {
-	return newRouterWith(repo, grant(rbac.CategoriesRead, rbac.CategoriesManage))
+	return newRouterWith(repo, grant(rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder))
 }
 
 func newRouterWith(repo *memoryRepo, authz rbachttp.Authorizer) *gin.Engine {
@@ -379,7 +379,7 @@ func TestCategoryWritesRequireCSRFAndOrigin(t *testing.T) {
 			{"POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`},
 		} {
 			t.Run(name+" "+tc.method, func(t *testing.T) {
-				repo, authz := threeLevels(), grant(rbac.CategoriesRead, rbac.CategoriesManage)
+				repo, authz := threeLevels(), grant(rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder)
 				headers := map[string]string{}
 				for k, v := range writeHeaders {
 					headers[k] = v
@@ -408,18 +408,20 @@ func TestCategoryRoutesAskTheirPermission(t *testing.T) {
 		{"list", "GET", base, "", rbac.CategoriesRead, 200},
 		{"tree", "GET", base + "/tree", "", rbac.CategoriesRead, 200},
 		{"get", "GET", base + "/" + idN(4), "", rbac.CategoriesRead, 200},
-		{"post", "POST", base, `{"name":"n","slug":"s"}`, rbac.CategoriesManage, 201},
-		{"patch", "PATCH", base + "/" + idN(4), `{"name":"n"}`, rbac.CategoriesManage, 200},
-		{"delete", "DELETE", base + "/" + idN(4), "", rbac.CategoriesManage, 204},
-		{"move", "POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`, rbac.CategoriesManage, 200},
+		{"post", "POST", base, `{"name":"n","slug":"s"}`, rbac.CategoriesCreate, 201},
+		{"patch", "PATCH", base + "/" + idN(4), `{"name":"n"}`, rbac.CategoriesUpdate, 200},
+		{"delete", "DELETE", base + "/" + idN(4), "", rbac.CategoriesDelete, 204},
+		{"move", "POST", base + "/" + idN(4) + "/move", `{"direction":"up"}`, rbac.CategoriesReorder, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Holding only the other permission is not enough.
-			other := rbac.CategoriesRead
-			if tc.perm == rbac.CategoriesRead {
-				other = rbac.CategoriesManage
+			// Holding every other category permission is not enough.
+			var others []rbac.Permission
+			for _, p := range []rbac.Permission{rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder} {
+				if p != tc.perm {
+					others = append(others, p)
+				}
 			}
-			repo, authz := threeLevels(), grant(other)
+			repo, authz := threeLevels(), grant(others...)
 			got := do(newRouterWith(repo, authz), tc.method, tc.path, tc.body, writeHeaders)
 			got.requireError(t, 403, "FORBIDDEN")
 			if !reflect.DeepEqual(authz.asked, []rbac.Permission{tc.perm}) || repo.writes != 0 || repo.reads != 0 {
