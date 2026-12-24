@@ -244,6 +244,21 @@ it('retains unknown-held403 selection through revalidation and closes stale conf
     expect(state.writes).toHaveLength(1)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
+it('lays permissions out as a resource-by-action matrix with row and column select-all', async () => {
+    setup()
+    await ready()
+    const e = editor()
+    expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(e.getByLabelText('Select all Content'))
+    expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(true)
+    // Column select-all reflects the cells it controls.
+    expect((e.getByLabelText('Select all Read') as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(e.getByLabelText('Select all Read'))
+    expect((e.getByLabelText('content.read') as HTMLInputElement).checked).toBe(false)
+    // Protected permissions the role does not hold cannot be bulk-selected.
+    expect((e.getByLabelText('Select all Roles') as HTMLInputElement).disabled).toBe(true)
+    expect((e.getByLabelText('roles.manage') as HTMLInputElement).disabled).toBe(true)
+})
 it('fences identity/navigation and permission transitions, removes portals and stale content', async () => {
     const {state} = setup()
     await ready()

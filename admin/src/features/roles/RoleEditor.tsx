@@ -1,5 +1,6 @@
 import {useRef, useState, type FormEvent} from 'react'
-import {Button, Card, CardBody, CardHeader, Alert, Badge, Checkbox, Input, Modal} from '@/components/ui'
+import {useTranslation} from 'react-i18next'
+import {Button, Card, CardBody, CardHeader, Alert, Badge, Input, Modal} from '@/components/ui'
 import {usePermission} from '@/features/identity/PermissionGate'
 import {useAuth} from '@/features/identity/useAuth'
 import {
@@ -12,7 +13,7 @@ import {
     type Role,
     type CatalogPermission,
 } from './api'
-import {PermissionGroups} from './PermissionGroups'
+import {PermissionMatrix} from './PermissionMatrix'
 import {RoleError} from './shared'
 import {useOwned} from './useRoleLoad'
 
@@ -30,6 +31,7 @@ export function RoleEditor({
     onCreated?: (role: Role) => void
     onDeleted: () => void
 }) {
+    const {t} = useTranslation('roles')
     const auth = useAuth()
     const can = usePermission()
     const owned = useOwned()
@@ -44,7 +46,7 @@ export function RoleEditor({
     const [pending, setPending] = useState(false)
     const busy = useRef(false)
     const [error, setError] = useState<unknown>()
-    const [message, setMessage] = useState('')
+    const [message, setMessage] = useState<'' | 'verifying' | 'permissionsRechecked' | 'saved'>('')
     const allowed = can('roles.read') && can('roles.manage') && (!role || !readonlyRole(role))
     const [authority, setAuthority] = useState(auth.permissions)
     if (authority !== auth.permissions) {
@@ -79,7 +81,7 @@ export function RoleEditor({
         )
             return
         if (action === 'save' && (!name.trim() || name.trim().toLowerCase() === 'developer')) {
-            setError(new Error('Enter a role name other than developer.'))
+            setError(new Error(t('developerName')))
             return
         }
         const permissionSnapshot = auth.permissions
@@ -117,14 +119,14 @@ export function RoleEditor({
                 setRole(updated)
                 setSelection(updated.permissions)
                 setConfirm(undefined)
-                setMessage('Permissions saved. Verifying current authority…')
+                setMessage('verifying')
                 await auth.refresh()
             }
             if (owned.current) {
                 setMessage(
                     typeof action !== 'string' && action.kind === 'permissions'
-                        ? 'Permissions saved. Current authority was rechecked; consult verification status before further changes.'
-                        : 'Changes saved.',
+                        ? 'permissionsRechecked'
+                        : 'saved',
                 )
                 setConfirm(undefined)
             }
@@ -149,31 +151,31 @@ export function RoleEditor({
     ]
     const fieldLabel = 'block space-y-1.5 text-sm font-medium text-foreground'
     return (
-        <section aria-label={role?.name ?? 'New role'} className="space-y-6">
+        <section aria-label={role?.name ?? t('newRole')} className="space-y-6">
             <Card>
                 <CardHeader
-                    title={<span className="text-base">{role?.name ?? 'New role'}</span>}
+                    title={<span className="text-base">{role?.name ?? t('newRole')}</span>}
                     subtitle={
                         role && (
                             <>
-                                {role.is_system ? 'System role' : 'Custom role'} · {role.id}
+                                {role.is_system ? t('systemRole') : t('customRole')} · {role.id}
                             </>
                         )
                     }
-                    action={role?.is_system && <Badge tone="neutral">System</Badge>}
+                    action={role?.is_system && <Badge tone="neutral">{t('system')}</Badge>}
                 />
                 <CardBody className="space-y-4">
                     {role && (
                         <p className="text-xs text-muted-foreground">
-                            Created: {role.created_at} · Updated: {role.updated_at}
+                            {t('created', {created: role.created_at, updated: role.updated_at})}
                         </p>
                     )}
                     {role && readonlyRole(role) && (
-                        <p className="text-sm text-muted-foreground">This role is read-only.</p>
+                        <p className="text-sm text-muted-foreground">{t('readOnlyRole')}</p>
                     )}
                     <form onSubmit={submit} className="space-y-4">
                         <label className={fieldLabel}>
-                            Name
+                            {t('name')}
                             <Input
                                 required
                                 value={name}
@@ -182,7 +184,7 @@ export function RoleEditor({
                             />
                         </label>
                         <label className={fieldLabel}>
-                            Description
+                            {t('description')}
                             <Input
                                 value={description}
                                 disabled={locked}
@@ -195,7 +197,7 @@ export function RoleEditor({
                                     type="submit"
                                     disabled={pending || !!confirm || (role && !Object.keys(body).length)}
                                 >
-                                    {role ? 'Save role' : 'Create role'}
+                                    {role ? t('saveRole') : t('createRole')}
                                 </Button>
                             </div>
                         )}
@@ -204,39 +206,24 @@ export function RoleEditor({
             </Card>
             {role && (
                 <Card>
-                    <CardHeader title="Permissions" />
+                    <CardHeader title={t('permissions')} />
                     <CardBody className="space-y-4">
-                        {held && (
-                            <p className="text-sm text-muted-foreground">
-                                You hold this role. Permission changes are unavailable.
-                            </p>
-                        )}
+                        {held && <p className="text-sm text-muted-foreground">{t('heldNotice')}</p>}
                         {!can('users.roles.read') && allowed && (
-                            <p className="text-sm text-muted-foreground">
-                                Held-role status is unknown. The server checks whether this change is allowed.
-                            </p>
+                            <p className="text-sm text-muted-foreground">{t('heldUnknown')}</p>
                         )}
-                        <PermissionGroups items={names} name={(p) => p}>
-                            {(p) => (
-                                <Checkbox
-                                    label={`${p}${!catalog?.some((c) => c.name === p) ? ' (absent from current catalog)' : ''}`}
-                                    checked={selection.includes(p)}
-                                    disabled={
-                                        !permissionEditable ||
-                                        pending ||
-                                        !!confirm ||
-                                        (protectedPermissions.includes(p) && !selection.includes(p))
-                                    }
-                                    onChange={(e) =>
-                                        setSelection(
-                                            e.target.checked
-                                                ? [...selection, p]
-                                                : selection.filter((v) => v !== p),
-                                        )
-                                    }
-                                />
-                            )}
-                        </PermissionGroups>
+                        <PermissionMatrix
+                            names={names}
+                            selected={selection}
+                            onChange={setSelection}
+                            labelFor={(p) => `${p}${!catalog?.some((c) => c.name === p) ? t('absent') : ''}`}
+                            isDisabled={(p) =>
+                                !permissionEditable ||
+                                pending ||
+                                !!confirm ||
+                                (protectedPermissions.includes(p) && !selection.includes(p))
+                            }
+                        />
                         {allowed && (
                             <div className="flex justify-end gap-2">
                                 <Button
@@ -244,7 +231,7 @@ export function RoleEditor({
                                     disabled={pending || !!confirm}
                                     onClick={() => setConfirm({kind: 'delete'})}
                                 >
-                                    Delete role
+                                    {t('deleteRole')}
                                 </Button>
                                 <Button
                                     disabled={!permissionEditable || pending || !!confirm}
@@ -252,7 +239,7 @@ export function RoleEditor({
                                         setConfirm({kind: 'permissions', permissions: [...selection]})
                                     }
                                 >
-                                    Save permissions
+                                    {t('savePermissions')}
                                 </Button>
                             </div>
                         )}
@@ -260,56 +247,61 @@ export function RoleEditor({
                 </Card>
             )}
             <RoleError error={error} />
-            {message.startsWith('Permissions saved') && auth.error && (
-                <Alert tone="danger">
-                    Permissions saved. Authority refresh failed; retry permission verification. Do not
-                    resubmit.
-                </Alert>
+            {(message === 'verifying' || message === 'permissionsRechecked') && auth.error && (
+                <Alert tone="danger">{t('authorityFailed')}</Alert>
             )}
             {message && (
                 <p role="status" className="text-sm text-muted-foreground">
-                    {message}
+                    {t(message)}
                 </p>
             )}
             {allowed && auth.permissionsVerified && !auth.transitioning && (
                 <Modal
                     open={!!confirm}
-                    title={confirm?.kind === 'delete' ? 'Delete role?' : 'Replace permissions?'}
+                    title={confirm?.kind === 'delete' ? t('deleteTitle') : t('replaceTitle')}
                     onClose={() => {
                         if (!busy.current) setConfirm(undefined)
                     }}
                     footer={
                         <>
                             <Button disabled={pending} onClick={() => setConfirm(undefined)}>
-                                Cancel
+                                {t('cancel')}
                             </Button>
                             <Button
                                 variant={confirm?.kind === 'delete' ? 'danger' : 'primary'}
                                 loading={pending}
                                 onClick={() => confirm && void run(confirm)}
                             >
-                                Confirm
+                                {t('confirm')}
                             </Button>
                         </>
                     }
                 >
                     {confirm?.kind === 'delete' ? (
-                        <p>Delete {role?.name}? Assigned roles cannot be deleted.</p>
+                        <p>{t('deleteConfirm', {name: role?.name})}</p>
                     ) : (
                         confirm?.kind === 'permissions' && (
                             <>
-                                <p>Full replacement: {confirm.permissions.join(', ') || '(empty set)'}</p>
                                 <p>
-                                    Additions:{' '}
-                                    {confirm.permissions
-                                        .filter((p) => !role?.permissions.includes(p))
-                                        .join(', ') || '(none)'}
+                                    {t('fullReplacement', {
+                                        list: confirm.permissions.join(', ') || t('emptySet'),
+                                    })}
                                 </p>
                                 <p>
-                                    Removals:{' '}
-                                    {role?.permissions
-                                        .filter((p) => !confirm.permissions.includes(p))
-                                        .join(', ') || '(none)'}
+                                    {t('additions', {
+                                        list:
+                                            confirm.permissions
+                                                .filter((p) => !role?.permissions.includes(p))
+                                                .join(', ') || t('none'),
+                                    })}
+                                </p>
+                                <p>
+                                    {t('removals', {
+                                        list:
+                                            role?.permissions
+                                                .filter((p) => !confirm.permissions.includes(p))
+                                                .join(', ') || t('none'),
+                                    })}
                                 </p>
                             </>
                         )

@@ -1,4 +1,5 @@
 import {useCallback, useState} from 'react'
+import {useTranslation} from 'react-i18next'
 import {Badge, Button, Card} from '@/components/ui'
 import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {PageHeader} from '@/layout/PageHeader'
@@ -18,6 +19,7 @@ export function RolesPage() {
     )
 }
 function Roles() {
+    const {t} = useTranslation('roles')
     const auth = useAuth()
     const can = usePermission()
     const load = useRoleLoad(getRoles, can('roles.read'), auth.permissions)
@@ -34,17 +36,19 @@ function Roles() {
     return (
         <>
             <PageHeader
-                title="Roles"
-                action={can('roles.manage') && <Button onClick={() => setCreating(true)}>New role</Button>}
+                title={t('roles')}
+                action={
+                    can('roles.manage') && <Button onClick={() => setCreating(true)}>{t('newRole')}</Button>
+                }
             />
             <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="self-start">
                     <LoadState {...load} />
-                    {!load.loading && roles?.length === 0 && <EmptyState message="No roles." />}
+                    {!load.loading && roles?.length === 0 && <EmptyState message={t('noRoles')} />}
                     {!!roles?.length && (
                         <Table>
                             <THead>
-                                <Th>Role</Th>
+                                <Th>{t('role')}</Th>
                             </THead>
                             <tbody>
                                 {roles.map((role) => (
@@ -63,7 +67,9 @@ function Roles() {
                                                 }}
                                             >
                                                 {role.name}
-                                                {role.is_system && <Badge tone="neutral">System</Badge>}
+                                                {role.is_system && (
+                                                    <Badge tone="neutral">{t('system')}</Badge>
+                                                )}
                                             </button>
                                         </Td>
                                     </Tr>

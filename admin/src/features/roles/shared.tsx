@@ -3,15 +3,13 @@ import {Alert, Button} from '@/components/ui'
 import {LoadingRows} from '@/components/ApiErrorAlert'
 import {ApiError} from '@/lib/api'
 
-const forbiddenHint =
-    'Permission denied. Your draft is retained. Held, system and developer roles cannot have their permissions changed.'
-
 export function RoleError({error, retry}: {error: unknown; retry?: () => void}) {
     const {t} = useTranslation('common')
+    const {t: tr} = useTranslation('roles')
     if (!error) return null
     const base =
         error instanceof ApiError && error.status === 409
-            ? 'Conflict: the role is assigned or the name already exists.'
+            ? tr('conflict')
             : error instanceof Error
               ? error.message
               : t('requestFailed')
@@ -27,7 +25,7 @@ export function RoleError({error, retry}: {error: unknown; retry?: () => void}) 
             }
         >
             <p>{base}</p>
-            {error instanceof ApiError && error.status === 403 && <p>{forbiddenHint}</p>}
+            {error instanceof ApiError && error.status === 403 && <p>{tr('forbiddenHint')}</p>}
             {error instanceof ApiError &&
                 error.details?.map((d) => (
                     <p key={`${d.field}:${d.code}`}>
