@@ -132,7 +132,7 @@ function setup({
 const editor = () => within(screen.getByRole('region', {name: 'Support'}))
 /** Buttons other than the card collapse toggles. */
 const controls = (scope: ReturnType<typeof within>) =>
-    scope.queryAllByRole('button').filter((b) => !b.hasAttribute('aria-expanded'))
+    scope.queryAllByRole('button').filter((b: HTMLElement) => !b.hasAttribute('aria-expanded'))
 async function confirm() {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', {name: 'Confirm'}))
 }

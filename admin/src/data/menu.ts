@@ -21,7 +21,13 @@ export const menu: MenuSection[] = [
                 label: 'Access',
                 icon: ShieldCheck,
                 children: [
-                    {key: 'users', label: 'Users', icon: Users, to: '/users', requiredPermission: 'users.read'},
+                    {
+                        key: 'users',
+                        label: 'Users',
+                        icon: Users,
+                        to: '/users',
+                        requiredPermission: 'users.read',
+                    },
                     ...rolesMenuItems,
                 ],
             },

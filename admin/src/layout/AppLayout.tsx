@@ -1,6 +1,11 @@
 import {PAGE_HEADER_SLOT} from './PageHeader'
 import {Suspense, useEffect, useState} from 'react'
-import {UNSAFE_LocationContext as LocationContext, useLocation, useNavigationType, useOutlet} from 'react-router-dom'
+import {
+    UNSAFE_LocationContext as LocationContext,
+    useLocation,
+    useNavigationType,
+    useOutlet,
+} from 'react-router-dom'
 import {AnimatePresence} from 'motion/react'
 import {useTranslation} from 'react-i18next'
 import {Sidebar} from './Sidebar'

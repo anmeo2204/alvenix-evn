@@ -79,7 +79,7 @@ Tạo dự án một lần:
 ```sh
 git clone git@github.com:anmeo2204/golang-core.git <du-an>
 cd <du-an>
-git checkout -b main v0.1.0
+git checkout -b main v0.2.0
 git remote rename origin upstream
 git remote add origin git@github.com:<owner>/<du-an>.git
 git remote set-url --push upstream DISABLED   # chặn push nhầm vào core
