@@ -51,7 +51,7 @@ it('shows the picture from the versioned URL and removes it', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, {status: 204}))
     vi.stubGlobal('fetch', fetchMock)
     mount(42)
-    expect(document.querySelector('img')?.getAttribute('src')).toBe('/api/v1/users/u1/avatar?v=42')
+    expect(screen.getByAltText('a@x.test').getAttribute('src')).toBe('/api/v1/users/u1/avatar?v=42')
     fireEvent.click(screen.getByRole('button', {name: 'Remove photo'}))
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')

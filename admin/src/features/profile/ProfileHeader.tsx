@@ -4,6 +4,7 @@ import {Camera, Mail, Trash2} from 'lucide-react'
 import {ApiErrorAlert} from '@/components/ApiErrorAlert'
 import {avatarUrl, deleteAvatar, uploadAvatar} from '@/features/identity/api'
 import {useAuth} from '@/features/identity/useAuth'
+import {asset} from '@/lib/asset'
 import {ProfileNav} from './ProfileNav'
 
 const TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -44,7 +45,7 @@ function Picture({src, name}: {src?: string; name: string}) {
 /**
  * Account header from the template's settings hub: a tall cover hero carrying the identity in white
  * (square avatar with upload, name, role chip, meta chips) and the tab row on the surface strip below.
- * The cover is a token gradient; there is no cover upload.
+ * The cover is a static brand image over a token gradient; there is no cover upload.
  */
 export function ProfileHeader() {
     const {t} = useTranslation('settings')
@@ -83,6 +84,12 @@ export function ProfileHeader() {
         <div className="space-y-3">
             <div className="overflow-hidden rounded-2xl border border-border bg-surface">
                 <div className="relative overflow-hidden bg-gradient-to-br from-primary to-info">
+                    <img
+                        src={asset('/brand/profile-cover.svg')}
+                        alt=""
+                        aria-hidden
+                        className="absolute inset-0 h-full w-full object-cover"
+                    />
                     <div
                         aria-hidden
                         className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/40 to-black/25"
