@@ -1,0 +1,33 @@
+# Environment
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Go
+/backend/bin/
+/backend/tmp/
+coverage.out
+
+# Admin
+/admin/node_modules/
+/admin/dist/
+
+# Local code graph
+graphify-out/
+
+# macOS
+.DS_Store
+
+# Test and browser artifacts (keep worktrees and local runs clean)
+coverage/
+test-results/
+playwright-report/
+
+# Runtime data (logs, backups, uploaded media)
+backend/var/
+admin/var/
+__pycache__/
+
+# Staff data (HSNS codes, names, source Excel): local only, never pushed
+docs/lich-ca/

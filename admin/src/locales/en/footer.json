@@ -1,0 +1,8 @@
+{
+    "rights": "© {{year}} {{brand}}. All rights reserved.",
+    "docs": "Docs",
+    "support": "Support",
+    "license": "License",
+    "version": "v{{version}}",
+    "status": "All systems operational"
+}

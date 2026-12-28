@@ -1,0 +1,15 @@
+{
+    "title": "Roster reports",
+    "year": "Year",
+    "month": "Month",
+    "employee": "Employee",
+    "weekend": "Weekend shifts",
+    "shifts": "Total shifts",
+    "work": "Work days",
+    "night": "Night shifts",
+    "average": "Compared with average",
+    "yearSummary": "Year summary",
+    "monthStats": "Month statistics",
+    "export": "Export Excel",
+    "empty": "No roster data for this period."
+}

@@ -1,0 +1,28 @@
+// AG Grid mount entrance — a one-time staggered fade + rise, matching the
+// BasicTablePage row stagger (opacity + y:16 → 0). AG Grid positions rows with
+// the `transform` property, so we animate the SEPARATE `translate` property,
+// which composes with `transform` instead of overriding AG Grid's positioning.
+// The `.ag-rows-in` class is added on `onFirstDataRendered` and removed after
+// the cascade so virtualized row recycling on scroll doesn't replay it.
+
+@keyframes ag-row-in {
+    from {
+        opacity: 0;
+        translate: 0 16px;
+    }
+    to {
+        opacity: 1;
+        translate: 0 0;
+    }
+}
+
+.ag-rows-in .ag-row {
+    // Mirrors EASE_OUT ([0.16, 1, 0.3, 1]) from src/lib/motion.ts.
+    animation: ag-row-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@for $i from 1 through 12 {
+    .ag-rows-in .ag-row:nth-child(#{$i}) {
+        animation-delay: #{($i - 1) * 0.05}s;
+    }
+}

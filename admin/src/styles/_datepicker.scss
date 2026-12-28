@@ -1,0 +1,285 @@
+// react-datepicker theming — token-driven (same approach as `_calendar.scss` for FullCalendar).
+// We ONLY recolor / round / space; we keep react-datepicker's own layout & sizing (floats, day
+// grid, time column) so date+time, multi-month range, and month pickers lay out correctly.
+// No @apply, no hex, no `--color-*` aliases.
+
+// Make the field wrapper span the full width so the customInput trigger fills the Field
+// (default is inline-block, which made date fields narrower than the other inputs).
+.react-datepicker-wrapper,
+.react-datepicker__input-container {
+    display: block;
+    width: 100%;
+}
+
+.react-datepicker-popper {
+    z-index: 60;
+}
+
+.react-datepicker {
+    font-family: inherit;
+    background-color: var(--surface);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    overflow: hidden; // clip children (header / time column) to the rounded corners
+    box-shadow:
+        0 10px 15px -3px rgb(0 0 0 / 0.1),
+        0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+
+// Hide the pointer triangle for a cleaner popover.
+.react-datepicker__triangle {
+    display: none;
+}
+
+/* ---- Header + navigation (title band + arrows share one vertical center) ---- */
+.react-datepicker__header {
+    background-color: var(--surface-muted);
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem 0; // symmetric top/bottom so the title centers in the band (day-names sit outside the header in v9)
+}
+.react-datepicker__header--time {
+    border-top-right-radius: 0.75rem;
+}
+// Inner titles (day-calendar "July 2026" and the time-column "Time").
+.react-datepicker__current-month,
+.react-datepicker-time__header {
+    display: flex;
+    align-items: center;
+    justify-content: center; // dead-center the title horizontally + vertically in the band
+    height: 2rem;
+    margin: 0;
+    padding: 0;
+    color: var(--foreground);
+    font-weight: 600;
+    font-size: 0.875rem;
+}
+// The day-calendar title clears the absolute prev/next arrows.
+.react-datepicker__current-month {
+    margin: 0 2.25rem;
+}
+// Month/year picker: the header element IS the title (`year-header` also carries `__header`).
+// Give it the full band height so "2026" and the arrows (top:0.5rem, h:2rem → VC 24px) both center.
+.react-datepicker-year-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 3rem;
+    padding: 0;
+    box-sizing: border-box;
+    color: var(--foreground);
+    font-weight: 600;
+    font-size: 0.875rem;
+}
+.react-datepicker__day-name {
+    color: var(--muted-foreground);
+    font-size: 0.72rem;
+}
+// Center the prev/next arrows against the 2rem title band.
+.react-datepicker__navigation {
+    top: 0.5rem;
+    height: 2rem;
+    width: 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.react-datepicker__navigation-icon {
+    top: 0;
+}
+.react-datepicker__navigation-icon::before {
+    border-color: var(--muted-foreground);
+    border-width: 2px 2px 0 0;
+    // Center the 9px chevron vertically in its icon (default `top:6px` sits ~2.5px high).
+    top: 50%;
+    margin-top: -4.5px;
+}
+.react-datepicker__navigation:hover .react-datepicker__navigation-icon::before {
+    border-color: var(--foreground);
+}
+
+/* ---- Day cells (default sizing kept; only colour + radius) ---- */
+.react-datepicker__day,
+.react-datepicker__time-name {
+    color: var(--foreground);
+    border-radius: 0.5rem;
+    transition:
+        background-color 0.15s,
+        color 0.15s;
+}
+.react-datepicker__day:not([aria-disabled='true']):hover {
+    background-color: var(--surface-muted);
+}
+.react-datepicker__day--today {
+    font-weight: 700;
+    color: var(--primary);
+}
+.react-datepicker__day--outside-month {
+    color: var(--muted-foreground);
+    opacity: 0.6;
+}
+.react-datepicker__day--disabled,
+.react-datepicker__day--disabled:hover {
+    color: var(--muted-foreground);
+    opacity: 0.4;
+    background-color: transparent;
+}
+.react-datepicker__day--keyboard-selected {
+    background-color: color-mix(in srgb, var(--primary) 15%, transparent);
+    color: var(--primary);
+}
+.react-datepicker__day--selected,
+.react-datepicker__day--selected:hover {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+}
+
+/* ---- Range (in-range + while-selecting) — !important beats react-datepicker's high-specificity
+   default chain so the hover/selection tints use our tokens and adapt to theme + skins. ---- */
+.react-datepicker__day--in-range,
+.react-datepicker__day--in-selecting-range {
+    background-color: color-mix(in srgb, var(--primary) 18%, transparent) !important;
+    color: var(--foreground) !important;
+}
+.react-datepicker__day--in-range:not([aria-disabled='true']):hover,
+.react-datepicker__day--in-selecting-range:not([aria-disabled='true']):hover {
+    background-color: color-mix(in srgb, var(--primary) 28%, transparent) !important;
+}
+.react-datepicker__day--range-start,
+.react-datepicker__day--range-end,
+.react-datepicker__day--selecting-range-start,
+.react-datepicker__day--selecting-range-end {
+    background-color: var(--primary) !important;
+    color: var(--primary-foreground) !important;
+}
+
+/* ---- Month / quarter / year pickers → even 3-column grid (like the time picker) ----
+   Structure: `.react-datepicker__monthPicker` > 4× `.react-datepicker__month-wrapper` (3 cells each).
+   We grid each WRAPPER row (not the container) so the 3 cells fill evenly. */
+.react-datepicker__monthPicker,
+.react-datepicker__year {
+    width: 15rem;
+    padding: 0.4rem;
+    box-sizing: border-box;
+}
+.react-datepicker__monthPicker .react-datepicker__month-wrapper {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.25rem;
+}
+.react-datepicker__monthPicker .react-datepicker__month-wrapper + .react-datepicker__month-wrapper {
+    margin-top: 0.25rem;
+}
+.react-datepicker__year .react-datepicker__year-wrapper {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.25rem;
+    max-width: 100%;
+}
+.react-datepicker__monthPicker .react-datepicker__month-text,
+.react-datepicker__year .react-datepicker__year-text {
+    width: auto;
+    margin: 0;
+    padding: 0.55rem 0;
+}
+.react-datepicker__month-text,
+.react-datepicker__quarter-text,
+.react-datepicker__year-text {
+    color: var(--foreground);
+    border-radius: 0.5rem;
+    transition: background-color 0.15s;
+}
+.react-datepicker__month-text:not([aria-disabled='true']):hover,
+.react-datepicker__quarter-text:not([aria-disabled='true']):hover,
+.react-datepicker__year-text:not([aria-disabled='true']):hover {
+    background-color: var(--surface-muted);
+}
+.react-datepicker__month--selected,
+.react-datepicker__month-text--selected,
+.react-datepicker__month-text--keyboard-selected,
+.react-datepicker__quarter-text--selected,
+.react-datepicker__quarter-text--keyboard-selected,
+.react-datepicker__year-text--selected,
+.react-datepicker__year-text--keyboard-selected {
+    background-color: var(--primary) !important;
+    color: var(--primary-foreground) !important;
+}
+
+/* ---- Time column (keep default width; only colour) ---- */
+.react-datepicker__time-container {
+    border-left: 1px solid var(--border);
+}
+.react-datepicker__time,
+.react-datepicker__time-box {
+    background-color: var(--surface);
+    border-bottom-right-radius: 0.75rem;
+}
+.react-datepicker__time-list-item {
+    color: var(--foreground);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 1px 4px;
+    border-radius: 0.5rem; // selection/hover show as a rounded, inset pill (not an edge-to-edge bar)
+}
+.react-datepicker__time-list-item:hover {
+    background-color: var(--surface-muted) !important;
+}
+.react-datepicker__time-list-item--selected {
+    background-color: var(--primary) !important;
+    color: var(--primary-foreground) !important;
+    font-weight: 600;
+}
+.react-datepicker__time-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+/* ---- Time-ONLY picker → show the times in a 3-column grid ----
+   High-specificity + !important to beat react-datepicker's deep default chain. */
+.react-datepicker--time-only {
+    .react-datepicker__time-container,
+    .react-datepicker__time,
+    .react-datepicker__time .react-datepicker__time-box {
+        width: 15rem !important;
+        margin: 0 !important;
+    }
+    .react-datepicker__time-box ul.react-datepicker__time-list {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.25rem;
+        padding: 0.4rem;
+        height: auto !important;
+        max-height: 16rem;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        overflow-y: auto;
+    }
+    .react-datepicker__time-box ul.react-datepicker__time-list li.react-datepicker__time-list-item {
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0.5rem 0.25rem !important;
+        border-radius: 0.5rem;
+    }
+}
+
+/* ---- Inline calendar — borderless card, centered, natural sizing ---- */
+.react-datepicker--inline {
+    border: 0;
+    box-shadow: none;
+    display: block;
+    width: fit-content;
+    margin-inline: auto;
+}
+
+/* ---- react-colorful (inside the ColorPicker popover) ---- */
+.color-picker .react-colorful {
+    width: 100%;
+    height: 9rem;
+}
+.color-picker .react-colorful__saturation {
+    border-radius: 0.5rem 0.5rem 0 0;
+}
+.color-picker .react-colorful__last-control {
+    border-radius: 0 0 0.5rem 0.5rem;
+}

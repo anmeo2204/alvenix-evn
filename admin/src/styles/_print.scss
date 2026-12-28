@@ -1,0 +1,47 @@
+// Print isolation for the invoice document.
+//
+// The page renders a print-only copy of the invoice into a portal on <body> (`#invoice-print-root`,
+// `hidden print:block`) so it sits OUTSIDE the app shell — the shell uses transforms/overflow
+// (page transitions, sticky columns) that would clip or mis-offset an in-place absolute print node.
+// On print we simply hide every other direct child of <body> and show the portal copy.
+//
+// The invoice re-declares the raw token vars to their LIGHT values so it always prints on white with
+// dark text regardless of the active theme/skin (print is a deliberately non-themed context —
+// hardcoded print colors are the exception to the "colors only via tokens" rule).
+
+@media print {
+    body > *:not(#invoice-print-root) {
+        display: none !important;
+    }
+
+    #invoice-print-root {
+        display: block !important;
+
+        // Print the template's background colors/tints (header band, table header, totals card) —
+        // browsers drop backgrounds by default.
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+
+        // Light token values (mirror of :root in index.css).
+        --background: #ffffff;
+        --surface: #ffffff;
+        --surface-muted: #f1f5f9;
+        --foreground: #0f172a;
+        --muted-foreground: #64748b;
+        --border: #e5e8ee;
+        --primary: #0067ff;
+        --primary-hover: #0058db;
+        --primary-foreground: #ffffff;
+        --success: #16a34a;
+        --warning: #d97706;
+        --danger: #dc2626;
+        --info: #0ea5e9;
+
+        background: #ffffff;
+        color: #0f172a;
+    }
+
+    @page {
+        margin: 14mm;
+    }
+}

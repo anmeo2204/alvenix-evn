@@ -1,0 +1,23 @@
+{
+    "title404": "Không tìm thấy trang",
+    "desc404": "Trang bạn tìm không tồn tại hoặc đã được chuyển đi. Hãy quay lại trang chính.",
+    "title500": "Lỗi máy chủ nội bộ",
+    "desc500": "Hệ thống đã xảy ra sự cố. Đội ngũ của chúng tôi đã được thông báo, vui lòng thử lại sau ít phút.",
+    "title503": "Đang bảo trì",
+    "desc503": "Chúng tôi đang cải thiện hệ thống. Dịch vụ sẽ sớm hoạt động trở lại, cảm ơn bạn đã kiên nhẫn.",
+    "searchPlaceholder": "Tìm trang…",
+    "popularTitle": "Trang phổ biến",
+    "noResults": "Không có trang nào khớp với tìm kiếm",
+    "backHome": "Về trang chủ",
+    "goBack": "Quay lại",
+    "needHelp": "Cần trợ giúp?",
+    "contactSupport": "Liên hệ hỗ trợ",
+    "backSoon": "Sắp hoạt động trở lại",
+    "progressLabel": "Đang khôi phục dịch vụ",
+    "eta": "Thời gian dự kiến",
+    "etaValue": "~30 phút",
+    "notifyTitle": "Nhận thông báo khi hoạt động trở lại",
+    "notifyPlaceholder": "ban@example.com",
+    "notify": "Thông báo cho tôi",
+    "notifiedToast": "Chúng tôi sẽ gửi email khi hệ thống hoạt động trở lại"
+}

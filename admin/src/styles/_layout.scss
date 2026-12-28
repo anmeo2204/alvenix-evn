@@ -1,0 +1,78 @@
+@use 'mixins' as *;
+
+// Structural shell. Behaviour is driven by data-* attributes on `.app-shell`,
+// set from LayoutContext. Colours come from the CSS-variable tokens defined in
+// index.css — no hex here.
+
+.app-shell {
+    --app-header-height: 4rem; // matches the h-16 header
+    --sidebar-width-full: 16rem;
+    --sidebar-width-min: 5rem;
+    --sidebar-width: var(--sidebar-width-full);
+    --page-header-sticky-top: 0px;
+
+    display: flex;
+    // `dvh` (not `vh`) so it matches the `100dvh`-sized full-bleed pages (chat/calendar/scrumboard/
+    // contacts). On mobile `100vh` is the URL-bar-excluded *large* viewport, taller than `100dvh`, so
+    // a `100vh` shell around a `100dvh` page left a dead gap below the footer.
+    min-height: 100dvh;
+    // Raw tokens — the `--color-*` aliases aren't emitted by `@theme inline`.
+    background-color: var(--background);
+
+    &[data-fixed-nav='true'] {
+        --page-header-sticky-top: var(--app-header-height);
+    }
+    &[data-min-sidebar='true'] {
+        --sidebar-width: var(--sidebar-width-min);
+    }
+    // Header-only: no sidebar column — content spans the full width.
+    &[data-header-only='true'] {
+        --sidebar-width: 0;
+    }
+}
+
+.app-content {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.app-header {
+    position: relative;
+    z-index: 30;
+
+    .app-shell[data-fixed-nav='true'] & {
+        position: sticky;
+        top: 0;
+    }
+}
+
+.app-footer {
+    .app-shell[data-fixed-footer='true'] & {
+        position: sticky;
+        bottom: 0;
+        z-index: 10;
+    }
+}
+
+// PageHeader sticks below the nav when enabled. Sticky offset is the header
+// height if the nav is fixed, otherwise 0 (mirrors the reference's JS logic).
+.page-header {
+    .app-shell[data-sticky-header='true'] & {
+        position: sticky;
+        top: var(--page-header-sticky-top);
+        z-index: 20;
+        // background is set on the element (bg-surface) so it stays consistent
+        // whether stuck or not.
+    }
+}
+
+// Sticky toolbar of the role permission cards: below the fixed nav, and below
+// the page-context bar (h-11) too when that one is sticky.
+.permission-toolbar {
+    top: var(--page-header-sticky-top);
+    .app-shell[data-sticky-header='true'] & {
+        top: calc(var(--page-header-sticky-top) + 2.75rem);
+    }
+}

@@ -1,0 +1,15 @@
+{
+    "title": "Báo cáo ca",
+    "year": "Năm",
+    "month": "Tháng",
+    "employee": "Nhân viên",
+    "weekend": "Ca cuối tuần",
+    "shifts": "Tổng ca",
+    "work": "Tổng công",
+    "night": "Ca đêm",
+    "average": "So với trung bình",
+    "yearSummary": "Tổng hợp năm",
+    "monthStats": "Thống kê tháng",
+    "export": "Xuất Excel",
+    "empty": "Chưa có dữ liệu phân ca cho kỳ này."
+}

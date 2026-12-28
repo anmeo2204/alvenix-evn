@@ -1,0 +1,28 @@
+{
+    "namespaces": [
+        "common",
+        "nav",
+        "header",
+        "footer",
+        "customizer",
+        "search",
+        "dashboard",
+        "pages",
+        "chat",
+        "notifications",
+        "scrumboard",
+        "calendar",
+        "contacts",
+        "pricing",
+        "email",
+        "forms",
+        "demo",
+        "faq",
+        "invoice",
+        "cookies",
+        "settings",
+        "errors",
+        "auth",
+        "widgets"
+    ]
+}

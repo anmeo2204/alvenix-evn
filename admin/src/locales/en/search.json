@@ -1,0 +1,23 @@
+{
+    "placeholder": "Type a command or search…",
+    "esc": "ESC",
+    "noResults": "No results for \"{{query}}\"",
+    "groupRecent": "Recent",
+    "tryLabel": "Try",
+    "commandPalette": "Command palette",
+    "groupNavigation": "Navigation",
+    "groupAppearance": "Appearance",
+    "groupLayout": "Layout",
+    "switchToLight": "Switch to light theme",
+    "switchToDark": "Switch to dark theme",
+    "skinPrefix": "Skin: {{name}}",
+    "toggleMinSidebar": "Toggle minified sidebar",
+    "toggleDualSidebar": "Toggle dual sidebar",
+    "toggleFixedHeader": "Toggle fixed header",
+    "goToPage": "Go to {{label}}",
+    "themeDesc": "Switch between light and dark mode",
+    "skinDescPrefix": "Apply the {{name}} design",
+    "descMinSidebar": "Collapse the sidebar to an icon rail",
+    "descDualSidebar": "Section rail with a secondary panel",
+    "descFixedHeader": "Keep the header pinned while scrolling"
+}
