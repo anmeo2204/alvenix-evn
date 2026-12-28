@@ -80,6 +80,8 @@ var e2eMigrations = []string{
 	"../../migrations/20261203000400_roster_swaps_fix.sql",
 	"../../migrations/20261204000100_staff_drop_kind_dates.sql",
 	"../../migrations/20261205000100_calendar_holiday_kind.sql",
+	"../../migrations/20261206000100_user_display_name.sql",
+	"../../migrations/20261206000200_user_avatars.sql",
 }
 
 // e2eNewSchemaPool skips unless a dedicated local golang_core_test database is

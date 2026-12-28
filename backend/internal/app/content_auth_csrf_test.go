@@ -638,3 +638,22 @@ func (r *authTestIdentityRepo) UpdatePasswordHash(_ context.Context, _, old, new
 	}
 	return nil
 }
+
+func (r *authTestIdentityRepo) ChangePassword(_ context.Context, _, old, new string, _ [32]byte) error {
+	if r.user.PasswordHash != old {
+		return identity.ErrNotFound
+	}
+	r.user.PasswordHash = new
+	return nil
+}
+
+func (r *authTestIdentityRepo) UpdateDisplayName(_ context.Context, _, name string) error {
+	r.user.DisplayName = name
+	return nil
+}
+
+func (r *authTestIdentityRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *authTestIdentityRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *authTestIdentityRepo) Avatar(context.Context, string) (identity.Avatar, error) {
+	return identity.Avatar{}, identity.ErrNotFound
+}

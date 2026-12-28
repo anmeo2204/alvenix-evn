@@ -1,7 +1,8 @@
 import {useCallback, useState} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
 import {useTranslation} from 'react-i18next'
-import {Keyboard, LogOut, User} from 'lucide-react'
+import {Link} from 'react-router-dom'
+import {Keyboard, LogOut, User, UserRound} from 'lucide-react'
 import {useDismiss} from '@/hooks/useDismiss'
 import {useAuth} from '@/features/identity/useAuth'
 import {useSignOut} from '@/features/identity/useSignOut'
@@ -80,6 +81,17 @@ export function ProfileMenu() {
 
                             {/* Keyboard shortcuts */}
                             <motion.ul variants={menuItem} className="flex flex-col gap-0.5">
+                                <li role="none">
+                                    <Link
+                                        to="/profile"
+                                        role="menuitem"
+                                        onClick={close}
+                                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+                                    >
+                                        <UserRound className="h-4 w-4 shrink-0" />
+                                        <span className="flex-1">{t('header:profile')}</span>
+                                    </Link>
+                                </li>
                                 <li role="none">
                                     <button
                                         role="menuitem"

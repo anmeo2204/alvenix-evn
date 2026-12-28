@@ -344,3 +344,22 @@ func (r *testRepo) UpdatePasswordHash(_ context.Context, _, old, new string) err
 	}
 	return nil
 }
+
+func (r *testRepo) ChangePassword(_ context.Context, _, old, new string, _ [32]byte) error {
+	if r.user.PasswordHash != old {
+		return identity.ErrNotFound
+	}
+	r.user.PasswordHash = new
+	return nil
+}
+
+func (r *testRepo) UpdateDisplayName(_ context.Context, _, name string) error {
+	r.user.DisplayName = name
+	return nil
+}
+
+func (r *testRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *testRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *testRepo) Avatar(context.Context, string) (identity.Avatar, error) {
+	return identity.Avatar{}, identity.ErrNotFound
+}

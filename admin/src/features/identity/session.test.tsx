@@ -97,9 +97,10 @@ it('opens the real profile menu with session email, shortcuts and sign-out only'
         fireEvent.click(await screen.findByRole('button', {name: 'My account'}))
         expect(screen.getByRole('menu')).toBeTruthy()
         expect(screen.getAllByText('person@example.com')).toHaveLength(2)
-        expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+        expect(screen.getAllByRole('menuitem')).toHaveLength(3)
+        expect(screen.getByRole('menuitem', {name: 'Profile'})).toBeTruthy()
         expect(screen.getByRole('menuitem', {name: 'Sign out'})).toBeTruthy()
-        for (const name of ['Profile', 'Account settings', 'Billing & subscription', 'Help & support']) {
+        for (const name of ['Account settings', 'Billing & subscription', 'Help & support']) {
             expect(screen.queryByRole('menuitem', {name})).toBeNull()
         }
         expect(container.querySelector('img')).toBeNull()

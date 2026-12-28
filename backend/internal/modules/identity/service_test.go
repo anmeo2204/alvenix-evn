@@ -1,11 +1,14 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -334,5 +337,83 @@ func TestNoRehashOnFailedLogin(t *testing.T) {
 	repo.user.PasswordHash = "$argon2id$v=19$m=1,t=1,p=1$bad$bad"
 	if _, _, err := svc.Login(context.Background(), "a@example.test", rehashPassword, ""); err == nil || repo.user.PasswordHash != "$argon2id$v=19$m=1,t=1,p=1$bad$bad" {
 		t.Fatal("corrupt hash must fail and stay")
+	}
+}
+
+func (r *memoryRepo) ChangePassword(_ context.Context, _, old, new string, _ [32]byte) error {
+	if r.user.PasswordHash != old {
+		return ErrNotFound
+	}
+	r.user.PasswordHash = new
+	return nil
+}
+
+func TestChangePassword(t *testing.T) {
+	current, _ := HashPassword(rehashPassword)
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, PasswordHash: current, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	ctx := context.Background()
+
+	requireKind(t, svc.ChangePassword(ctx, p, "wrong password", "a new password 1"), apperror.Validation)
+	requireKind(t, svc.ChangePassword(ctx, p, rehashPassword, "short"), apperror.Validation)
+	requireKind(t, svc.ChangePassword(ctx, p, rehashPassword, rehashPassword), apperror.Validation)
+	if repo.user.PasswordHash != current {
+		t.Fatal("rejected change altered the hash")
+	}
+	if err := svc.ChangePassword(ctx, p, rehashPassword, "a new password 1"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := VerifyPassword(repo.user.PasswordHash, "a new password 1"); !ok {
+		t.Fatal("new password not stored")
+	}
+	repo.user.Active = false
+	requireKind(t, svc.ChangePassword(ctx, p, "a new password 1", "another password 2"), apperror.Unauthorized)
+}
+
+func (r *memoryRepo) UpdateDisplayName(_ context.Context, _, name string) error {
+	r.user.DisplayName = name
+	return nil
+}
+
+func TestUpdateProfile(t *testing.T) {
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	for _, bad := range []string{strings.Repeat("x", 101), "line\nbreak", string([]byte{0xff})} {
+		requireKind(t, func() error { _, err := svc.UpdateProfile(context.Background(), p, bad); return err }(), apperror.Validation)
+	}
+	user, err := svc.UpdateProfile(context.Background(), p, "  Nguyễn Văn A  ")
+	if err != nil || user.DisplayName != "Nguyễn Văn A" || repo.user.DisplayName != "Nguyễn Văn A" {
+		t.Fatalf("got %+v, %v", user, err)
+	}
+	if user, err = svc.UpdateProfile(context.Background(), p, "   "); err != nil || user.DisplayName != "" {
+		t.Fatalf("clearing the name: %+v, %v", user, err)
+	}
+}
+
+func (r *memoryRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *memoryRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *memoryRepo) Avatar(context.Context, string) (Avatar, error) {
+	return Avatar{}, ErrNotFound
+}
+
+func TestSetAvatarRejectsNonImages(t *testing.T) {
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	var ok bytes.Buffer
+	_ = png.Encode(&ok, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	var huge bytes.Buffer
+	_ = png.Encode(&huge, image.NewRGBA(image.Rect(0, 0, 4097, 1)))
+	for name, data := range map[string][]byte{"empty": nil, "text": []byte("<svg onload=alert(1)>"), "huge": huge.Bytes(), "truncated": ok.Bytes()[:20]} {
+		if err := svc.SetAvatar(context.Background(), p, data); err == nil {
+			t.Fatalf("%s accepted", name)
+		} else {
+			requireKind(t, err, apperror.Validation)
+		}
+	}
+	if err := svc.SetAvatar(context.Background(), p, ok.Bytes()); err != nil {
+		t.Fatal(err)
 	}
 }

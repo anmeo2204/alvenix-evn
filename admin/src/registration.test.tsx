@@ -62,6 +62,7 @@ describe('combined production registration', () => {
             ['/calendar/holidays', 'calendar.list'],
             ['/roster', 'roster.read'],
             ['/rosterreport', 'rosterreport.read'],
+            ['/profile', undefined],
         ])
         for (const route of [
             ...rolesRoutes,

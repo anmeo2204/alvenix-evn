@@ -12,6 +12,7 @@ import {mediaRoutes} from '@/features/media/registration'
 import {staffRoutes} from '@/features/staff/registration'
 import {rosterRoutes} from '@/features/roster/registration'
 import {rosterreportRoutes} from '@/features/rosterreport/registration'
+import {profileRoutes} from '@/features/profile/registration'
 
 /**
  * App route registry. Add real pages here as the product grows.
@@ -39,6 +40,7 @@ export const appRoutes: AppRoute[] = [
     ...calendarRoutes,
     ...rosterRoutes,
     ...rosterreportRoutes,
+    ...profileRoutes,
 ]
 
 /** Standalone auth routes: rendered outside `AppLayout` and the auth guard. */
