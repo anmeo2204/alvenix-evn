@@ -2,7 +2,7 @@ import {useCallback, useState} from 'react'
 import {ArrowLeft} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
 import {Alert, Badge, Button, Card, Modal, Pagination} from '@/components/ui'
-import {ActionLink, EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
+import {ActionLink, ActionsTh, EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -80,7 +80,7 @@ export function ContentTrash() {
                                 <Th>{t('titleField')}</Th>
                                 <Th>{t('status')}</Th>
                                 <Th>{t('deletedAt')}</Th>
-                                <Th>{t('actions')}</Th>
+                                <ActionsTh />
                             </THead>
                             <tbody>
                                 {data.items.map((item) => (
@@ -94,9 +94,9 @@ export function ContentTrash() {
                                         <Td className="text-muted-foreground">
                                             {new Date(item.deleted_at).toLocaleString(i18n.language)}
                                         </Td>
-                                        <Td>
+                                        <Td className="text-right">
                                             {allowed && (
-                                                <div className="flex gap-2">
+                                                <div className="flex justify-end gap-2">
                                                     <Button
                                                         size="sm"
                                                         aria-label={t('restoreLabel', {title: item.title})}

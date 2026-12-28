@@ -3,7 +3,7 @@ import {useSlug} from '@/lib/slug'
 import {useTranslation} from 'react-i18next'
 import {Pencil, Plus, Trash2} from 'lucide-react'
 import {Button, Card, Field, Input, Modal, Pagination} from '@/components/ui'
-import {EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
+import {ActionsTh, EmptyState, Table, Td, Th, THead, Tr} from '@/components/DataTable'
 import {ApiErrorAlert, LoadState} from '@/components/ApiErrorAlert'
 import {PageHeader} from '@/layout/PageHeader'
 import {usePermission} from '@/features/identity/PermissionGate'
@@ -62,7 +62,7 @@ export function TagsPage() {
                             <THead>
                                 <Th>{t('name')}</Th>
                                 <Th>{t('slug')}</Th>
-                                {rowActions && <Th />}
+                                {rowActions && <ActionsTh />}
                             </THead>
                             <tbody>
                                 {data.items.map((tag) => (
@@ -72,7 +72,7 @@ export function TagsPage() {
                                             <code className="text-xs text-muted-foreground">{tag.slug}</code>
                                         </Td>
                                         {rowActions && (
-                                            <Td>
+                                            <Td className="text-right">
                                                 <div className="flex justify-end gap-1">
                                                     {canUpdate && (
                                                         <Button
