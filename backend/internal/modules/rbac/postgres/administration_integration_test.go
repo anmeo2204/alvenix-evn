@@ -736,7 +736,7 @@ func TestIntegrationAdministrationBootstrapNextMeAndProtection(t *testing.T) {
 				User        map[string]any `json:"user"`
 			} `json:"data"`
 		}
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Data.User) != 3 {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Data.User) != 4 {
 			t.Fatalf("me=%d %s", w.Code, w.Body.String())
 		}
 		return response.Data.Permissions

@@ -67,6 +67,10 @@ Session hết hạn bị từ chối dù chưa chạy cleanup. `cmd/api` chạy 
 
 `PATCH /api/v1/auth/me` với JSON `display_name` (session, CSRF, Origin). Giá trị được cắt khoảng trắng hai đầu, tối đa 100 ký tự, không chứa ký tự điều khiển; chuỗi rỗng xóa tên. Thành công trả 200 với `data.user`. `display_name` luôn có trong `user` của login, `/me` và phản hồi này. Chỉ sửa được hồ sơ của chính mình; email đổi qua administration.
 
+## Avatar
+
+Bảng `user_avatars` (`user_id` pk, `mime`, `data` bytea tối đa 1 MiB, `updated_at`), tách khỏi module media nên không cần quyền `media.*`. `PUT /api/v1/auth/me/avatar` nhận multipart `file`. Service kiểm tra bằng `http.DetectContentType` và `image.DecodeConfig`: chỉ jpeg, png, webp, mỗi cạnh tối đa 4096 px; file khác, rỗng hoặc hỏng trả 400. `DELETE` xóa và idempotent. `GET /api/v1/users/:id/avatar` chỉ cho người đã đăng nhập, trả `Cache-Control: private, max-age=86400`, `X-Content-Type-Options: nosniff` và CSP `sandbox`; chưa có avatar trả 404. `user.avatar_version` (0 là chưa có, đổi mỗi lần upload) có trong login, `/me` và `PATCH /me`; client ghép vào `?v=` để làm mới cache. Xóa user xóa luôn avatar (`ON DELETE CASCADE`).
+
 ## Tự đổi password
 
 `POST /api/v1/auth/password` với JSON `current_password` và `new_password` (session, CSRF, Origin). Thành công 204 không body. Policy password mới như trên và phải khác password hiện tại. Sai password hiện tại trả 400 `VALIDATION_ERROR` (không phải 401, để client không nhầm với phiên hết hạn). Hash đổi theo điều kiện `password_hash` còn bằng giá trị đã verify, nên đổi đồng thời trả 409. Cùng giao dịch tăng `auth_generation` và xóa mọi session khác của user; session đang dùng giữ nguyên. Rate limit 5 lượt mỗi 15 phút theo user. User inactive bị 401.

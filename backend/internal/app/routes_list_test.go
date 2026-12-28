@@ -15,6 +15,7 @@ func TestProductionRouteList(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
+		"DELETE /api/v1/auth/me/avatar",
 		"DELETE /api/v1/contents/:id",
 		"DELETE /api/v1/contents/:id/purge",
 		"DELETE /api/v1/roles/:id",
@@ -27,6 +28,7 @@ func TestProductionRouteList(t *testing.T) {
 		"GET /api/v1/permissions",
 		"GET /api/v1/ready",
 		"GET /api/v1/roles",
+		"GET /api/v1/users/:id/avatar",
 		"GET /api/v1/users/:id/roles",
 		"PATCH /api/v1/auth/me",
 		"PATCH /api/v1/contents/:id",
@@ -42,6 +44,7 @@ func TestProductionRouteList(t *testing.T) {
 		"POST /api/v1/contents/:id/undelete",
 		"POST /api/v1/contents/:id/unpublish",
 		"POST /api/v1/roles",
+		"PUT /api/v1/auth/me/avatar",
 		"PUT /api/v1/contents/:id/media",
 		"PUT /api/v1/roles/:id/permissions",
 		"PUT /api/v1/users/:id/roles",

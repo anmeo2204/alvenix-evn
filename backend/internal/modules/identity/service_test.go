@@ -1,11 +1,14 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -386,5 +389,31 @@ func TestUpdateProfile(t *testing.T) {
 	}
 	if user, err = svc.UpdateProfile(context.Background(), p, "   "); err != nil || user.DisplayName != "" {
 		t.Fatalf("clearing the name: %+v, %v", user, err)
+	}
+}
+
+func (r *memoryRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *memoryRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *memoryRepo) Avatar(context.Context, string) (Avatar, error) {
+	return Avatar{}, ErrNotFound
+}
+
+func TestSetAvatarRejectsNonImages(t *testing.T) {
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	var ok bytes.Buffer
+	_ = png.Encode(&ok, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	var huge bytes.Buffer
+	_ = png.Encode(&huge, image.NewRGBA(image.Rect(0, 0, 4097, 1)))
+	for name, data := range map[string][]byte{"empty": nil, "text": []byte("<svg onload=alert(1)>"), "huge": huge.Bytes(), "truncated": ok.Bytes()[:20]} {
+		if err := svc.SetAvatar(context.Background(), p, data); err == nil {
+			t.Fatalf("%s accepted", name)
+		} else {
+			requireKind(t, err, apperror.Validation)
+		}
+	}
+	if err := svc.SetAvatar(context.Background(), p, ok.Bytes()); err != nil {
+		t.Fatal(err)
 	}
 }

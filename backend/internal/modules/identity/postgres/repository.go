@@ -12,6 +12,9 @@ import (
 
 type Repository struct{ pool *pgxpool.Pool }
 
+// avatarVersion is a select-list expression over the users row aliased u: 0 without an avatar.
+const avatarVersion = `COALESCE((SELECT (extract(epoch FROM a.updated_at)*1000000)::bigint FROM user_avatars a WHERE a.user_id=u.id),0)`
+
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 func (r *Repository) CreateUser(ctx context.Context, u identity.UserRecord) error {
@@ -24,7 +27,7 @@ func (r *Repository) CreateUser(ctx context.Context, u identity.UserRecord) erro
 }
 func (r *Repository) UserByEmail(ctx context.Context, email string) (identity.UserRecord, error) {
 	var u identity.UserRecord
-	err := r.pool.QueryRow(ctx, `SELECT id::text,email,display_name,password_hash,active,auth_generation FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Active, &u.AuthGeneration)
+	err := r.pool.QueryRow(ctx, `SELECT u.id::text,u.email,u.display_name,`+avatarVersion+`,u.password_hash,u.active,u.auth_generation FROM users u WHERE u.email=$1`, email).Scan(&u.ID, &u.Email, &u.DisplayName, &u.AvatarVersion, &u.PasswordHash, &u.Active, &u.AuthGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, identity.ErrNotFound
 	}
@@ -67,7 +70,7 @@ func (r *Repository) ReplaceSession(ctx context.Context, s *identity.Session, pr
 }
 func (r *Repository) SessionByHash(ctx context.Context, hash [32]byte) (identity.Session, error) {
 	s := identity.Session{TokenHash: hash}
-	err := r.pool.QueryRow(ctx, `SELECT u.id::text,u.email,u.display_name,u.active,s.created_at,s.expires_at,s.csrf_token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash[:]).Scan(&s.User.ID, &s.User.Email, &s.User.DisplayName, &s.Active, &s.CreatedAt, &s.ExpiresAt, &s.CSRFToken)
+	err := r.pool.QueryRow(ctx, `SELECT u.id::text,u.email,u.display_name,`+avatarVersion+`,u.active,s.created_at,s.expires_at,s.csrf_token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash[:]).Scan(&s.User.ID, &s.User.Email, &s.User.DisplayName, &s.User.AvatarVersion, &s.Active, &s.CreatedAt, &s.ExpiresAt, &s.CSRFToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, identity.ErrNotFound
 	}
@@ -87,6 +90,26 @@ func (r *Repository) UpdateDisplayName(ctx context.Context, userID, name string)
 		return identity.ErrNotFound
 	}
 	return err
+}
+func (r *Repository) SetAvatar(ctx context.Context, userID, mime string, data []byte) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO user_avatars (user_id,mime,data) VALUES ($1::uuid,$2,$3) ON CONFLICT (user_id) DO UPDATE SET mime=EXCLUDED.mime,data=EXCLUDED.data,updated_at=clock_timestamp()`, userID, mime, data)
+	var pgerr *pgconn.PgError
+	if errors.As(err, &pgerr) && pgerr.Code == "23503" {
+		return identity.ErrNotFound
+	}
+	return err
+}
+func (r *Repository) DeleteAvatar(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM user_avatars WHERE user_id=$1::uuid`, userID)
+	return err
+}
+func (r *Repository) Avatar(ctx context.Context, userID string) (identity.Avatar, error) {
+	var a identity.Avatar
+	err := r.pool.QueryRow(ctx, `SELECT mime,data,(extract(epoch FROM updated_at)*1000000)::bigint FROM user_avatars WHERE user_id=$1::uuid`, userID).Scan(&a.MIME, &a.Data, &a.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, identity.ErrNotFound
+	}
+	return a, err
 }
 func (r *Repository) ChangePassword(ctx context.Context, userID, old, new string, keep [32]byte) error {
 	tx, err := r.pool.Begin(ctx)

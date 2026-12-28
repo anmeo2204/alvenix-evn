@@ -1,10 +1,12 @@
 import type {Permission} from './permissions'
-import {apiRequest} from '@/lib/api'
+import {apiRequest, apiUpload} from '@/lib/api'
 
 export interface IdentityUser {
     id: string
     email: string
     display_name?: string
+    /** 0 or absent without an avatar; part of the avatar URL for cache busting. */
+    avatar_version?: number
 }
 
 /** Login is provisional; `/auth/me` must also return a validated catalog permissions array. */
@@ -39,3 +41,9 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
 /** Sets the signed-in user's own display name (empty clears it). */
 export const updateProfile = (displayName: string) =>
     apiRequest<{user: IdentityUser}>('/auth/me', {method: 'PATCH', body: {display_name: displayName}})
+
+export const avatarUrl = (user: IdentityUser) =>
+    user.avatar_version ? `/api/v1/users/${user.id}/avatar?v=${user.avatar_version}` : undefined
+export const uploadAvatar = (file: File) =>
+    apiUpload('/auth/me/avatar', file, {method: 'PUT', expectedStatus: 204})
+export const deleteAvatar = () => apiRequest('/auth/me/avatar', {method: 'DELETE', expectedStatus: 204})

@@ -651,3 +651,9 @@ func (r *authTestIdentityRepo) UpdateDisplayName(_ context.Context, _, name stri
 	r.user.DisplayName = name
 	return nil
 }
+
+func (r *authTestIdentityRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *authTestIdentityRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *authTestIdentityRepo) Avatar(context.Context, string) (identity.Avatar, error) {
+	return identity.Avatar{}, identity.ErrNotFound
+}

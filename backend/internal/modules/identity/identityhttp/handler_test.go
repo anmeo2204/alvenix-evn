@@ -357,3 +357,9 @@ func (r *testRepo) UpdateDisplayName(_ context.Context, _, name string) error {
 	r.user.DisplayName = name
 	return nil
 }
+
+func (r *testRepo) SetAvatar(context.Context, string, string, []byte) error { return nil }
+func (r *testRepo) DeleteAvatar(context.Context, string) error              { return nil }
+func (r *testRepo) Avatar(context.Context, string) (identity.Avatar, error) {
+	return identity.Avatar{}, identity.ErrNotFound
+}

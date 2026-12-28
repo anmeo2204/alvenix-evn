@@ -1,11 +1,14 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
@@ -101,6 +104,14 @@ func TestPostgresIntegration(t *testing.T) {
 	nameUp, _, _ := strings.Cut(string(rawName), "-- +goose Down")
 	if _, err = pool.Exec(ctx, nameUp); err != nil {
 		t.Fatal("display name migration failed")
+	}
+	rawAvatar, err := os.ReadFile("../../../../migrations/20261206000200_user_avatars.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	avatarUp, _, _ := strings.Cut(string(rawAvatar), "-- +goose Down")
+	if _, err = pool.Exec(ctx, avatarUp); err != nil {
+		t.Fatal("avatar migration failed")
 	}
 	repo := New(pool)
 	service := identity.NewService(repo, time.Hour)
@@ -239,5 +250,25 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if session, err := repo.SessionByHash(ctx, keep.SessionHash); err != nil || session.User.DisplayName != "Test Name" {
 		t.Fatal("display name not persisted")
+	}
+	var pngBytes bytes.Buffer
+	if err = png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.SetAvatar(ctx, keep, pngBytes.Bytes()); err != nil {
+		t.Fatal("avatar upload failed")
+	}
+	stored1, err := service.Avatar(ctx, user.ID)
+	if err != nil || stored1.MIME != "image/png" || !bytes.Equal(stored1.Data, pngBytes.Bytes()) || stored1.Version == 0 {
+		t.Fatal("avatar not stored")
+	}
+	if session, err := repo.SessionByHash(ctx, keep.SessionHash); err != nil || session.User.AvatarVersion != stored1.Version {
+		t.Fatal("avatar version missing from the session user")
+	}
+	if err = service.DeleteAvatar(ctx, keep); err != nil {
+		t.Fatal("avatar delete failed")
+	}
+	if _, err = service.Avatar(ctx, user.ID); err == nil {
+		t.Fatal("avatar survived delete")
 	}
 }

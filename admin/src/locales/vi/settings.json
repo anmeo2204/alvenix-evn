@@ -145,6 +145,8 @@
     "testSentToast": "Đã gửi email thử",
     "testNote": "Email được gửi từ địa chỉ bạn đã cấu hình.",
     "profileHint": "Quản lý thông tin cá nhân và bảo mật tài khoản.",
+    "removePhoto": "Xóa ảnh",
+    "avatarHint": "JPEG, PNG hoặc WebP, tối đa 1 MB.",
     "changePhoto": "Đổi ảnh",
     "changeCover": "Đổi ảnh bìa",
     "statusOnline": "Trực tuyến",
