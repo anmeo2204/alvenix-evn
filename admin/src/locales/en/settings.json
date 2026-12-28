@@ -150,6 +150,11 @@
     "testNote": "Emails are sent from your configured address.",
 
     "profileHint": "Manage your personal information and account security.",
+    "asideAccount": "Account",
+    "asideRole": "Role",
+    "asideStatus": "Status",
+    "roleDeveloper": "Developer",
+    "roleMember": "Member",
     "removePhoto": "Remove photo",
     "avatarHint": "JPEG, PNG or WebP, up to 1 MB.",
     "changePhoto": "Change photo",

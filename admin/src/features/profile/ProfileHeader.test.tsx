@@ -1,4 +1,5 @@
 import {fireEvent, render, screen, waitFor} from '@testing-library/react'
+import {MemoryRouter} from 'react-router-dom'
 import {afterEach, expect, it, vi} from 'vitest'
 import {AuthContext, type AuthContextValue} from '@/features/identity/AuthContext'
 import {ProfileHeader} from './ProfileHeader'
@@ -13,9 +14,11 @@ function mount(version?: number) {
         refresh,
     } as unknown as AuthContextValue
     render(
-        <AuthContext.Provider value={auth}>
-            <ProfileHeader />
-        </AuthContext.Provider>,
+        <MemoryRouter>
+            <AuthContext.Provider value={auth}>
+                <ProfileHeader />
+            </AuthContext.Provider>
+        </MemoryRouter>,
     )
     return refresh
 }

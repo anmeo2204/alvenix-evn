@@ -36,37 +36,39 @@ export function PasswordPanel() {
 
     return (
         <Panel title={t('passwordTitle')} subtitle={t('passwordHint')}>
-            <form onSubmit={submit} className="grid max-w-xl gap-4">
+            <form onSubmit={submit}>
                 <ApiErrorAlert error={error} />
-                <Field label={t('currentPassword')} htmlFor="pf-cur">
-                    <PasswordInput
-                        id="pf-cur"
-                        autoComplete="current-password"
-                        value={form.current}
-                        onChange={set('current')}
-                    />
-                </Field>
-                <Field label={t('newPassword')} htmlFor="pf-new" hint={t('users:passwordPolicy')}>
-                    <PasswordInput
-                        id="pf-new"
-                        autoComplete="new-password"
-                        value={form.next}
-                        onChange={set('next')}
-                    />
-                </Field>
-                <Field
-                    label={t('confirmPassword')}
-                    htmlFor="pf-cnf"
-                    error={mismatch ? t('passwordMismatch') : undefined}
-                >
-                    <PasswordInput
-                        id="pf-cnf"
-                        autoComplete="new-password"
-                        value={form.confirm}
-                        onChange={set('confirm')}
-                    />
-                </Field>
-                <div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={t('currentPassword')} htmlFor="pf-cur" className="sm:col-span-2">
+                        <PasswordInput
+                            id="pf-cur"
+                            autoComplete="current-password"
+                            value={form.current}
+                            onChange={set('current')}
+                        />
+                    </Field>
+                    <Field label={t('newPassword')} htmlFor="pf-new" hint={t('users:passwordPolicy')}>
+                        <PasswordInput
+                            id="pf-new"
+                            autoComplete="new-password"
+                            value={form.next}
+                            onChange={set('next')}
+                        />
+                    </Field>
+                    <Field
+                        label={t('confirmPassword')}
+                        htmlFor="pf-cnf"
+                        error={mismatch ? t('passwordMismatch') : undefined}
+                    >
+                        <PasswordInput
+                            id="pf-cnf"
+                            autoComplete="new-password"
+                            value={form.confirm}
+                            onChange={set('confirm')}
+                        />
+                    </Field>
+                </div>
+                <div className="mt-4">
                     <Button type="submit" variant="soft" disabled={!ready || pending}>
                         {t('updatePassword')}
                     </Button>

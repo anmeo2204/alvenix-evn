@@ -34,20 +34,22 @@ export function PersonalPanel() {
 
     return (
         <Panel title={t('personalTitle')} subtitle={t('personalHint')}>
-            <form onSubmit={submit} className="grid max-w-md gap-4">
+            <form onSubmit={submit}>
                 <ApiErrorAlert error={error} />
-                <Field label={t('fullName')} htmlFor="pf-name">
-                    <Input
-                        id="pf-name"
-                        value={name}
-                        maxLength={100}
-                        onChange={(e) => setName(e.target.value)}
-                    />
-                </Field>
-                <Field label={t('email')} htmlFor="pf-email">
-                    <Input id="pf-email" type="email" value={user?.email ?? ''} readOnly />
-                </Field>
-                <div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={t('fullName')} htmlFor="pf-name">
+                        <Input
+                            id="pf-name"
+                            value={name}
+                            maxLength={100}
+                            onChange={(e) => setName(e.target.value)}
+                        />
+                    </Field>
+                    <Field label={t('email')} htmlFor="pf-email">
+                        <Input id="pf-email" type="email" value={user?.email ?? ''} readOnly />
+                    </Field>
+                </div>
+                <div className="mt-4">
                     <Button type="submit" disabled={!dirty || pending}>
                         {t('save')}
                     </Button>
