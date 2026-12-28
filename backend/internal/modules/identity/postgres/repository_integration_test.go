@@ -94,6 +94,14 @@ func TestPostgresIntegration(t *testing.T) {
 	if _, err = pool.Exec(ctx, generationUp); err != nil {
 		t.Fatal("generation migration failed")
 	}
+	rawName, err := os.ReadFile("../../../../migrations/20261206000100_user_display_name.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nameUp, _, _ := strings.Cut(string(rawName), "-- +goose Down")
+	if _, err = pool.Exec(ctx, nameUp); err != nil {
+		t.Fatal("display name migration failed")
+	}
 	repo := New(pool)
 	service := identity.NewService(repo, time.Hour)
 	password := rand.Text()
@@ -192,5 +200,44 @@ func TestPostgresIntegration(t *testing.T) {
 	var unchanged string
 	if err = pool.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1`, user.ID).Scan(&unchanged); err != nil || unchanged != stored {
 		t.Fatal("stale old hash overwrote a newer password")
+	}
+	// Self-service password change keeps the caller's session, ends the others and bumps the generation.
+	_, keepRaw, err := service.Login(ctx, user.Email, password, "")
+	if err != nil {
+		t.Fatal("login for password change failed")
+	}
+	_, otherRaw, err := service.Login(ctx, user.Email, password, "")
+	if err != nil {
+		t.Fatal("second login failed")
+	}
+	keep, err := service.Authenticate(ctx, keepRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := rand.Text()
+	if err = service.ChangePassword(ctx, keep, password, next); err != nil {
+		t.Fatal("password change failed")
+	}
+	if _, err = service.Authenticate(ctx, keepRaw); err != nil {
+		t.Fatal("current session ended by its own password change")
+	}
+	if _, err = service.Authenticate(ctx, otherRaw); err == nil {
+		t.Fatal("other session survived a password change")
+	}
+	if _, _, err = service.Login(ctx, user.Email, password, ""); err == nil {
+		t.Fatal("old password still accepted")
+	}
+	if _, _, err = service.Login(ctx, user.Email, next, ""); err != nil {
+		t.Fatal("new password rejected")
+	}
+	var bumped int64
+	if err = pool.QueryRow(ctx, `SELECT auth_generation FROM users WHERE id=$1`, user.ID).Scan(&bumped); err != nil || bumped != generation+1 {
+		t.Fatal("auth_generation not bumped by password change")
+	}
+	if updated, err := service.UpdateProfile(ctx, keep, "Test Name"); err != nil || updated.DisplayName != "Test Name" {
+		t.Fatal("display name update failed")
+	}
+	if session, err := repo.SessionByHash(ctx, keep.SessionHash); err != nil || session.User.DisplayName != "Test Name" {
+		t.Fatal("display name not persisted")
 	}
 }

@@ -24,7 +24,7 @@ func (r *Repository) CreateUser(ctx context.Context, u identity.UserRecord) erro
 }
 func (r *Repository) UserByEmail(ctx context.Context, email string) (identity.UserRecord, error) {
 	var u identity.UserRecord
-	err := r.pool.QueryRow(ctx, `SELECT id::text,email,password_hash,active,auth_generation FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Active, &u.AuthGeneration)
+	err := r.pool.QueryRow(ctx, `SELECT id::text,email,display_name,password_hash,active,auth_generation FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Active, &u.AuthGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, identity.ErrNotFound
 	}
@@ -67,7 +67,7 @@ func (r *Repository) ReplaceSession(ctx context.Context, s *identity.Session, pr
 }
 func (r *Repository) SessionByHash(ctx context.Context, hash [32]byte) (identity.Session, error) {
 	s := identity.Session{TokenHash: hash}
-	err := r.pool.QueryRow(ctx, `SELECT u.id::text,u.email,u.active,s.created_at,s.expires_at,s.csrf_token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash[:]).Scan(&s.User.ID, &s.User.Email, &s.Active, &s.CreatedAt, &s.ExpiresAt, &s.CSRFToken)
+	err := r.pool.QueryRow(ctx, `SELECT u.id::text,u.email,u.display_name,u.active,s.created_at,s.expires_at,s.csrf_token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash[:]).Scan(&s.User.ID, &s.User.Email, &s.User.DisplayName, &s.Active, &s.CreatedAt, &s.ExpiresAt, &s.CSRFToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, identity.ErrNotFound
 	}
@@ -80,6 +80,31 @@ func (r *Repository) DeleteSession(ctx context.Context, hash [32]byte) error {
 func (r *Repository) CleanupSessions(ctx context.Context) (int64, error) {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at<=now()`)
 	return tag.RowsAffected(), err
+}
+func (r *Repository) UpdateDisplayName(ctx context.Context, userID, name string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE users SET display_name=$2, updated_at=clock_timestamp() WHERE id=$1::uuid`, userID, name)
+	if err == nil && tag.RowsAffected() != 1 {
+		return identity.ErrNotFound
+	}
+	return err
+}
+func (r *Repository) ChangePassword(ctx context.Context, userID, old, new string, keep [32]byte) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash=$3, auth_generation=auth_generation+1, updated_at=clock_timestamp() WHERE id=$1::uuid AND password_hash=$2 AND active`, userID, old, new)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return identity.ErrNotFound
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1::uuid AND token_hash<>$2`, userID, keep[:]); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 func (r *Repository) UpdatePasswordHash(ctx context.Context, userID, old, new string) error {
 	_, err := r.pool.Exec(ctx, `UPDATE users SET password_hash=$3 WHERE id=$1 AND password_hash=$2`, userID, old, new)

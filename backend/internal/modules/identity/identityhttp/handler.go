@@ -41,7 +41,9 @@ func (h *Handler) Register(api *gin.RouterGroup) {
 	auth := api.Group("/auth")
 	auth.POST("/login", h.Origin(), h.login)
 	auth.GET("/me", h.Auth(), h.me)
+	auth.PATCH("/me", h.Auth(), h.CSRF(), h.updateMe)
 	auth.POST("/logout", h.Auth(), h.CSRF(), h.logout)
+	auth.POST("/password", h.Auth(), h.CSRF(), h.password)
 }
 
 // NoStore also covers auth errors from NoRoute/NoMethod.
@@ -126,6 +128,43 @@ func (h *Handler) me(c *gin.Context) {
 		}
 	}
 	httpapi.Success(c, 200, gin.H{"user": p.User, "csrf_token": p.CSRFToken, "permissions": permissions, "is_developer": developer})
+}
+func (h *Handler) updateMe(c *gin.Context) {
+	p, _ := identity.PrincipalFromContext(c.Request.Context())
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024)
+	var input struct {
+		DisplayName *string `json:"display_name" binding:"required"`
+	}
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	user, err := h.service.UpdateProfile(c.Request.Context(), p, *input.DisplayName)
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, 200, gin.H{"user": user})
+}
+func (h *Handler) password(c *gin.Context) {
+	p, _ := identity.PrincipalFromContext(c.Request.Context())
+	if !h.allow(c, "pw:"+p.User.ID, 5) {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024)
+	var input struct {
+		Current string `json:"current_password" binding:"required"`
+		New     string `json:"new_password" binding:"required"`
+	}
+	if err := httpapi.BindJSON(c, &input); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	if err := h.service.ChangePassword(c.Request.Context(), p, input.Current, input.New); err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	httpapi.Success(c, 204, nil)
 }
 func (h *Handler) logout(c *gin.Context) {
 	p, _ := identity.PrincipalFromContext(c.Request.Context())

@@ -8,6 +8,7 @@ import {rolesRoutes} from '@/features/roles/registration'
 import {contentRoutes} from '@/features/content/registration'
 import {taxonomyRoutes} from '@/features/taxonomy/registration'
 import {mediaRoutes} from '@/features/media/registration'
+import {profileRoutes} from '@/features/profile/registration'
 
 /**
  * App route registry. Add real pages here as the product grows.
@@ -31,6 +32,7 @@ export const appRoutes: AppRoute[] = [
     ...contentRoutes,
     ...taxonomyRoutes,
     ...mediaRoutes,
+    ...profileRoutes,
 ]
 
 /** Standalone auth routes: rendered outside `AppLayout` and the auth guard. */

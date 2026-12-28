@@ -52,7 +52,7 @@ Body login bị giới hạn 16 KiB.
 
 Migration `backend/migrations/20261109000100_identity.sql`:
 
-- `users`: `id` uuid, `email` unique và đã chuẩn hóa, `password_hash`, `active` mặc định true, `created_at`, `updated_at`.
+- `users`: `id` uuid, `email` unique và đã chuẩn hóa, `display_name` (mặc định rỗng, tối đa 100 ký tự), `password_hash`, `active` mặc định true, `created_at`, `updated_at`.
 - `sessions`: `token_hash` bytea 32 byte là khóa chính, `user_id` xóa theo user, `created_at`, `expires_at`, `csrf_token` dài 43. Index theo `user_id` và `expires_at`.
 
 Session hết hạn bị từ chối dù chưa chạy cleanup. `cmd/api` chạy worker `identity.SessionCleaner`: một lượt ngay khi start, rồi mỗi `SESSION_CLEANUP_INTERVAL` (mặc định `1h`, tối thiểu `1m`, `0` tắt). Lỗi chỉ log `session cleanup failed` kèm `cause_type`, chu kỳ sau vẫn chạy; shutdown hủy lượt đang chạy trong cùng giới hạn 10 giây. `go run ./cmd/cleanup-sessions` vẫn là đường chạy tay hoặc cron cho ai tắt worker. Lệnh `DELETE ... WHERE expires_at <= now()` idempotent nên nhiều instance hoặc cron chạy chồng nhau vẫn an toàn. Cron mẫu: `0 * * * * cd /srv/golang-core/backend && ./cleanup-sessions` (build trước bằng `go build -o cleanup-sessions ./cmd/cleanup-sessions`, cùng env với API).
@@ -62,6 +62,14 @@ Session hết hạn bị từ chối dù chưa chạy cleanup. `cmd/api` chạy 
 1. `POST /api/v1/auth/login` với JSON `email` và `password`, `credentials: 'same-origin'`. Trình duyệt tự gửi `Origin`.
 2. Giữ `data.csrf_token`. Sau reload, `GET /api/v1/auth/me` với cookie để lấy lại user và CSRF. 401 nghĩa là chưa đăng nhập.
 3. Mutation gửi `X-CSRF-Token`. `POST /api/v1/auth/logout` thành công thì xóa user và CSRF khỏi state.
+
+## Tự sửa hồ sơ
+
+`PATCH /api/v1/auth/me` với JSON `display_name` (session, CSRF, Origin). Giá trị được cắt khoảng trắng hai đầu, tối đa 100 ký tự, không chứa ký tự điều khiển; chuỗi rỗng xóa tên. Thành công trả 200 với `data.user`. `display_name` luôn có trong `user` của login, `/me` và phản hồi này. Chỉ sửa được hồ sơ của chính mình; email đổi qua administration.
+
+## Tự đổi password
+
+`POST /api/v1/auth/password` với JSON `current_password` và `new_password` (session, CSRF, Origin). Thành công 204 không body. Policy password mới như trên và phải khác password hiện tại. Sai password hiện tại trả 400 `VALIDATION_ERROR` (không phải 401, để client không nhầm với phiên hết hạn). Hash đổi theo điều kiện `password_hash` còn bằng giá trị đã verify, nên đổi đồng thời trả 409. Cùng giao dịch tăng `auth_generation` và xóa mọi session khác của user; session đang dùng giữ nguyên. Rate limit 5 lượt mỗi 15 phút theo user. User inactive bị 401.
 
 Ví dụ fetch và script Python thử local nằm ở README gốc, mục Identity.
 

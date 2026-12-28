@@ -11,6 +11,8 @@ Prefix hiện tại: `/api/v1`.
 | POST | `/api/v1/auth/login` | Origin | 200 `{"data":{"user":{"id","email"},"csrf_token"}}` và `Set-Cookie` |
 | GET | `/api/v1/auth/me` | session cookie | 200 `{"data":{"user":{"id","email"},"csrf_token","permissions":[]}}`; quyền live, không trùng, theo thứ tự catalog |
 | POST | `/api/v1/auth/logout` | session, CSRF, Origin | 204, không body |
+| PATCH | `/api/v1/auth/me` | session, CSRF, Origin | 200 `{"data":{"user":{...}}}`. JSON `display_name` (tối đa 100 ký tự, rỗng là xóa) |
+| POST | `/api/v1/auth/password` | session, CSRF, Origin | 204, không body. JSON `current_password`, `new_password` |
 | POST | `/api/v1/contents` | session, CSRF, Origin | 201 `{"data": <content>}` |
 | GET | `/api/v1/contents/:id` | session cookie | 200 `{"data": <content>}` |
 | GET | `/api/v1/contents` | session cookie | 200 `{"data":{"items","pagination"}}` |

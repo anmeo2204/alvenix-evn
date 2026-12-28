@@ -10,8 +10,9 @@ var ErrNotFound = errors.New("identity record not found")
 var ErrEmailExists = errors.New("email already exists")
 
 type User struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
 }
 
 type UserRecord struct {
@@ -44,6 +45,12 @@ type Repository interface {
 	// concurrent password change wins. It does not touch auth_generation or any
 	// session, and matching no row is not an error.
 	UpdatePasswordHash(ctx context.Context, userID, old, new string) error
+	// ChangePassword replaces the hash only while it still equals old and the user is
+	// active, bumps auth_generation (fences in-flight logins) and deletes every session
+	// of the user except keep. ErrNotFound when the hash changed concurrently.
+	// UpdateDisplayName sets the user's own display name; ErrNotFound for an unknown user.
+	UpdateDisplayName(ctx context.Context, userID, name string) error
+	ChangePassword(ctx context.Context, userID, old, new string, keep [32]byte) error
 }
 
 type Principal struct {

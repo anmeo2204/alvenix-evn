@@ -336,3 +336,55 @@ func TestNoRehashOnFailedLogin(t *testing.T) {
 		t.Fatal("corrupt hash must fail and stay")
 	}
 }
+
+func (r *memoryRepo) ChangePassword(_ context.Context, _, old, new string, _ [32]byte) error {
+	if r.user.PasswordHash != old {
+		return ErrNotFound
+	}
+	r.user.PasswordHash = new
+	return nil
+}
+
+func TestChangePassword(t *testing.T) {
+	current, _ := HashPassword(rehashPassword)
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, PasswordHash: current, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	ctx := context.Background()
+
+	requireKind(t, svc.ChangePassword(ctx, p, "wrong password", "a new password 1"), apperror.Validation)
+	requireKind(t, svc.ChangePassword(ctx, p, rehashPassword, "short"), apperror.Validation)
+	requireKind(t, svc.ChangePassword(ctx, p, rehashPassword, rehashPassword), apperror.Validation)
+	if repo.user.PasswordHash != current {
+		t.Fatal("rejected change altered the hash")
+	}
+	if err := svc.ChangePassword(ctx, p, rehashPassword, "a new password 1"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := VerifyPassword(repo.user.PasswordHash, "a new password 1"); !ok {
+		t.Fatal("new password not stored")
+	}
+	repo.user.Active = false
+	requireKind(t, svc.ChangePassword(ctx, p, "a new password 1", "another password 2"), apperror.Unauthorized)
+}
+
+func (r *memoryRepo) UpdateDisplayName(_ context.Context, _, name string) error {
+	r.user.DisplayName = name
+	return nil
+}
+
+func TestUpdateProfile(t *testing.T) {
+	repo := &memoryRepo{user: UserRecord{User: User{ID: "u1", Email: "a@example.test"}, Active: true}, sessions: map[[32]byte]Session{}}
+	svc := NewService(repo, time.Hour)
+	p := Principal{User: repo.user.User}
+	for _, bad := range []string{strings.Repeat("x", 101), "line\nbreak", string([]byte{0xff})} {
+		requireKind(t, func() error { _, err := svc.UpdateProfile(context.Background(), p, bad); return err }(), apperror.Validation)
+	}
+	user, err := svc.UpdateProfile(context.Background(), p, "  Nguyễn Văn A  ")
+	if err != nil || user.DisplayName != "Nguyễn Văn A" || repo.user.DisplayName != "Nguyễn Văn A" {
+		t.Fatalf("got %+v, %v", user, err)
+	}
+	if user, err = svc.UpdateProfile(context.Background(), p, "   "); err != nil || user.DisplayName != "" {
+		t.Fatalf("clearing the name: %+v, %v", user, err)
+	}
+}

@@ -52,6 +52,7 @@ describe('combined production registration', () => {
             ['/tags', 'tags.list'],
             ['/media', 'media.list'],
             ['/media/trash', 'media.restore'],
+            ['/profile', undefined],
         ])
         for (const route of [...rolesRoutes, ...contentRoutes, ...taxonomyRoutes, ...mediaRoutes]) {
             expect(appRoutes.filter((entry) => entry === route)).toHaveLength(1)

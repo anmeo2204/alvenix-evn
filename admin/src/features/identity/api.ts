@@ -4,6 +4,7 @@ import {apiRequest} from '@/lib/api'
 export interface IdentityUser {
     id: string
     email: string
+    display_name?: string
 }
 
 /** Login is provisional; `/auth/me` must also return a validated catalog permissions array. */
@@ -27,3 +28,14 @@ export function me(signal?: AbortSignal): Promise<Session> {
 export function logout(csrfToken: string): Promise<void> {
     return apiRequest<void>('/auth/logout', {method: 'POST', identityTransition: {csrfToken}})
 }
+
+/** Signed-in user changes their own password; the server ends their other sessions. */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+    apiRequest<void>('/auth/password', {
+        method: 'POST',
+        body: {current_password: currentPassword, new_password: newPassword},
+    })
+
+/** Sets the signed-in user's own display name (empty clears it). */
+export const updateProfile = (displayName: string) =>
+    apiRequest<{user: IdentityUser}>('/auth/me', {method: 'PATCH', body: {display_name: displayName}})

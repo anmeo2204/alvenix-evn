@@ -114,7 +114,7 @@ func migrationSQL(t *testing.T, path, section string) string {
 func newDB(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 	ctx, pool := newSchemaPool(t)
-	for _, path := range []string{identityMigration, contentMigration, softDeleteMigr, rbacMigration, "../../../../migrations/20261125000100_auth_generation.sql"} {
+	for _, path := range []string{identityMigration, contentMigration, softDeleteMigr, rbacMigration, "../../../../migrations/20261125000100_auth_generation.sql", "../../../../migrations/20261206000100_user_display_name.sql"} {
 		if _, err := pool.Exec(ctx, migrationSQL(t, path, "up")); err != nil {
 			t.Fatalf("migration Up failed for %s: %v", path, err)
 		}

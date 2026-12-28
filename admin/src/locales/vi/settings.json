@@ -170,6 +170,7 @@
     "newPassword": "Mật khẩu mới",
     "confirmPassword": "Xác nhận mật khẩu",
     "updatePassword": "Cập nhật mật khẩu",
+    "passwordMismatch": "Mật khẩu không khớp",
     "passwordUpdatedToast": "Đã cập nhật mật khẩu",
     "asidePlanTitle": "Gói của bạn",
     "asideSeats": "Số chỗ đã dùng",

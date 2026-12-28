@@ -175,6 +175,7 @@
     "newPassword": "New password",
     "confirmPassword": "Confirm password",
     "updatePassword": "Update password",
+    "passwordMismatch": "Passwords do not match",
     "passwordUpdatedToast": "Password updated",
 
     "asidePlanTitle": "Your plan",

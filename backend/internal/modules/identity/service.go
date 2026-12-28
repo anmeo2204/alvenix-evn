@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang-core/backend/internal/shared/apperror"
@@ -141,6 +142,70 @@ func (s *Service) rehash(ctx context.Context, record UserRecord, password string
 	if err != nil {
 		slog.Warn("password hash upgrade failed") // fixed text, no error details
 	}
+}
+
+// UpdateProfile sets the caller's own display name (trimmed, up to 100 characters, no control characters).
+func (s *Service) UpdateProfile(ctx context.Context, p Principal, displayName string) (User, error) {
+	name := strings.TrimSpace(displayName)
+	if utf8.RuneCountInString(name) > 100 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return User{}, apperror.New(apperror.Validation, "Display name must be at most 100 characters without control characters", nil)
+	}
+	err := s.repo.UpdateDisplayName(ctx, p.User.ID, name)
+	if errors.Is(err, ErrNotFound) {
+		return User{}, unauthorized()
+	}
+	if err != nil {
+		return User{}, internal(err)
+	}
+	user := p.User
+	user.DisplayName = name
+	return user, nil
+}
+
+// ChangePassword lets the signed-in user replace their own password. Other sessions end;
+// the caller's session stays. A wrong current password is a validation error, not 401,
+// so the client does not mistake it for an expired session.
+func (s *Service) ChangePassword(ctx context.Context, p Principal, current, next string) error {
+	if !ValidPassword(next) {
+		return apperror.New(apperror.Validation, "Password must contain at least 8 characters and at most 128 UTF-8 bytes", nil)
+	}
+	if next == current {
+		return apperror.New(apperror.Validation, "New password must differ from the current password", nil)
+	}
+	if err := s.acquireHashSlot(ctx); err != nil {
+		return internal(err)
+	}
+	defer func() { <-s.hashSlots }()
+	record, err := s.repo.UserByEmail(ctx, p.User.Email)
+	if errors.Is(err, ErrNotFound) || (err == nil && !record.Active) {
+		return unauthorized()
+	}
+	if err != nil {
+		return internal(err)
+	}
+	candidate := current
+	if len(current) > 128 || !utf8.ValidString(current) {
+		candidate = "invalid oversized password"
+	}
+	match, err := VerifyPassword(record.PasswordHash, candidate)
+	if err != nil {
+		return internal(err)
+	}
+	if !match || len(current) > 128 {
+		return apperror.New(apperror.Validation, "Current password is incorrect", nil)
+	}
+	hash, err := HashPassword(next)
+	if err != nil {
+		return internal(err)
+	}
+	err = s.repo.ChangePassword(ctx, record.ID, record.PasswordHash, hash, p.SessionHash)
+	if errors.Is(err, ErrNotFound) {
+		return apperror.New(apperror.Conflict, "Password was changed concurrently; try again", nil)
+	}
+	if err != nil {
+		return internal(err)
+	}
+	return nil
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
