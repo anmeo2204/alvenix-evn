@@ -29,6 +29,13 @@ deploy/deploy.sh
 
 Script build binary linux/amd64 và admin, rsync lên VPS, chuyển `bin` cũ thành `bin.prev`, restart API, rồi kiểm tra `health` và `ready`. Script không chạy migration.
 
+Nếu `deploy.sh` dừng ở bước restart với `sudo: a password is required`, VPS thiếu quy tắc sudoers (`setup-vps.sh` đã tạo nó, nhưng có thể chưa chạy trọn trên máy này). Chạy một lần trên VPS rồi deploy lại; kiểm tra bằng `ls /etc/sudoers.d/alvenix-evn`:
+
+```sh
+echo 'alvenix ALL=(root) NOPASSWD: /usr/bin/systemctl restart alvenix-evn-api' | sudo tee /etc/sudoers.d/alvenix-evn
+sudo chmod 440 /etc/sudoers.d/alvenix-evn && sudo visudo -c -f /etc/sudoers.d/alvenix-evn
+```
+
 Nếu bản mới có migration hoặc permission mới, chạy sau khi được phê duyệt:
 
 ```sh
