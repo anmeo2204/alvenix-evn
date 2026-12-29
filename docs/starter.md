@@ -79,20 +79,30 @@ Tạo dự án một lần:
 ```sh
 git clone git@github.com:anmeo2204/golang-core.git <du-an>
 cd <du-an>
-git checkout -b main v0.2.0
+git checkout -b main v0.3.0
 git remote rename origin upstream
 git remote add origin git@github.com:<owner>/<du-an>.git
 git remote set-url --push upstream DISABLED   # chặn push nhầm vào core
 git push -u origin main
 ```
 
-Nâng cấp lên tag mới:
+Biết khi có bản mới: trên GitHub repo golang-core chọn Watch → Custom → Releases để nhận email mỗi lần phát hành. Kiểm tra tay trong dự án:
 
 ```sh
 git fetch upstream --tags
-git tag -n20 v0.2.0        # đọc ghi chú phát hành
-git merge v0.2.0
+echo "đang dùng: $(git describe --tags --abbrev=0 main)"
+echo "mới nhất:  $(git tag -l 'v*' --sort=-v:refname | head -1)"
 ```
+
+Nâng cấp lên tag mới, trên branch riêng:
+
+```sh
+git switch -c update/v0.3.0 main
+git tag -n30 v0.3.0        # đọc ghi chú phát hành: breaking change, migration
+git merge v0.3.0
+```
+
+Conflict thường chỉ ở các danh sách đăng ký (route, menu, danh sách migration trong test): giữ cả hai bên. Backup DB trước khi migrate.
 
 Sau merge: chạy tier fast ([testing](testing.md)); nếu có migration mới thì `goose -env=none up` rồi `go run ./cmd/permission-sync` trên DB của dự án.
 
@@ -101,3 +111,12 @@ Giữ merge ít conflict:
 - Module nghiệp vụ nằm trong thư mục mới (`backend/internal/modules/<module>/`, `admin/src/features/<module>/`, `docs/<module>.md`). Core không đụng các chỗ đó.
 - Chỉ sửa file của core ở điểm đăng ký: wiring trong `backend/internal/app`, `backend/internal/modules/rbac/permissions.go`, `admin/src/routes.tsx`, `admin/src/data/menu.ts`, và các file của fork checklist (brand, env).
 - Lỗi của core: sửa trong golang-core, phát hành tag, rồi merge về dự án. Không vá thẳng file core trong dự án.
+- Không squash hay viết lại toàn bộ lịch sử `main` của dự án: mất gốc chung với core thì không merge được nữa. Dữ liệu nhạy cảm đưa vào `.gitignore` trước khi commit; lỡ commit thì chỉ xóa đúng đường dẫn đó (`git filter-repo --path <đường dẫn> --invert-paths`).
+
+Phát hành ở core (người bảo trì): test, tag annotated có ghi chú (thay đổi, migration, breaking change cho fork), push tag, rồi tạo GitHub Release để người watch nhận thông báo:
+
+```sh
+git tag -a vX.Y.Z -m "golang-core vX.Y.Z ..."
+git push origin master vX.Y.Z
+gh release create vX.Y.Z --verify-tag --notes-from-tag
+```
