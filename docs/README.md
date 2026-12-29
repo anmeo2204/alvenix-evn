@@ -19,6 +19,7 @@ API Go tại `backend/`, shell Vite/React tại `admin/` (cookie session qua pro
 | [Mở rộng core](extending.md) | Ba lớp module, checklist, migration, test |
 | [Kiểm thử](testing.md) | Tier fast / engine / integration |
 | [Checklist deploy](../README.md#checklist-deploy) | `goose up` → `permission-sync` → API → `recover-media`, env production, cron |
+| [Deploy production](deploy.md) | VPS evn.alvenix.vn: `deploy/deploy.sh`, migration, rollback, log, cài VPS mới |
 
 Shell UI: [admin/README.md](../admin/README.md). Client HTTP: `admin/src/lib/api/`.
 

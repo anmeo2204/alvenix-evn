@@ -170,6 +170,7 @@ không tạo hay drop database. Các package làm việc này: Content
 
 Thứ tự bắt buộc, từ `backend/` với cùng `DATABASE_URL` và env ở mọi bước. Chạy
 `goose up` và `permission-sync` trên production cần được phê duyệt trước.
+Quy trình trên VPS evn.alvenix.vn: [docs/deploy.md](docs/deploy.md).
 
 1. **Môi trường production:** `APP_ENV=production`, `APP_ORIGIN` là origin HTTPS
    trình duyệt thấy, `SESSION_COOKIE_SECURE=true` (production từ chối cấu hình khác),

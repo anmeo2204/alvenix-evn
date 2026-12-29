@@ -1,0 +1,23 @@
+[Unit]
+Description=Alvenix EVN API
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=evn
+Group=evn
+WorkingDirectory=/srv/alvenix-evn
+EnvironmentFile=/etc/alvenix-evn.env
+ExecStart=/srv/alvenix-evn/bin/api
+Restart=on-failure
+RestartSec=3
+# API shuts down within 10s on SIGTERM.
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/alvenix-evn/media
+
+[Install]
+WantedBy=multi-user.target
