@@ -34,6 +34,7 @@ func Roles() []Role {
 			rbac.CalendarList, rbac.CalendarRead, rbac.CalendarCreate, rbac.CalendarUpdate, rbac.CalendarDelete, rbac.CalendarPublish,
 			rbac.Permission("staff.list"), rbac.Permission("staff.read"), rbac.Permission("staff.create"), rbac.Permission("staff.update"),
 			rbac.Permission("roster.list"), rbac.Permission("roster.read"), rbac.Permission("roster.update"), rbac.Permission("roster.swap"), rbac.Permission("roster.approve"),
+			rbac.Permission("rosterreport.read"), rbac.Permission("rosterreport.export"),
 			rbac.RolesRead, rbac.RolesManage, rbac.UsersRolesRead, rbac.UsersRolesManage, rbac.UsersRead, rbac.UsersManage, rbac.UsersCredentialsManage,
 			rbac.CategoriesList, rbac.CategoriesRead, rbac.CategoriesCreate, rbac.CategoriesUpdate, rbac.CategoriesDelete, rbac.CategoriesReorder,
 			rbac.TagsList, rbac.TagsRead, rbac.TagsCreate, rbac.TagsUpdate, rbac.TagsDelete,
